@@ -1,0 +1,33 @@
+# Native file loading
+
+`npm run build:native` builds the Rust helper and copies it, together with dependency license texts, into `assets/native`. Cargo is found through `CARGO_HOME`, the user's `.cargo/bin`, or PATH. The Windows release uses the native Windows x64 Rust toolchain. `Cargo.lock` pins dependencies. Packaging builds the helper and renderer through `beforePack`.
+
+The helper reads `fabric.mod.json` and the referenced icon directly from each ZIP/JAR. Up to four threads work on independent archives. Individual entries are limited to 512 KiB; large, unreadable, or unsupported entries use the existing JavaScript readers. No archive entries are extracted to disk. The bridge starts the helper asynchronously with a 15-second timeout, without opening a console window.
+
+The bridge keeps at most 32 MiB of decoded archive entries in memory. A persistent cache lives in the launcher's `cache/archive-metadata-v1.json`. Size, nanosecond modification time and change time must match before an entry is reused. Integrity verification and installation decisions still use the existing code, not the metadata cache. `X_LAUNCHER_DISABLE_NATIVE=1` disables priming for troubleshooting.
+
+Mod listing and synchronization start native priming in the background. On a cache miss, the JavaScript ZIP reader seeks to the archive index and the selected compressed entry instead of loading the whole JAR. The existing reader remains available for unsupported ZIP layouts. ZIP end-record checks read at most 65,557 bytes. File hashing still checks every byte but uses a reusable 1 MiB buffer instead of allocating a buffer as large as the file.
+
+Skin and cape preview data URLs use a separate 8 MiB memory cache with file change validation. The renderer is bundled by `npm run build:renderer`, `npm start`, `npm run dev`, `Bat/start.bat`, and packaging. Direct Electron development launches use fragments if the bundle is missing or older than its sources. Bundle loading falls back to the asynchronous fragment loader when a read fails.
+
+Skin textures share pending image decodes and retain at most 32 decoded textures. The Skins-tab preview draws only while visible and reuses its static frame until the skin, model, cape or performance mode changes. Home still loads the equipped skin and adaptive accent during startup, without displaying the startup overlay. Saved-account listing and current-user lookup run concurrently.
+
+Startup also preloads the active profile, Mods inventory and Modrinth search results without opening their tabs. It does not start automatic managed-mod mutations that could conflict with Play. Play sends its request without waiting for the profile tab or asking for a repeat-launch confirmation, and skips optional resource-pack/shader update discovery and age-only mod refreshes when the installed files are verified and compatible. Required authentication, local compatibility checks, missing-file downloads and duplicate-instance protection remain active. Windows process polling shares a two-second result cache; Play explicitly requests a fresh process check.
+
+Runtime library/asset preparation runs alongside mod preparation. Failed launches drain runtime writes before an automatic repair retry starts, preventing concurrent downloads into the same runtime. Asset existence and size checks use bounded asynchronous file access, checking every object without blocking the main process for thousands of sequential filesystem calls. `node scripts/benchmark-launch-assets.js [index-path]` compares this check with the previous sequential implementation. A local run checked all 5,147 assets in 110 ms versus 619 ms previously; these are asset-check timings, not whole-game startup timings.
+
+Successful identical skin uploads are reused for five minutes in the current launcher process. The cache key includes a hash of the access token, model and image bytes, isolating accounts and changed skins. Pending uploads are shared, failures remain retryable, and upload requests have a ten-second timeout. No tokens or upload-cache entries are persisted.
+
+The native window starts hidden with a black background and appears after both its first paint and the renderer's selected screen are ready. Inline dark styles cover the period before stylesheets load. Local profile names, selection and versions render before online version discovery or Java probing. Initial process polling, profile-detail enrichment, watchers and updater work follow presentation; the Microsoft authentication implementation is loaded only when token refresh needs it. `node scripts/verify-startup-presentation.js` checks the actual Electron renderer with isolated data, including profile visibility while version/Java requests remain pending.
+
+Background profile metadata preserves the active content context, loaded rows and request generations; it cannot cancel an interactive profile refresh. Failed Mods/Modrinth section loads remain retryable. Performance mode retains existing profile/section state. The initial Windows process poll waits for the local Mods inventory. Run the presentation probe with `--content` to additionally verify that both Mods and Modrinth preload without waiting for online version discovery.
+
+Profiles automatically inherit the default game options, matching mod configuration files and `mods/settings.txt` on creation, duplication and launch. Default values override matching profile values, while profile-only keys/files remain available for other game/mod versions. Mods and worlds are not copied. The former settings clipboard UI, bridge endpoints and store have been removed.
+
+## Validation
+
+Run `npm test` and `node scripts/benchmark-file-loading.js [mods-directory]`. The benchmark checks manifest bytes against the original JavaScript ZIP reader before reporting timing. It reads local files only.
+
+On the development machine, 46 JARs totaling 74.7 MiB measured 36.3 ms with the old full-file reader, 16.2 ms restoring a validated disk cache in a fresh Node process, and 2.4 ms reusing the memory cache. These are metadata timings, not whole-launcher startup timings. A first uncached Rust scan was slower (about 192 ms including process startup and cache persistence); subsequent launches reuse the disk cache. Results vary with storage, antivirus activity, archive size and icon count.
+
+With targeted JavaScript reads added, those 46 archives require 4.9 MiB of reads for their manifests rather than 74.7 MiB. One validation run measured 19 ms for targeted reads versus 49 ms for full-file reads. The benchmark verifies identical manifest bytes on both paths; these timings likewise measure metadata reads, not total startup time.

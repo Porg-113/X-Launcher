@@ -1,0 +1,18 @@
+{
+  "name": "x-client-performance",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Standalone Fabric mod ports for all Minecraft releases from 1.14 to 26.4",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.js",
+    "prepare:ports": "node prepare-ports.js",
+    "test": "node test.js",
+    "test:smoke": "node smoke-test.js",
+    "test:smoke:all": "node smoke-test.js --all",
+    "test:world": "node world-smoke-test.js",
+    "analyze:world": "node world-result.js",
+    "release:local": "node release.js",
+    "analyze": "node analyze.js"
+  }
+}

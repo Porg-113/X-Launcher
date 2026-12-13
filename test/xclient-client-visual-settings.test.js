@@ -12,21 +12,47 @@ const source = fs.readdirSync(partsDir)
   .map((name) => fs.readFileSync(path.join(partsDir, name), 'utf8'))
   .join('');
 
-test('Weather and Time modules and their client-world overrides are absent', () => {
-  assert.doesNotMatch(source, /new Module\("weather"/);
-  assert.doesNotMatch(source, /new Module\("time"/);
-  assert.doesNotMatch(source, /setWeatherMode\s*\(/);
-  assert.doesNotMatch(source, /setTimeTicks\s*\(/);
-  assert.doesNotMatch(source, /updateClientWorldOverrides\s*\(/);
+test('one client-only Time & Weather module exposes a time slider and three weather choices', () => {
+  assert.match(source, /new Module\("timeweather", "Zeit & Wetter"/);
+  assert.match(source, /drawClientWorldVisualEditor\(graphics, font, panelX, panelY, panelW\)/);
+  assert.match(source, /draggingClientWorldTime/);
+  assert.match(source, /String\[\] labels = \{ "Clear", "Rain", "Thunder" \}/);
+  assert.match(source, /setClientWorldTimeTicks/);
+  assert.match(source, /setClientWorldWeather/);
+  assert.ok(source.includes('clientWorldTime\\": '));
+  assert.ok(source.includes('clientWorldWeather\\": '));
 });
 
-test('fullbright maintains local invisible night vision', () => {
-  assert.match(source, /forceOptionNumber\(client\.field_1690, FULLBRIGHT_GAMMA/);
-  assert.match(source, /applyNightVisionEffect\(client\);/);
-  assert.match(source, /createNightVisionInstance\(nightVision\)/);
-  assert.match(source, /Boolean\.FALSE, Boolean\.FALSE, Boolean\.FALSE\);/);
-  assert.match(source, /!effectBoolean\(current, "method_5592", "showIcon"\)/);
-  assert.match(source, /current\.getAmplifier\(\) >= NIGHT_VISION_EFFECT_AMPLIFIER && !current\.showIcon\(\)/);
+test('world visual overrides only affect ClientLevel query results and never send server changes', () => {
+  const mixinStart = source.indexOf('public abstract class XClientWorldVisualMixin');
+  const mixinEnd = source.indexOf('public abstract class XClientSlotLockIconMixin', mixinStart);
+  assert.notEqual(mixinStart, -1);
+  assert.notEqual(mixinEnd, -1);
+  const mixin = source.slice(mixinStart, mixinEnd);
+  assert.match(mixin, /instanceof ClientLevel/);
+  assert.match(mixin, /getOverworldClockTime/);
+  assert.match(mixin, /getRainLevel/);
+  assert.match(mixin, /getThunderLevel/);
+  assert.doesNotMatch(mixin, /sendPacketToServer|ServerPlayNetworking|sendCommand/);
+});
+
+test('time overrides the ClientClockManager value used by world rendering', () => {
+  const mixinStart = source.indexOf('@Mixin(targets = "net.minecraft.client.ClientClockManager$ClientClockInstance")');
+  const mixinEnd = source.indexOf('public abstract class XClientSlotLockIconMixin', mixinStart);
+  assert.notEqual(mixinStart, -1);
+  assert.notEqual(mixinEnd, -1);
+  const mixin = source.slice(mixinStart, mixinEnd);
+  assert.match(mixin, /ClientClockManager\$ClientClockInstance/);
+  assert.match(mixin, /@Inject\(method = "totalTicks"/);
+  assert.match(mixin, /clientWorldTimeTicks\(\)/);
+});
+
+test('fullbright replaces the lightmap directly without adding or removing player effects', () => {
+  const mixin = fs.readFileSync(path.join(__dirname, '../scripts/x-client-java/dev/xlauncher/client/mixin/XLauncherFullbrightMixin.java'), 'utf8');
+  assert.match(mixin, /encoder\.clearColorTexture\(texture, new Vector4f\(1, 1, 1, 1\)\)/);
+  assert.match(mixin, /else if \(xclient\$wasFullbright\)[\s\S]*?state\.needsUpdate = true/);
+  assert.doesNotMatch(source + mixin, /applyNightVisionEffect|clearNightVisionEffect|createNightVisionInstance|NIGHT_VISION_EFFECT_AMPLIFIER/);
+  assert.doesNotMatch(mixin, /addEffect|removeEffect|forceOptionNumber/);
 });
 
 test('the UI editor moves the existing vanilla effect-icon element without a duplicate overlay', () => {
@@ -36,8 +62,9 @@ test('the UI editor moves the existing vanilla effect-icon element without a dup
   assert.match(source, /invokeHudElement\(oldElement, callbackMethod, args\);/);
   assert.match(source, /OverlaySettings\.x\("effects"\)/);
   assert.match(source, /OverlaySettings\.y\("effects"\)/);
-  assert.match(source, /if \("effects"\.equals\(id\)\) \{\s*return new int\[\] \{ x, y, 49, 24 \};/);
-  assert.match(source, /drawEditorEffectIcon\(graphics, x, y, 0xFF58C86E\);/);
-  assert.match(source, /drawEditorEffectIcon\(graphics, x \+ 25, y, 0xFF4A8DFF\);/);
+  assert.match(source, /if \("effects"\.equals\(id\)\) return new int\[\] \{ 49, 24 \};/);
+  assert.match(source, /int\[\] scaled = HudOverlay\.editorScaledBounds\(Minecraft\.getInstance\(\)\.font, id, text\);\s*return new int\[\] \{ x, y, scaled\[0\], scaled\[1\] \};/);
+  assert.match(source, /drawGameEffectIcon\(graphics, "mob_effect\/speed", x, y\);/);
+  assert.match(source, /drawGameEffectIcon\(graphics, "mob_effect\/strength", x \+ 25, y\);/);
   assert.doesNotMatch(source, /drawEffectStatus\s*\(/);
 });

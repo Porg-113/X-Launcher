@@ -34,6 +34,7 @@
     EspRenderPipeline26.register();
     TargetFrameRenderer.register();
     applyLauncherLocalSkin();
+    LocalSkinOverride.initializeLauncherSkinSync(minecraftClientReflective());
     startWatcher();
   }
 
@@ -271,7 +272,7 @@
       return;
     }
     watcherStarted = true;
-    Thread watcher = new Thread(XLauncherMenuClient::watchKeybind, "X Client Keybind");
+    Thread watcher = new Thread(XLauncherMenuClient::watchKeybind, "X Launcher Keybind");
     watcher.setDaemon(true);
     watcher.start();
   }
@@ -302,6 +303,7 @@
       updateFullbright(client);
       updateMovementTweaks(client);
       GameTimer.tick(client);
+      LocalSkinOverride.pollLauncherSkin(client);
       if (menuKey.method_1436() && System.currentTimeMillis() >= menuKeyConsumedUntilMs) {
         toggleMenu(client);
       }
@@ -374,7 +376,7 @@
         invokeSetScreen(client, screen);
       }
     } catch (Throwable error) {
-      System.out.println("[X Client] Menu screen failed to open: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+      System.out.println("[X Launcher] Menu screen failed to open: " + error.getClass().getSimpleName() + ": " + error.getMessage());
     }
   }
 
@@ -559,7 +561,7 @@
         keyField.set(null, zoomKey);
       }
     } catch (Throwable ignored) {
-      // Infinite Zoom is optional at runtime; the launcher installs it for normal X Client profiles.
+      // Infinite Zoom is optional at runtime; the launcher installs it for normal X Launcher profiles.
     }
   }
 
@@ -723,7 +725,7 @@
           smartScreenshotRunning = false;
         }
       });
-    }, "X Client Smart Screenshot");
+    }, "X Launcher Smart Screenshot");
     worker.setDaemon(true);
     worker.start();
   }
@@ -1096,7 +1098,7 @@
         }
         setMappingDown(mapping, false);
         while (mapping.method_1436()) {
-          // Drain queued clicks so another menu cannot consume this X Client key press.
+          // Drain queued clicks so another menu cannot consume this X Launcher key press.
         }
       }
     } catch (ReflectiveOperationException | RuntimeException ignored) {
@@ -2265,7 +2267,7 @@
   }
 
   private static void log(String message) {
-    System.out.println("[X Client] " + message);
+    System.out.println("[X Launcher] " + message);
   }
 
   private static void applyModule(MenuModules.Module module) {
@@ -2284,41 +2286,12 @@
       updateInvisibilityEffect(client);
     } else if ("zoom".equals(module.id)) {
       updateZoom(client);
-    } else if ("flight".equals(module.id)) {
-      AdminFlightModule.moduleChanged(client, module.enabled);
+
     }
   }
 
   private static void updateFullbright(class_310 client) {
-    if (client == null || client.field_1690 == null) {
-      return;
-    }
-
-    if (moduleEnabled("bright")) {
-      if (!fullbrightApplied) {
-        previousGamma = getOptionNumber(client.field_1690, "method_42473", "gamma", "getGamma", "field_1840", "method_42495");
-        previousDarknessScale = getOptionNumber(client.field_1690, "darknessEffectScale", "getDarknessEffectScale", "method_42472", "field_55190");
-      }
-      forceOptionNumber(client.field_1690, FULLBRIGHT_GAMMA, "method_42473", "gamma", "getGamma", "field_1840", "method_42495");
-      forceOptionNumber(client.field_1690, 0.0D, "darknessEffectScale", "getDarknessEffectScale", "method_42472", "field_55190");
-      applyNightVisionEffect(client);
-      boostLightTexture(client);
-      fullbrightApplied = true;
-      return;
-    }
-
-    if (fullbrightApplied) {
-      clearNightVisionEffect(client);
-    }
-    if (fullbrightApplied && previousGamma != null) {
-      forceOptionNumber(client.field_1690, previousGamma.doubleValue(), "method_42473", "gamma", "getGamma", "field_1840", "method_42495");
-      if (previousDarknessScale != null) {
-        forceOptionNumber(client.field_1690, previousDarknessScale.doubleValue(), "darknessEffectScale", "getDarknessEffectScale", "method_42472", "field_55190");
-      }
-    }
-    fullbrightApplied = false;
-    previousGamma = null;
-    previousDarknessScale = null;
+    // Fullbright is applied only by XLauncherFullbrightMixin on the render thread.
   }
 
   private static void suppressScreenBlur(class_310 client) {
@@ -2328,65 +2301,8 @@
     forceOptionInteger(client.field_1690, 0, "menuBackgroundBlurriness", "backgroundBlurRadius");
   }
 
-  private static void applyNightVisionEffect(class_310 client) {
-    try {
-      Object player = getAnyField(client, "field_1724", "player");
-      Object nightVision = nightVisionEffect();
-      if (player == null || nightVision == null) {
-        return;
-      }
-      Object current = invokeEffectMethod(player, nightVision, "method_6112", "getEffect");
-      if ((effectDuration(current) < 0 || effectDuration(current) > NIGHT_VISION_REFRESH_THRESHOLD_TICKS)
-          && effectAmplifier(current) >= NIGHT_VISION_EFFECT_AMPLIFIER
-          && !effectBoolean(current, "method_5592", "showIcon")) {
-        return;
-      }
-      Object instance = createNightVisionInstance(nightVision);
-      if (instance != null) {
-        skipEffectBlending(instance);
-        invokeEffectMethod(player, instance, "method_6092", "addEffect");
-        fullbrightAddedNightVision = true;
-      }
-    } catch (Throwable ignored) {
-      // Shader fullbright still falls back to gamma and lightmap changes.
-    }
-  }
 
-  private static void clearNightVisionEffect(class_310 client) {
-    try {
-      Object player = client == null ? null : getAnyField(client, "field_1724", "player");
-      Object nightVision = nightVisionEffect();
-      if (player != null && nightVision != null) {
-        Object current = invokeEffectMethod(player, nightVision, "method_6112", "getEffect");
-        if (current != null && (fullbrightAddedNightVision
-            || (!effectBoolean(current, "method_5591", "isVisible") && !effectBoolean(current, "method_5592", "showIcon")))) {
-          invokeEffectMethod(player, nightVision, "method_6016", "removeEffect");
-        }
-      }
-    } catch (Throwable ignored) {
-      // Leave externally supplied night vision untouched when cleanup fails.
-    }
-    fullbrightAddedNightVision = false;
-  }
 
-  private static Object nightVisionEffect() {
-    for (String className : new String[] { "net.minecraft.class_1294", "net.minecraft.world.effect.MobEffects" }) {
-      try {
-        Class<?> effects = Class.forName(className);
-        for (String fieldName : new String[] { "field_5925", "NIGHT_VISION" }) {
-          try {
-            Field field = effects.getField(fieldName);
-            return field.get(null);
-          } catch (Throwable ignored) {
-            // Try the next field name.
-          }
-        }
-      } catch (Throwable ignored) {
-        // Try the next effects class.
-      }
-    }
-    return null;
-  }
 
   private static Object speedEffect() {
     for (String className : new String[] { "net.minecraft.class_1294", "net.minecraft.world.effect.MobEffects" }) {
@@ -2445,23 +2361,6 @@
     return null;
   }
 
-  private static Object createNightVisionInstance(Object nightVision) {
-    for (String className : new String[] { "net.minecraft.class_1293", "net.minecraft.world.effect.MobEffectInstance" }) {
-      try {
-        Class<?> instanceClass = Class.forName(className);
-        for (Constructor<?> constructor : instanceClass.getConstructors()) {
-          Class<?>[] types = constructor.getParameterTypes();
-          if (types.length == 6 && types[1] == Integer.TYPE && types[2] == Integer.TYPE
-              && types[3] == Boolean.TYPE && types[4] == Boolean.TYPE && types[5] == Boolean.TYPE) {
-            return constructor.newInstance(nightVision, Integer.valueOf(NIGHT_VISION_DURATION_TICKS), Integer.valueOf(NIGHT_VISION_EFFECT_AMPLIFIER), Boolean.FALSE, Boolean.FALSE, Boolean.FALSE);
-          }
-        }
-      } catch (Throwable ignored) {
-        // Try the next instance class.
-      }
-    }
-    return null;
-  }
 
   private static Object createSpeedInstance(Object speed, int amplifier) {
     for (String className : new String[] { "net.minecraft.class_1293", "net.minecraft.world.effect.MobEffectInstance" }) {
@@ -2782,25 +2681,6 @@
     return false;
   }
 
-  private static void boostLightTexture(class_310 client) {
-    long now = System.currentTimeMillis();
-    if (now - lastFullbrightLightmapMs < 150L) {
-      return;
-    }
-    lastFullbrightLightmapMs = now;
-    try {
-      Object renderer = findObjectByClassName(client, "class_757", "GameRenderer");
-      Object lightTexture = findObjectByClassName(renderer, "class_765", "Lightmap", "LightTexture");
-      Object image = findObjectByClassName(lightTexture, "class_1011", "NativeImage");
-      if (image != null) {
-        fillNativeImageWhite(image);
-      }
-      Object dynamicTexture = findObjectByClassName(lightTexture, "class_1043", "DynamicTexture");
-      uploadTexture(dynamicTexture);
-    } catch (Throwable ignored) {
-      // Some shader pipelines do not expose the vanilla lightmap.
-    }
-  }
 
   private static Object findObjectByClassName(Object target, String... classNameParts) {
     if (target == null) {
@@ -3155,9 +3035,9 @@ import net.minecraft.class_437;
 
 public final class XClientTutorialScreen extends class_437 {
   private static final String[] TITLES = {
-      "X Client Tutorial",
+      "X Launcher Tutorial",
       "Rechts-Shift",
-      "X-Client-Menü",
+      "X-Launcher-Menü",
       "Fullbright",
       "HUD & UI Editor",
       "Crosshair & Social",
@@ -3187,7 +3067,7 @@ public final class XClientTutorialScreen extends class_437 {
   private int step;
 
   XClientTutorialScreen(boolean replay) {
-    super(TextBridge.literal("X Client Tutorial"));
+    super(TextBridge.literal("X Launcher Tutorial"));
     if (replay) {
       XClientTutorialState.reset();
     }
@@ -3323,7 +3203,7 @@ public final class XClientTutorialScreen extends class_437 {
   }
 
   private void drawMenuHeader(class_332 graphics, class_327 font, int[] layout) {
-    centeredText(graphics, font, "X Client", layout[4] + (layout[6] / 2), layout[5] + 18, LauncherTheme.textColor());
+    centeredText(graphics, font, "X Launcher", layout[4] + (layout[6] / 2), layout[5] + 18, LauncherTheme.textColor());
     int x = layout[4] + layout[6] - 34;
     int y = layout[5] + 10;
     graphics.method_25294(x + 1, y + 1, x + 25, y + 25, LauncherTheme.argb(42, 0x000000));
@@ -3873,7 +3753,12 @@ public final class XLauncherMenuScreen extends class_437 {
   private boolean closing;
 
   XLauncherMenuScreen() {
-    super(TextBridge.literal("X Client"));
+    super(TextBridge.literal("X Launcher"));
+  }
+
+  @Override
+  public boolean shouldCloseOnEsc() {
+    return true;
   }
 
   void openUiEditorShortcut() {
@@ -3911,6 +3796,11 @@ public final class XLauncherMenuScreen extends class_437 {
   }
 
   @Override
+  public void onClose() {
+    closeMenu();
+  }
+
+  @Override
   public void method_25394(class_332 graphics, int mouseX, int mouseY, float tickDelta) {
     try {
       draw(graphics, mouseX, mouseY);
@@ -3923,8 +3813,8 @@ public final class XLauncherMenuScreen extends class_437 {
   public boolean method_25404(int keyCode, int scanCode, int modifiers) {
     if (keyCode == 256) {
       if (capturingKey) {
-        if (selectedIndex >= 0 && selectedIndex < MenuModules.modules().length
-            && MenuModules.modules()[selectedIndex].keyCode > 0) {
+        if (selectedIndex >= 0 && selectedIndex < MenuModules.standardModules().length
+            && MenuModules.standardModules()[selectedIndex].keyCode > 0) {
           XLauncherMenuClient.setModuleKey(selectedIndex, -1, 0);
         }
         capturingKey = false;
@@ -3943,7 +3833,7 @@ public final class XLauncherMenuScreen extends class_437 {
       }
       return true;
     }
-    if (capturingKey && selectedIndex >= 0 && MenuModules.modules()[selectedIndex].keyBindable) {
+    if (capturingKey && selectedIndex >= 0 && MenuModules.standardModules()[selectedIndex].keyBindable) {
       if (isClearKey(keyCode)) {
         XLauncherMenuClient.setModuleKey(selectedIndex, -1, 0);
         capturingKey = false;
@@ -3962,7 +3852,10 @@ public final class XLauncherMenuScreen extends class_437 {
     if (searchFocused && handleSearchKey(keyCode)) {
       return true;
     }
-    return searchFocused && appendSearchKey(keyCode);
+    if (searchFocused && appendSearchKey(keyCode)) {
+      return true;
+    }
+    return super.method_25404(keyCode, scanCode, modifiers);
   }
 
   private boolean handleEscapeNavigation() {
@@ -4085,13 +3978,14 @@ public final class XLauncherMenuScreen extends class_437 {
       int index = hitModule(event.comp_4798(), event.comp_4799());
       if (index >= 0) {
         XLauncherMenuClient.playMenuClickSound();
-        String moduleId = MenuModules.modules()[index].id;
+        String moduleId = MenuModules.standardModules()[index].id;
         if ("ui".equals(moduleId)) {
           uiEditorMode = true;
           galleryMode = false;
           selectedIndex = -1;
           capturingKey = false;
           draggingOverlay = null;
+          selectedOverlay = null;
           resizingOverlay = false;
           pendingRemoveFriendUuid = null;
           return true;
@@ -4177,7 +4071,7 @@ public final class XLauncherMenuScreen extends class_437 {
       scrollBy(verticalAmount < 0.0D ? 1 : -1, layout());
       return true;
     }
-    return false;
+    return super.method_25401(mouseX, mouseY, horizontalAmount, verticalAmount);
   }
 
   private void draw(class_332 graphics, int mouseX, int mouseY) {
@@ -4205,27 +4099,16 @@ public final class XLauncherMenuScreen extends class_437 {
     int visibleCount = visibleCount();
     int maxVisibleTiles = maxVisibleTiles(layout);
     clampScroll(layout);
-    float open = openProgress();
-    int panelShift = Math.round((1.0F - open) * 9.0F);
-    if (panelShift > 0) {
-      startY += panelShift;
-      boxY += panelShift;
-      layout[1] = startY;
-      layout[5] = boxY;
-    }
-
     boolean lightMode = LauncherTheme.isLightMode();
-    graphics.method_25294(0, 0, field_22789, field_22790, lightMode ? 0x18FFFFFF : 0x24DDEBFA);
+    graphics.method_25294(0, 0, field_22789, field_22790, 0x24000000);
     graphics.method_25294(0, 0, field_22789, 18, 0x00000000);
     graphics.method_25294(0, field_22790 - 18, field_22789, field_22790, 0x00000000);
-    roundedFill(graphics, boxX + 5, boxY + 6, boxW, boxH, lightMode ? 0x36000000 : 0x52000000);
-    roundedFill(graphics, boxX, boxY, boxW, boxH, lightMode ? 0xB8F3F7FA : 0xAA0C141D);
-    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, boxH - 2, lightMode ? 0xA8FDFEFF : 0x8E111C27);
-    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, PANEL_HEADER_HEIGHT - 1, lightMode ? 0xBCF4F9FD : 0x9A101923);
+    roundedFill(graphics, boxX, boxY, boxW, boxH, LauncherTheme.secondArgb(224));
+    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, PANEL_HEADER_HEIGHT - 1, LauncherTheme.argb(224, 0x101010));
     graphics.method_25294(boxX + 12, boxY + PANEL_HEADER_HEIGHT - 3, boxX + boxW - 12, boxY + PANEL_HEADER_HEIGHT - 2, 0x00000000);
     graphics.method_25294(boxX + 12, boxY + PANEL_HEADER_HEIGHT - 1, boxX + boxW - 12, boxY + PANEL_HEADER_HEIGHT + 1, 0x00000000);
     graphics.method_25294(boxX + 9, boxY + 9, boxX + 12, boxY + boxH - 9, 0x00000000);
-    border(graphics, boxX, boxY, boxW, boxH, lightMode ? 0xDD5B6D7B : LauncherTheme.accentArgb(210));
+    border(graphics, boxX, boxY, boxW, boxH, LauncherTheme.borderArgb(230));
     drawSearchBar(graphics, font, layout);
     drawHeaderActions(graphics, font, layout);
 
@@ -4234,7 +4117,7 @@ public final class XLauncherMenuScreen extends class_437 {
       return;
     }
 
-    MenuModules.Module[] modules = MenuModules.modules();
+    MenuModules.Module[] modules = MenuModules.standardModules();
     int visibleIndex = 0;
     int matchedIndex = 0;
     int firstVisibleIndex = scrollOffset * columns;
@@ -4270,7 +4153,7 @@ public final class XLauncherMenuScreen extends class_437 {
   private void drawCrashSafeFallback(class_332 graphics, class_327 font, Throwable error) {
     if (!renderCrashLogged) {
       renderCrashLogged = true;
-      System.out.println("[X Client] Menu render recovered: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+      System.out.println("[X Launcher] Menu render recovered: " + error.getClass().getSimpleName() + ": " + error.getMessage());
     }
     graphics.method_25294(0, 0, field_22789, field_22790, 0xF0000000);
     int boxW = Math.min(260, Math.max(160, field_22789 - 30));
@@ -4280,14 +4163,13 @@ public final class XLauncherMenuScreen extends class_437 {
     roundedFill(graphics, boxX + 2, boxY + 2, boxW, boxH, 0x88000000);
     roundedFill(graphics, boxX, boxY, boxW, boxH, 0xFF000000);
     border(graphics, boxX, boxY, boxW, boxH, LauncherTheme.accentArgb(210));
-    centeredText(graphics, font, "X Client", field_22789 / 2, boxY + 14, LauncherTheme.textColor());
+    centeredText(graphics, font, "X Launcher", field_22789 / 2, boxY + 14, LauncherTheme.textColor());
     centeredText(graphics, font, "Menü wurde sicher geöffnet.", field_22789 / 2, boxY + 32, LauncherTheme.mutedTextColor());
     centeredText(graphics, font, "ESC schließt diesen Bildschirm.", field_22789 / 2, boxY + 46, LauncherTheme.mutedTextColor());
   }
 
   private float openProgress() {
-    float raw = Math.min(1.0F, (System.currentTimeMillis() - openedMs) / 170.0F);
-    return raw * raw * (3.0F - (2.0F * raw));
+    return 1.0F;
   }
 
   private float animationPhase() {
@@ -4295,8 +4177,7 @@ public final class XLauncherMenuScreen extends class_437 {
   }
 
   private int pulseAlpha(int amount) {
-    double wave = (Math.sin(System.currentTimeMillis() / 220.0D) + 1.0D) * 0.5D;
-    return (int) Math.round(wave * amount);
+    return 0;
   }
 
   private void drawFriendRequestPopup(class_332 graphics, class_327 font) {
@@ -4356,15 +4237,9 @@ public final class XLauncherMenuScreen extends class_437 {
     drawButton(graphics, font, (field_22789 - 42) / 2, Math.max(8, field_22790 - 24), 42, 16, "Home", true);
     centeredText(graphics, font, "UI EDITOR", field_22789 / 2, 14, LauncherTheme.textColor());
     centeredText(graphics, font, "Drag overlays.", field_22789 / 2, 26, LauncherTheme.mutedTextColor());
-    drawOverlayPreview(graphics, font, "fps", "FPS 144", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "coords", overlayText("coords"), mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "nethercoords", overlayText("nethercoords"), mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "keys", "", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "cps", "", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "clock", "TIME 12:00", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "armor", "ARMOR 100% 429", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "combo", "COMBO 4 | BEST 8", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "sounddisplay", "Footsteps", mouseX, mouseY);
+    for (String id : OverlaySettings.editorIds()) {
+      drawOverlayPreview(graphics, font, id, overlayText(id), mouseX, mouseY);
+    }
   }
 
   private void drawScreenshotGallery(class_332 graphics, class_327 font, int mouseX, int mouseY) {

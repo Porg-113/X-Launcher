@@ -23,7 +23,7 @@
 
     if (fabricStatusEl) {
       if (!this.launcherStatus?.success) {
-        fabricStatusEl.textContent = 'Java-Status nicht verfügbar';
+        fabricStatusEl.textContent = 'Java-Status nicht verfÃ¼gbar';
       } else {
         const activePack = this.getActivePack();
         const activeVersion = this.getSelectedVersionDisplayName() || 'keine Auswahl';
@@ -56,7 +56,7 @@
     }
 
     const versionLabel = this.getSelectedVersionDisplayName();
-    const versionText = versionLabel ? `Fabric ${versionLabel}` : 'die ausgewählte Version';
+    const versionText = versionLabel ? `Fabric ${versionLabel}` : 'die ausgewÃ¤hlte Version';
     const viewConfig = this.getModsViewConfig();
     const visibleMods = this.mods.filter((mod) => (
       viewConfig.value === 'hidden'
@@ -98,38 +98,141 @@
       : null;
 
     if (!visibleMods.length) {
-      statusEl.textContent = `Keine Mods für ${versionText} installiert.`;
+      statusEl.textContent = `Keine Mods fÃ¼r ${versionText} installiert.`;
       statusEl.classList.add('is-warning');
       return;
     }
 
     if (manualActiveMods.length > 0) {
-      statusEl.textContent = `${manualActiveMods.length} aktive Mod${manualActiveMods.length === 1 ? '' : 's'} sind manuell und können nicht sicher automatisch korrigiert werden. Alle prüfen übernimmt erkennbare Modrinth-JARs oder schaltet unpassende Dateien aus.`;
+      statusEl.textContent = `${manualActiveMods.length} aktive Mod${manualActiveMods.length === 1 ? '' : 's'} sind manuell importiert und bleiben unverÃ¤ndert.`;
       statusEl.classList.add('is-warning');
       return;
     }
 
     if (autoDisabledMods.length > 0) {
-      statusEl.textContent = `${autoDisabledMods.length} Mod${autoDisabledMods.length === 1 ? '' : 's'} sind ausgeschaltet, weil keine passende Version für ${versionText} gefunden wurde.`;
+      statusEl.textContent = `${autoDisabledMods.length} Mod${autoDisabledMods.length === 1 ? '' : 's'} sind ausgeschaltet: Keine passende Version verfÃ¼gbar.`;
       statusEl.classList.add('is-warning');
       return;
     }
 
     if (disabledMods.length > 0) {
-      statusEl.textContent = `${disabledMods.length} Mod${disabledMods.length === 1 ? ' ist' : 's sind'} ausgeschaltet. Aktive verwaltete Mods sind passend für ${versionText}.`;
+      statusEl.textContent = `${disabledMods.length} Mod${disabledMods.length === 1 ? ' ist' : 's sind'} ausgeschaltet. Aktive verwaltete Mods sind passend fÃ¼r ${versionText}.`;
       statusEl.classList.add('is-warning');
       return;
     }
 
     const checkedText = lastResult?.success && Number.isFinite(Number(lastResult.updated)) && Number.isFinite(Number(lastResult.total))
-      ? ` Zuletzt geprüft: ${lastResult.updated}/${lastResult.total}.`
+      ? ` Zuletzt geprÃ¼ft: ${lastResult.updated}/${lastResult.total}.`
       : '';
-    statusEl.textContent = `Alles richtig: ${managedActiveMods.length} verwaltete Mod${managedActiveMods.length === 1 ? '' : 's'} sind passend für ${versionText} aktiv.${checkedText}`;
+    statusEl.textContent = `Alles richtig: ${managedActiveMods.length} verwaltete Mod${managedActiveMods.length === 1 ? '' : 's'} sind passend fÃ¼r ${versionText} aktiv.${checkedText}`;
     statusEl.classList.add('is-ok');
   }
 
   switchSection(sectionId) {
     this.activateSection(sectionId);
+  }
+
+  activateSection(sectionId, { broadcast = true } = {}) {
+    const requestedId = String(sectionId || '').trim();
+    const section = document.getElementById(requestedId);
+    const navItem = Array.from(document.querySelectorAll('.nav-item[data-section]'))
+      .find((item) => item.getAttribute('data-section') === requestedId);
+    if (!requestedId || !section || section.classList.contains('hidden') || navItem?.classList.contains('hidden')) {
+      return false;
+    }
+
+    document.querySelectorAll('.content-section').forEach((item) => {
+      item.classList.toggle('active', item.id === requestedId);
+    });
+    document.querySelectorAll('.nav-item[data-section]').forEach((item) => {
+      const active = item.getAttribute('data-section') === requestedId;
+      item.classList.toggle('active', active);
+      if (active) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    });
+
+    this.activeSectionId = requestedId;
+    document.documentElement.classList.toggle('modrinth-active', requestedId === 'modrinth');
+    this.scheduleScrollFadeUpdate();
+    this.scheduleReactBitsMotionUpdate();
+    this.ensureSectionDataLoaded(requestedId).then(() => {
+      if (requestedId === 'modrinth' && this.activeSectionId === 'modrinth') {
+        this.renderModrinthResults();
+      }
+      if (requestedId === 'mods' && this.activeSectionId === 'mods') {
+        this.renderMods();
+        void this.refreshAvailableModUpdates();
+      }
+      if (requestedId === 'skins' && this.activeSectionId === 'skins') {
+        return this.renderSkinPreview(this.skinConfig?.activeSkin || null);
+      }
+    }).catch((error) => {
+      console.error(`Could not load the ${requestedId} section:`, error);
+    });
+
+    if (broadcast && this.windowGroupState?.grouped && typeof window.electronAPI?.setWindowActiveSection === 'function') {
+      window.electronAPI.setWindowActiveSection(requestedId).catch((error) => {
+        console.warn('Window group section sync failed:', error);
+      });
+    }
+    return true;
+  }
+
+  async ensureSectionDataLoaded(sectionId) {
+    const sectionKey = String(sectionId || '').trim();
+    if (!sectionKey) return;
+    this.loadedSections ||= new Set();
+    this.sectionLoadPromises ||= new Map();
+    if (this.loadedSections.has(sectionKey)) return;
+    const activeRequest = this.sectionLoadPromises.get(sectionKey);
+    if (activeRequest) return activeRequest;
+
+    const loadPromise = (async () => {
+      switch (sectionKey) {
+        case 'dashboard':
+          break;
+        case 'mods':
+          if (!this.loadedSections.has('packs')) await this.ensureSectionDataLoaded('packs');
+          if (await this.loadMods({ skipManagedSync: true }) === false) return;
+          break;
+        case 'modrinth':
+          if (!this.loadedSections.has('packs')) await this.ensureSectionDataLoaded('packs');
+          if (await this.searchModrinthMods({ showLoading: false }) === false) return;
+          break;
+        case 'packs':
+          await this.refreshPackContext({ startup: true, reloadSearch: false, reloadMods: false });
+          break;
+        case 'servers':
+          await this.loadServerFavorites();
+          break;
+        case 'hosting':
+          await Promise.all([this.loadHostingCapabilities(), this.loadHostedServerStatus()]);
+          break;
+        case 'skins':
+          await Promise.all([this.loadSkinConfig(), this.loadCapeConfig()]);
+          break;
+        case 'settings':
+          await Promise.all([
+            this.loadLanguageConfig(),
+            this.loadDiagnosticSettings(),
+            this.loadStandardModsPath(),
+            this.loadAutomaticUpdatesSetting()
+          ]);
+          break;
+        default:
+          return;
+      }
+      this.loadedSections.add(sectionKey);
+    })();
+
+    this.sectionLoadPromises.set(sectionKey, loadPromise);
+    try {
+      await loadPromise;
+    } finally {
+      if (this.sectionLoadPromises.get(sectionKey) === loadPromise) {
+        this.sectionLoadPromises.delete(sectionKey);
+      }
+    }
   }
 
   handleNavClick(event) {
@@ -177,15 +280,91 @@
     }
     const brand = overlay.querySelector('.loader-brand');
     const subbrand = overlay.querySelector('.loader-subbrand');
-    if (brand) brand.textContent = 'X Client';
+    if (brand) brand.textContent = 'X Launcher';
     if (subbrand) subbrand.textContent = '';
     overlay.classList.remove('is-brand-animating');
     overlay.classList.add('is-brand-animating');
   }
 
+  setupBackgroundTaskSync() {
+    if (this.backgroundTaskSyncSetup) return;
+    this.backgroundTaskSyncSetup = true;
+    window.electronAPI?.onBackgroundTaskProgress?.(status => this.applyBackgroundTaskStatus(status));
+    window.electronAPI?.getBackgroundTasks?.().then(tasks => {
+      for (const task of Array.isArray(tasks) ? tasks : []) {
+        if (task.state === 'running') this.applyBackgroundTaskStatus(task);
+      }
+    }).catch(error => console.warn('Could not restore background tasks:', error));
+  }
+
+  applyBackgroundTaskStatus(status) {
+    if (!status?.id) return;
+    this.backgroundTaskStates ||= new Map();
+    this.backgroundTaskElements ||= new Map();
+    this.backgroundTaskTimers ||= new Map();
+    const previous = this.backgroundTaskStates.get(status.id);
+    if (previous && Number(previous.revision) >= Number(status.revision)) return;
+    this.backgroundTaskStates.set(status.id, { ...status });
+    // Keep the bottom-right progress cards for installs and downloads, but do
+    // not show a "Deleting… 100%" card after a delete-only IPC operation.
+    const progressTitle = String(status.title || '').trim();
+    if (/^Löschen(?:…|\.\.\.)?$/u.test(progressTitle) || /^Mods bereinigen(?:…|\.\.\.)?$/u.test(progressTitle)) {
+      this.dismissBackgroundTask(status.id);
+      return;
+    }
+    const container = document.getElementById('background-tasks');
+    if (!container) return;
+    let card = this.backgroundTaskElements.get(status.id);
+    if (!card) {
+      card = document.createElement('article');
+      card.className = 'background-task';
+      card.innerHTML = '<div class="background-task-heading"><span data-task-title></span><span data-task-percent aria-hidden="true"></span></div><div class="background-task-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="background-task-fill"></div></div>';
+      this.backgroundTaskElements.set(status.id, card);
+      container.appendChild(card);
+    }
+    const percent = Math.floor(Math.min(100, Math.max(0, Number(status.progress) || 0)));
+    const rawTitle = String(status.title || '');
+    const name = rawTitle.replace(/^(?:Profil erstellen|Profil duplizieren|Installieren|Server-Mod installieren|Datapack installieren|Welt mit Datapack erstellen|Minecraft herunterladen):\s*/u, '');
+    const title = name === rawTitle ? this.localizeText(rawTitle) : name;
+    card.dataset.state = status.state;
+    card.querySelector('[data-task-title]').textContent = title;
+    card.querySelector('[data-task-title]').title = title;
+    card.querySelector('[data-task-percent]').textContent = `${percent}%`;
+    card.querySelector('.background-task-fill').style.width = `${percent}%`;
+    const bar = card.querySelector('[role="progressbar"]');
+    bar.setAttribute('aria-label', title);
+    bar.setAttribute('aria-valuenow', String(percent));
+    bar.setAttribute('aria-description', this.localizeText(String(status.detail || '')));
+    window.clearTimeout(this.backgroundTaskTimers.get(status.id));
+    if (status.state !== 'running') {
+      this.backgroundTaskTimers.set(status.id, window.setTimeout(() => this.dismissBackgroundTask(status.id), status.state === 'error' ? 10000 : 3000));
+    }
+    container.hidden = false;
+  }
+
+  dismissBackgroundTask(id) {
+    window.clearTimeout(this.backgroundTaskTimers?.get(id));
+    this.backgroundTaskTimers?.delete(id);
+    this.backgroundTaskElements?.get(id)?.remove();
+    this.backgroundTaskElements?.delete(id);
+    const container = document.getElementById('background-tasks');
+    if (container) container.hidden = !this.backgroundTaskElements?.size;
+    // Retain a bounded revision history so late snapshots cannot revive cards.
+    if (this.backgroundTaskStates?.size > 100) {
+      for (const [taskId, task] of this.backgroundTaskStates) {
+        if (task.state !== 'running' && !this.backgroundTaskElements.has(taskId)) this.backgroundTaskStates.delete(taskId);
+        if (this.backgroundTaskStates.size <= 100) break;
+      }
+    }
+  }
+
   showLoading(text = 'Wird geladen...', options = {}) {
     const overlay = document.getElementById('loading-overlay');
     const isNewPresentation = Boolean(overlay?.classList.contains('hidden'));
+    const lockOverlay = Boolean(options.lock || options.waitForCompletion || this.loadingProcessLock || this.modOperationActive);
+    if (lockOverlay) {
+      this.loadingProcessLock = true;
+    }
     if (this.loadingHideTimer) {
       clearTimeout(this.loadingHideTimer);
       this.loadingHideTimer = null;
@@ -195,15 +374,15 @@
       this.loadingWelcomeTimer = null;
     }
 
-    // Slow or failed work must never trap the interface behind this overlay.
-    if (isNewPresentation) {
-      if (this.loadingAutoHideTimer) {
-        clearTimeout(this.loadingAutoHideTimer);
-      }
+    if (this.loadingAutoHideTimer) {
+      clearTimeout(this.loadingAutoHideTimer);
+      this.loadingAutoHideTimer = null;
+    }
+    if (!lockOverlay && isNewPresentation) {
       this.loadingAutoHideTimer = window.setTimeout(() => {
         this.loadingAutoHideTimer = null;
         this.hideLoading();
-      }, options.waitForCompletion ? 12000 : 7000);
+      }, 15000);
     }
 
     this.loadingShownAt = Date.now();
@@ -212,20 +391,34 @@
     }
     const isStartupLoader = Boolean(options.startup);
     overlay?.classList.toggle('is-action-loading', !isStartupLoader);
+    overlay?.classList.toggle('is-process-locked', lockOverlay);
+    overlay?.classList.toggle('is-startup-loading', isStartupLoader);
+    overlay?.classList.toggle('is-nonblocking', Boolean(options.passThrough));
     overlay?.classList.remove('hidden', 'is-completing', 'is-compact');
     if (isNewPresentation) {
       overlay?.classList.remove('is-welcome-visible');
       this.restartLoaderBrandAnimation(overlay);
     }
     overlay?.setAttribute('aria-hidden', 'false');
+    const dismissButton = document.getElementById('loading-dismiss-btn');
+    if (dismissButton) {
+      dismissButton.disabled = lockOverlay;
+    }
     this.updateLoadingPlayerName(this.user?.username || options.playerName || '');
     if (options.sound) {
       this.playLoadingSound(options.sound);
     }
+
+    // Keep a hard cutoff for a stalled startup without delaying successful startup completion.
+    if (isStartupLoader && this.startupLoadingTimeout) {
+      clearTimeout(this.startupLoadingTimeout);
+      this.startupLoadingTimeout = null;
+    }
+
     this.updateLoadingState({
       text,
-      progress: Number.isFinite(Number(options.progress)) ? Number(options.progress) : 18,
-      reset: true
+      progress: Number.isFinite(Number(options.progress)) ? Number(options.progress) : (isNewPresentation ? 4 : undefined),
+      reset: Boolean(options.reset) || isNewPresentation
     });
   }
 
@@ -239,7 +432,7 @@
     }
     const welcomeLabel = overlay?.querySelector('.loader-welcome');
     if (welcomeLabel) {
-      welcomeLabel.textContent = this.language === 'de' ? 'Willkommen zurück' : 'Welcome back';
+      welcomeLabel.textContent = this.language === 'de' ? 'Willkommen zurÃ¼ck' : 'Welcome back';
       welcomeLabel.hidden = !playerName;
     }
     if (playerName) {
@@ -260,14 +453,13 @@
     if (this.loadingHideTimer) {
       clearTimeout(this.loadingHideTimer);
     }
-    const completionHoldMs = this.startupLoadingActive ? 250 : 0;
-    this.loadingHideTimer = window.setTimeout(() => {
-      this.loadingHideTimer = null;
-      this.hideLoading();
-    }, completionHoldMs);
+    this.hideLoading(true);
   }
 
-  hideLoading() {
+  hideLoading(force = false) {
+    if (this.loadingProcessLock && !force) {
+      return;
+    }
     const overlay = document.getElementById('loading-overlay');
     if (this.loadingHideTimer) {
       clearTimeout(this.loadingHideTimer);
@@ -281,11 +473,20 @@
       clearTimeout(this.loadingWelcomeTimer);
       this.loadingWelcomeTimer = null;
     }
+    if (this.startupLoadingTimeout) {
+      clearTimeout(this.startupLoadingTimeout);
+      this.startupLoadingTimeout = null;
+    }
     overlay?.classList.add('hidden');
-    overlay?.classList.remove('is-completing', 'is-welcome-visible');
+    overlay?.classList.remove('is-completing', 'is-welcome-visible', 'is-process-locked');
     overlay?.setAttribute('aria-hidden', 'true');
     overlay?.setAttribute('aria-busy', 'false');
     this.startupLoadingActive = false;
+    this.loadingProcessLock = false;
+    const dismissButton = document.getElementById('loading-dismiss-btn');
+    if (dismissButton) {
+      dismissButton.disabled = false;
+    }
   }
 
   showNotification(message) {
@@ -522,7 +723,7 @@ Object.assign(MinecraftLauncher.prototype, {
     const powerButton = document.getElementById('hosted-server-start-btn');
     if (powerButton) {
       const stopping = Boolean(status.stopping);
-      powerButton.textContent = stopping ? 'Stoppt…' : (running ? 'Stoppen' : 'Starten & Online');
+      powerButton.textContent = stopping ? 'Stopptâ€¦' : (running ? 'Stoppen' : 'Starten & Online');
       powerButton.classList.toggle('btn-success', !running && !stopping);
       powerButton.classList.toggle('btn-danger', running || stopping);
       powerButton.disabled = !this.activeHostedServerId || stopping;
@@ -543,11 +744,11 @@ Object.assign(MinecraftLauncher.prototype, {
         statusEl.classList.add('is-error');
       } else if (status.running) {
         statusEl.textContent = status.connectionChecking
-          ? `Öffentliche Verbindung wird geprüft: ${status.address || status.localAddress || 'localhost'}`
-          : `Server läuft, ist aber von außen nicht erreichbar: ${status.address || status.localAddress || 'localhost'}`;
+          ? `Ã–ffentliche Verbindung wird geprÃ¼ft: ${status.address || status.localAddress || 'localhost'}`
+          : `Server lÃ¤uft, ist aber von auÃŸen nicht erreichbar: ${status.address || status.localAddress || 'localhost'}`;
         statusEl.classList.add('is-warning');
       } else {
-        statusEl.textContent = `${this.hostedServers.length} lokaler Server · offline`;
+        statusEl.textContent = `${this.hostedServers.length} lokaler Server Â· offline`;
         statusEl.classList.add('is-warning');
       }
     }
@@ -568,8 +769,8 @@ Object.assign(MinecraftLauncher.prototype, {
     if (subtitle) {
       const version = activeServer.minecraftVersion || 'latest';
       subtitle.textContent = activeServer.id
-        ? `Paper ${version} · ${activeServer.ramGb || 4} GB RAM · Port ${activeServer.port || 25565}`
-        : 'Wähle einen Server oder erstelle einen neuen lokalen Paper-Server.';
+        ? `Paper ${version} Â· ${activeServer.ramGb || 4} GB RAM Â· Port ${activeServer.port || 25565}`
+        : 'WÃ¤hle einen Server oder erstelle einen neuen lokalen Paper-Server.';
     }
 
     const statusPill = document.getElementById('hosting-status-pill');
@@ -590,7 +791,7 @@ Object.assign(MinecraftLauncher.prototype, {
         directConnectionStatus.textContent = 'Extern erreichbar';
         directConnectionStatus.classList.add('online');
       } else if (running) {
-        directConnectionStatus.textContent = status.connectionChecking ? 'Wird geprüft' : 'Nicht extern';
+        directConnectionStatus.textContent = status.connectionChecking ? 'Wird geprÃ¼ft' : 'Nicht extern';
         directConnectionStatus.classList.add('warning');
       } else {
         directConnectionStatus.textContent = 'Offline';
@@ -603,9 +804,9 @@ Object.assign(MinecraftLauncher.prototype, {
         || status.externalCheck?.reason
         || (running
           ? (status.upnp?.success
-            ? 'Port 25565 TCP wurde per UPnP freigegeben; der externe Test läuft.'
-            : status.upnp?.reason || 'UPnP-Portfreigabe ist nicht verfügbar.')
-          : 'Beim Start werden UPnP, Windows-Firewall und öffentliche IPv4 automatisch geprüft.');
+            ? 'Port 25565 TCP wurde per UPnP freigegeben; der externe Test lÃ¤uft.'
+            : status.upnp?.reason || 'UPnP-Portfreigabe ist nicht verfÃ¼gbar.')
+          : 'Beim Start werden UPnP, Windows-Firewall und Ã¶ffentliche IPv4 automatisch geprÃ¼ft.');
     }
     const routerButton = document.getElementById('hosted-server-router-btn');
     if (routerButton) {
@@ -618,9 +819,9 @@ Object.assign(MinecraftLauncher.prototype, {
       const players = status.players || {};
       runtimeEl.innerHTML = `
         <div class="hosting-metric"><span>Status</span><strong>${status.publiclyReachable ? 'Online' : (running ? 'Lokal' : 'Offline')}</strong></div>
-        <div class="hosting-metric"><span>Direkte Verbindung</span><strong>${status.publiclyReachable ? 'Erreichbar' : (status.connectionChecking ? 'Prüfung läuft' : 'Nicht erreichbar')}</strong></div>
+        <div class="hosting-metric"><span>Direkte Verbindung</span><strong>${status.publiclyReachable ? 'Erreichbar' : (status.connectionChecking ? 'PrÃ¼fung lÃ¤uft' : 'Nicht erreichbar')}</strong></div>
         <div class="hosting-metric"><span>Spieler</span><strong>${this.escapeHtml(players.online ?? 0)}/${this.escapeHtml(players.max || activeServer.maxPlayers || 0)}</strong></div>
-        <div class="hosting-metric"><span>TPS</span><strong>${this.escapeHtml(status.tps || 'über Konsole')}</strong></div>
+        <div class="hosting-metric"><span>TPS</span><strong>${this.escapeHtml(status.tps || 'Ã¼ber Konsole')}</strong></div>
         <div class="hosting-metric"><span>CPU</span><strong>${this.escapeHtml(resources.cpu || 'unbekannt')}</strong></div>
         <div class="hosting-metric"><span>RAM</span><strong>${this.escapeHtml(resources.memory || 'unbekannt')}</strong></div>
         <div class="hosting-metric"><span>Disk</span><strong>${this.escapeHtml(resources.disk || 'unbekannt')}</strong></div>
@@ -787,12 +988,12 @@ Object.assign(MinecraftLauncher.prototype, {
         <article class="hosted-server-card${active ? ' active' : ''}" data-server-id="${this.escapeHtml(server.id)}">
           <div>
             <h4>${this.escapeHtml(server.displayName || server.name)}</h4>
-            <p>${this.escapeHtml(serverState)} · ${this.escapeHtml(address)}</p>
-            <p>Paper ${this.escapeHtml(server.minecraftVersion || 'latest')} · ${this.escapeHtml(server.ramGb || 4)} GB RAM</p>
+            <p>${this.escapeHtml(serverState)} Â· ${this.escapeHtml(address)}</p>
+            <p>Paper ${this.escapeHtml(server.minecraftVersion || 'latest')} Â· ${this.escapeHtml(server.ramGb || 4)} GB RAM</p>
           </div>
           <div class="server-actions">
-            <button class="btn btn-primary" type="button" data-host-action="select" data-server-id="${this.escapeHtml(server.id)}">Öffnen</button>
-            <button class="btn btn-danger" type="button" data-host-action="delete" data-server-id="${this.escapeHtml(server.id)}" data-server-name="${this.escapeHtml(server.displayName || server.name)}">Löschen</button>
+            <button class="btn btn-primary" type="button" data-host-action="select" data-server-id="${this.escapeHtml(server.id)}">Ã–ffnen</button>
+            <button class="btn btn-danger" type="button" data-host-action="delete" data-server-id="${this.escapeHtml(server.id)}" data-server-name="${this.escapeHtml(server.displayName || server.name)}">LÃ¶schen</button>
           </div>
         </article>
       `;
@@ -811,8 +1012,8 @@ Object.assign(MinecraftLauncher.prototype, {
     if (!list) return;
     const vms = status.cloudInstances || [];
     list.innerHTML = vms.length
-      ? vms.map((vm) => `<div class="hosting-vm-row"><strong>${this.escapeHtml(vm.displayName)}</strong><span>${this.escapeHtml(vm.lifecycleState)} · ${this.escapeHtml(vm.shape || '')}</span></div>`).join('')
-      : '<p class="mods-empty">Keine bestehenden X-Client-VMs erkannt.</p>';
+      ? vms.map((vm) => `<div class="hosting-vm-row"><strong>${this.escapeHtml(vm.displayName)}</strong><span>${this.escapeHtml(vm.lifecycleState)} Â· ${this.escapeHtml(vm.shape || '')}</span></div>`).join('')
+      : '<p class="mods-empty">Keine bestehenden X-Launcher-VMs erkannt.</p>';
   },
 
   renderHostingConsole(status = this.hostedServerStatus || {}) {
@@ -823,7 +1024,7 @@ Object.assign(MinecraftLauncher.prototype, {
     const text = query
       ? output.split(/\r?\n/u).filter((line) => line.toLowerCase().includes(query)).join('\n')
       : output;
-    consoleEl.textContent = text || `Keine Konsolenzeile gefunden für "${this.hostingConsoleSearch}".`;
+    consoleEl.textContent = text || `Keine Konsolenzeile gefunden fÃ¼r "${this.hostingConsoleSearch}".`;
     consoleEl.scrollTop = consoleEl.scrollHeight;
   },
 
@@ -832,7 +1033,7 @@ Object.assign(MinecraftLauncher.prototype, {
     const summary = document.getElementById('hosting-players-summary');
     if (!list) return;
     const players = status.playerDetails || [];
-    if (summary) summary.textContent = `${status.players?.online ?? players.length} online · ${status.players?.max || status.activeServer?.maxPlayers || 0} Slots`;
+    if (summary) summary.textContent = `${status.players?.online ?? players.length} online Â· ${status.players?.max || status.activeServer?.maxPlayers || 0} Slots`;
     list.innerHTML = players.length
       ? players.map((player) => `<article class="hosting-player-card"><div class="hosting-player-avatar">${this.escapeHtml((player.name || '?')[0].toUpperCase())}</div><div class="hosting-player-main"><span class="hosting-player-name">${this.escapeHtml(player.name)}</span><span class="hosting-player-meta">Online</span></div></article>`).join('')
       : '<p class="hosting-empty-state">Keine Spieler online.</p>';
@@ -845,7 +1046,7 @@ Object.assign(MinecraftLauncher.prototype, {
     const mods = status.mods || [];
     const jobs = status.jobs || [];
     list.innerHTML = [
-      ...mods.map((mod) => `<div class="hosting-history-item"><span>Plugin: ${this.escapeHtml(mod.fileName || mod.name)}</span><button class="btn btn-secondary" type="button" data-host-mod-action="delete" data-mod-file="${this.escapeHtml(mod.fileName || mod.name)}">Löschen</button></div>`),
+      ...mods.map((mod) => `<div class="hosting-history-item"><span>Plugin: ${this.escapeHtml(mod.fileName || mod.name)}</span><button class="btn btn-secondary" type="button" data-host-mod-action="delete" data-mod-file="${this.escapeHtml(mod.fileName || mod.name)}">LÃ¶schen</button></div>`),
       ...files.slice(0, 80).map((file) => `<div class="hosting-history-item"><span>${this.escapeHtml(file.name)}</span><span>Lokal</span></div>`),
       ...jobs.slice(-8).reverse().map((job) => `<div class="hosting-history-item"><span>${this.escapeHtml(job.message)}</span><span>${this.escapeHtml(new Date(job.at).toLocaleTimeString())}</span></div>`)
     ].join('') || '<p class="hosting-empty-state">Noch keine Dateien geladen.</p>';
@@ -915,10 +1116,10 @@ Object.assign(MinecraftLauncher.prototype, {
 
   async loginOracleCloud() {
     if (typeof window.electronAPI?.loginOracleCloud !== 'function') {
-      this.showNotification('Oracle-Anmeldung ist nicht verfügbar.');
+      this.showNotification('Oracle-Anmeldung ist nicht verfÃ¼gbar.');
       return;
     }
-    this.showLoading('Oracle-Anmeldung wird im Browser geöffnet...', { progress: 20 });
+    this.showLoading('Oracle-Anmeldung wird im Browser geÃ¶ffnet...', { progress: 20 });
     try {
       const result = await window.electronAPI.loginOracleCloud({ region: 'eu-zurich-1' });
       if (!result.success) {
@@ -969,7 +1170,6 @@ Object.assign(MinecraftLauncher.prototype, {
       this.showNotification('Bitte akzeptiere die Minecraft EULA.');
       return;
     }
-    this.showLoading('Oracle-VM wird erstellt und Minecraft wird eingerichtet...', { progress: 10 });
     try {
       const result = await window.electronAPI.createHostedServer(options);
       if (!result.success) {
@@ -981,14 +1181,12 @@ Object.assign(MinecraftLauncher.prototype, {
       this.showNotification(result.message || 'Server wurde erstellt.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   },
 
   async saveHostedServer(options = {}) {
     if (!this.activeHostedServerId) {
-      if (!options.silent) this.showNotification('Bitte öffne zuerst einen Server.');
+      if (!options.silent) this.showNotification('Bitte Ã¶ffne zuerst einen Server.');
       return;
     }
     try {
@@ -1011,13 +1209,12 @@ Object.assign(MinecraftLauncher.prototype, {
     const serverId = button?.getAttribute('data-server-id') || card?.getAttribute('data-server-id') || '';
     const action = button?.getAttribute('data-host-action') || 'select';
     if (action === 'delete') {
-      const confirmed = await this.showConfirm({ title: 'Cloud-Server löschen', message: 'VM und Minecraft-Server wirklich löschen?', confirmText: 'Löschen' });
+      const confirmed = await this.showConfirm({ title: 'Cloud-Server lÃ¶schen', message: 'VM und Minecraft-Server wirklich lÃ¶schen?', confirmText: 'LÃ¶schen' });
       if (!confirmed) return;
       const result = await window.electronAPI.deleteHostedServer(serverId);
       if (!result.success) return this.showNotification('Fehler: ' + result.error);
       this.hostedServerFormMode = 'hidden';
       this.updateHostedServerStatus(result);
-      this.showNotification(result.message || 'Server gelöscht.');
       return;
     }
     const result = await window.electronAPI.selectHostedServer(serverId);
@@ -1027,7 +1224,7 @@ Object.assign(MinecraftLauncher.prototype, {
   },
 
   async runHostedServerAction(action) {
-    if (!this.activeHostedServerId) return this.showNotification('Bitte öffne zuerst einen Server.');
+    if (!this.activeHostedServerId) return this.showNotification('Bitte Ã¶ffne zuerst einen Server.');
     const label = action === 'start' ? 'startet' : (action === 'stop' ? 'stoppt' : 'wird neu gestartet');
     this.showLoading(`Server ${label}...`, { progress: 20 });
     try {
@@ -1052,7 +1249,7 @@ Object.assign(MinecraftLauncher.prototype, {
   restartHostedServer() { return this.runHostedServerAction('restart'); },
 
   async runHostedVmAction(action) {
-    if (!this.activeHostedServerId) return this.showNotification('Bitte öffne zuerst einen Server.');
+    if (!this.activeHostedServerId) return this.showNotification('Bitte Ã¶ffne zuerst einen Server.');
     try {
       const result = await window.electronAPI.hostedServerVmAction(this.activeHostedServerId, action);
       if (!result.success) return this.showNotification('Fehler: ' + result.error);
@@ -1064,14 +1261,13 @@ Object.assign(MinecraftLauncher.prototype, {
   },
 
   async deleteActiveHostedServer() {
-    if (!this.activeHostedServerId) return this.showNotification('Bitte öffne zuerst einen Server.');
-    const confirmed = await this.showConfirm({ title: 'Cloud-Server löschen', message: 'Diese Aktion beendet und löscht die Oracle-VM.', confirmText: 'Löschen' });
+    if (!this.activeHostedServerId) return this.showNotification('Bitte Ã¶ffne zuerst einen Server.');
+    const confirmed = await this.showConfirm({ title: 'Cloud-Server lÃ¶schen', message: 'Diese Aktion beendet und lÃ¶scht die Oracle-VM.', confirmText: 'LÃ¶schen' });
     if (!confirmed) return;
     const result = await window.electronAPI.deleteHostedServer(this.activeHostedServerId);
     if (!result.success) return this.showNotification('Fehler: ' + result.error);
     this.hostedServerFormMode = 'hidden';
     this.updateHostedServerStatus(result);
-    this.showNotification(result.message || 'Server gelöscht.');
   },
 
   async sendHostedServerCommand() {
@@ -1116,7 +1312,7 @@ Object.assign(MinecraftLauncher.prototype, {
   async openHostedServerFolder() {
     const result = await window.electronAPI.openHostedServerFolder();
     if (!result.success) return this.showNotification('Fehler: ' + result.error);
-    this.showNotification(`Hosting-Ordner geöffnet: ${result.path}`);
+    this.showNotification(`Hosting-Ordner geÃ¶ffnet: ${result.path}`);
   }
 });
 

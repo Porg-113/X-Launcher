@@ -4,42 +4,165 @@
         : 'Launcher-Standard ist aktiv.';
     }
 
-    this.renderStartPackSelect();
     this.renderModsProfileVersionSelect();
     this.updateModsCheckStatus();
+    if (this.normalizeBackgroundAnimation(this.backgroundAnimation) === 'minecraft') this.applySelectedMinecraftBackground();
   }
 
   renderModsProfileVersionSelect() {
+    this.updateAllModsButtonState();
     const selectEl = document.getElementById('mods-profile-version-select');
     if (!selectEl) return;
+
+    const activeVersionId = this.pendingProfileVersionId || this.getActiveContextVersionId();
+    const filteredVersions = (this.getContextAvailableVersions(activeVersionId) || [])
+      .filter((version) => version?.id && this.isFullMinecraftReleaseName(
+        String(version.minecraftVersion || this.extractMinecraftVersion(version.id))
+      ))
+      .sort((left, right) => this.compareMinecraftVersions(
+        left.minecraftVersion || this.extractMinecraftVersion(left.id),
+        right.minecraftVersion || this.extractMinecraftVersion(right.id)
+      ));
+
     selectEl.classList.remove('hidden');
-    const versions = this.getProfileAvailableVersions();
-    const activeVersionId = this.getActiveContextVersionId();
-    selectEl.innerHTML = versions.length
-      ? versions.map((version) => (
-          `<option value="${this.escapeHtml(version.id)}" ${version.id === activeVersionId ? 'selected' : ''}>Minecraft ${this.escapeHtml(this.getVersionDisplayName(version))}</option>`
-        )).join('')
-      : '<option value="">Keine Version ab 1.8 verfügbar</option>';
-    selectEl.disabled = versions.length === 0;
+    selectEl.innerHTML = filteredVersions.length
+      ? filteredVersions.map((version) => {
+          const minecraftVersion = version.minecraftVersion || this.extractMinecraftVersion(version.id);
+          return `<option value="${this.escapeHtml(version.id)}" ${version.id === activeVersionId ? 'selected' : ''}>${this.escapeHtml(minecraftVersion)}</option>`;
+        }).join('')
+      : '<option value="">Keine Version verfügbar</option>';
+    selectEl.disabled = filteredVersions.length === 0 || Boolean(this.profileVersionChangeActive);
+  }
+
+  compareMinecraftVersions(a, b) {
+    const partsA = String(a || '').split('.').map(Number);
+    const partsB = String(b || '').split('.').map(Number);
+    for (let i = 0; i < Math.max(partsA.length, partsB.length); i++) {
+      const partA = partsA[i] || 0;
+      const partB = partsB[i] || 0;
+      if (partA !== partB) return partA - partB;
+    }
+    return 0;
+  }
+
+  parseFabricVersionId(versionId) {
+    const normalizedVersionId = String(versionId || '').trim();
+    const match = normalizedVersionId.match(/^fabric-loader-([^-]+)-(.+)$/u);
+    if (!match) {
+      return null;
+    }
+
+    return {
+      id: normalizedVersionId,
+      loaderVersion: match[1],
+      minecraftVersion: match[2]
+    };
+  }
+
+  isFullMinecraftReleaseName(versionName) {
+    // Akzeptiere auch ältere Versionen mit nur 2 Teilen (z.B. 1.14)
+    return /^\d+(?:\.\d+){1,2}$/u.test(String(versionName || '').trim());
   }
 
   async changeActiveProfileVersion(versionId) {
     const normalizedVersionId = String(versionId || '').trim();
     if (!normalizedVersionId || normalizedVersionId === this.getActiveContextVersionId()) return;
+    if (this.profileVersionChangeActive) return;
+    this.profileVersionChangeRequestPending = true;
+    this.profileVersionChangeActive = true;
+    this.pendingProfileVersionId = normalizedVersionId;
+    this.profileContextRequestId += 1;
+    this.renderPacks();
+    this.renderModsProfileVersionSelect();
+    this.renderVersionOptions();
+    const closeButton = document.getElementById('window-close-btn');
+    if (closeButton) closeButton.disabled = true;
     try {
       const result = await window.electronAPI.setSelectedVersion(normalizedVersionId);
+      const profileSnapshot = result.profileConfig?.success ? result.profileConfig : null;
+      if (profileSnapshot) {
+        this.packsConfig = profileSnapshot;
+        this.selectedVersionId = profileSnapshot.standardVersionId;
+      }
       if (!result.success) {
-        this.renderModsProfileVersionSelect();
+        this.showNotification('Fehler: ' + result.error);
         return;
       }
-      this.selectedVersionId = result.selectedVersionId || normalizedVersionId;
-      await this.refreshPackContext({ reloadMods: false, reloadSearch: false });
-      this.loadMods({ skipManagedSync: true }).catch((error) => {
-        console.error('Background profile-version mod load failed:', error);
-      });
+      const selectedVersionId = result.selectedVersionId || normalizedVersionId;
+      this.pendingProfileVersionId = selectedVersionId;
+      this.profileContextRequestId += 1;
+      const activePack = this.getActivePack();
+      if (!profileSnapshot && activePack) {
+        this.packsConfig = { ...this.packsConfig, packs: (this.packsConfig?.packs || []).map(pack =>
+          pack.id === activePack.id ? { ...pack, versionId: selectedVersionId, isVanilla: result.isVanilla } : pack) };
+      } else if (!profileSnapshot) {
+        this.selectedVersionId = selectedVersionId;
+        this.packsConfig = { ...this.packsConfig, standardVersionId: selectedVersionId };
+      }
+      this.renderPacks();
+      this.renderModsProfileVersionSelect();
+      this.renderVersionOptions();
+      await this.refreshPackContext({ localOnly: true, profileSnapshot, reloadMods: false, reloadSearch: false });
+
+      // Wenn Vanilla-Modus, keine Mods laden
+      if (result.isVanilla) {
+        this.updateModsTabVisibility(false);
+        const contextName = this.getActivePack()?.name || 'Launcher-Standard';
+        this.showNotification(`${contextName}: Version auf ${normalizedVersionId} geändert (Vanilla-Modus).`);
+      } else {
+        // Lade Mods ohne Sync überspringen, damit der Fortschritt korrekt gemeldet wird
+        await this.loadMods({ skipManagedSync: true, force: true });
+        this.updateModsTabVisibility(true);
+        const contextName = this.getActivePack()?.name || 'Launcher-Standard';
+        const pendingText = result.syncPending ? ' Checking for compatible mod versions in the background.' : '';
+        this.showNotification(`${contextName}: Minecraft ${this.getVersionDisplayName(this.getActiveContextVersionId())} selected.${pendingText}`);
+      }
+
     } catch (error) {
       console.error('Profile version change failed:', error);
+      this.showNotification('Fehler: ' + error.message);
+    } finally {
+      this.pendingProfileVersionId = '';
+      this.profileVersionChangeRequestPending = false;
+      this.profileVersionChangeActive = Boolean(this.backendProfileMigrationLocked);
+      if (closeButton) closeButton.disabled = this.profileVersionChangeActive;
+      this.modOperationActive = false;
+      this.renderPacks();
       this.renderModsProfileVersionSelect();
+      this.renderVersionOptions();
+    }
+  }
+
+  updateModsTabVisibility(visible) {
+    const modsNavBtn = document.querySelector('[data-section="mods"]');
+    if (modsNavBtn) {
+      if (visible) {
+        modsNavBtn.classList.remove('hidden');
+      } else {
+        modsNavBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  updatePackModChoiceAvailability() {
+    const versionSelectEl = document.getElementById('pack-version-select');
+    const standardModsInput = document.getElementById('pack-install-standard-mods');
+    const choiceLabel = standardModsInput?.closest('.pack-mod-choice');
+    if (!standardModsInput) {
+      return;
+    }
+
+    const usesFabric = String(versionSelectEl?.value || '').startsWith('fabric-loader-');
+    standardModsInput.disabled = !usesFabric;
+    if (!usesFabric) {
+      standardModsInput.checked = false;
+    }
+    choiceLabel?.classList.toggle('is-disabled', !usesFabric);
+    const xClientInput = document.getElementById('pack-install-x-client');
+    if (xClientInput) {
+      xClientInput.disabled = !usesFabric;
+      if (!usesFabric) xClientInput.checked = false;
+      xClientInput.closest('.pack-mod-choice')?.classList.toggle('is-disabled', !usesFabric);
     }
   }
 
@@ -47,8 +170,13 @@
     const versionSelectEl = document.getElementById('pack-version-select');
     const createButton = document.getElementById('create-pack-btn');
     const packsListEl = document.getElementById('packs-list');
-    const versions = this.availableVersions || [];
-    const standardVersions = this.getStandardAvailableVersions();
+    const versions = [...(this.availableVersions || [])];
+    // The saved selection is usable while the online catalog is still loading.
+    const savedVersionId = this.selectedVersionId || this.packsConfig?.standardVersionId;
+    if (savedVersionId && !versions.some(version => version.id === savedVersionId)) {
+      versions.push({ id: savedVersionId });
+    }
+    const previousVersionId = versionSelectEl?.value || savedVersionId;
 
     if (versionSelectEl) {
       versionSelectEl.innerHTML = '';
@@ -64,7 +192,7 @@
           const option = document.createElement('option');
           option.value = version.id;
           option.textContent = this.getVersionDisplayName(version);
-          option.selected = version.id === this.selectedVersionId;
+          option.selected = version.id === previousVersionId;
           versionSelectEl.appendChild(option);
         });
         versionSelectEl.disabled = false;
@@ -72,75 +200,61 @@
     }
 
     if (createButton) {
-      createButton.disabled = versions.length === 0;
+      createButton.disabled = versions.length === 0 || Boolean(this.pendingProfileCreations?.has(this.getProfileCreationKey()));
     }
+    this.updatePackModChoiceAvailability();
 
     if (!packsListEl) {
       return;
     }
 
     const packs = this.packsConfig?.packs || [];
-    const activePackId = this.packsConfig?.activePackId || '';
-    const standardVersionId = this.packsConfig?.standardVersionId || (!activePackId ? this.selectedVersionId : '');
-    const standardVersionAllowed = standardVersions.some((version) => version.id === standardVersionId);
-    const standardVersion = standardVersionId && standardVersionAllowed ? this.getVersionDisplayName(standardVersionId) : '';
+    const activePackId = this.packsConfig?.activePackId ?? this.launcherStatus?.activePackId ?? '';
+    const renderVersion = (versionId, isActive) => {
+      const displayedVersion = (isActive && this.pendingProfileVersionId) || versionId;
+      if (!isActive || !displayedVersion) {
+        return `<span class="profile-version-label">${this.escapeHtml(this.getVersionDisplayName(displayedVersion))}</span>`;
+      }
+      const options = this.getContextAvailableVersions(displayedVersion).map(version => (
+        `<option value="${this.escapeHtml(version.id)}" ${version.id === displayedVersion ? 'selected' : ''}>${this.escapeHtml(this.getVersionDisplayName(version))}</option>`
+      ));
+      const busy = this.profileVersionChangeActive || this.minecraftLaunchState === 'running' || this.minecraftLaunchState === 'launching';
+      return `<select class="input-field profile-version-select" data-pack-action="set-profile-version" aria-label="Minecraft version" ${busy ? 'disabled' : ''}>${options.join('')}</select>`;
+    };
     const standardCard = `
-      <article class="pack-card${activePackId ? '' : ' active'}">
-        <div class="pack-card-head">
-          <div>
-            <h4>Launcher-Standard</h4>
-            <p>Nutze den offiziellen .minecraft-Mods-Ordner ohne eigenes Profil.</p>
+      <article class="pack-card">
+        <div class="profile-card-heading"><h4>Launcher-Standard</h4>${renderVersion(this.packsConfig?.standardVersionId || this.selectedVersionId, !activePackId)}</div>
+        <div class="pack-actions">
+          <button class="btn btn-secondary profile-row-action" data-pack-action="activate-standard" ${!activePackId ? 'disabled' : ''}>Activate</button>
+          <button class="btn btn-primary profile-row-action" data-pack-action="play-standard" data-pack-id="" data-pack-name="Launcher-Standard">Play</button>
+          <div class="installed-mod-menu-wrap pack-action-menu-wrap">
+            <button class="installed-mod-more" type="button" aria-label="Launcher-Standard actions" aria-haspopup="menu" aria-expanded="false" data-pack-action="menu">•••</button>
+            <div class="installed-mod-menu pack-action-menu hidden" role="menu">
+              <button type="button" data-pack-action="duplicate" data-pack-id="" data-pack-name="Launcher-Standard">Duplicate profile</button>
+            </div>
           </div>
-          <div class="pack-head-actions">
-            ${activePackId ? '' : '<span class="pack-badge">Aktiv</span>'}
-            <details class="pack-more-menu">
-              <summary aria-label="Profil-Aktionen">•••</summary>
-              <div class="pack-more-popover">
-                <button type="button" data-pack-action="copy-settings" data-pack-id="">Einstellungen kopieren</button>
-                ${this.hasCopiedProfileSettings ? '<button type="button" data-pack-action="paste-settings" data-pack-id="">Einstellungen einfügen</button>' : ''}
-              </div>
-            </details>
-          </div>
-        </div>
-          <div class="pack-meta">
-            ${standardVersion ? `<span class="pack-tag">Fabric ${this.escapeHtml(standardVersion)}</span>` : ''}
-            <span class="pack-tag">Standard-Mods-Ordner</span>
-          </div>
-          <div class="pack-actions">
-          <button class="btn btn-secondary" data-pack-action="activate-standard" ${activePackId ? '' : 'disabled'}>Aktivieren</button>
         </div>
       </article>
     `;
 
     const packCards = packs.map((pack) => {
+      const escapedId = this.escapeHtml(pack.id);
+      const escapedName = this.escapeHtml(pack.name);
       const isActive = pack.id === activePackId;
-      const versionName = this.getVersionDisplayName(pack.versionId);
       return `
-        <article class="pack-card${isActive ? ' active' : ''}">
-          <div class="pack-card-head">
-            <div>
-              <h4>${this.escapeHtml(pack.name)}</h4>
-              <p>Eigener Mods-Ordner und genau eine Fabric-Version pro Profil.</p>
-            </div>
-            <div class="pack-head-actions">
-              ${isActive ? '<span class="pack-badge">Aktiv</span>' : ''}
-              <details class="pack-more-menu">
-                <summary aria-label="Profil-Aktionen">•••</summary>
-                <div class="pack-more-popover">
-                  <button type="button" data-pack-action="copy-settings" data-pack-id="${this.escapeHtml(pack.id)}" data-pack-name="${this.escapeHtml(pack.name)}">Einstellungen kopieren</button>
-                  ${this.hasCopiedProfileSettings ? `<button type="button" data-pack-action="paste-settings" data-pack-id="${this.escapeHtml(pack.id)}" data-pack-name="${this.escapeHtml(pack.name)}">Einstellungen einfügen</button>` : ''}
-                  <button type="button" data-pack-action="duplicate" data-pack-id="${this.escapeHtml(pack.id)}" data-pack-name="${this.escapeHtml(pack.name)}">Profil duplizieren</button>
-                  <button type="button" class="is-danger" data-pack-action="delete" data-pack-id="${this.escapeHtml(pack.id)}" data-pack-name="${this.escapeHtml(pack.name)}">Profil löschen</button>
-                </div>
-              </details>
-            </div>
-          </div>
-          <div class="pack-meta">
-            <span class="pack-tag">${String(pack.versionId || '').startsWith('fabric-loader-') ? 'Fabric ' : 'Vanilla '}${this.escapeHtml(versionName || pack.versionId)}</span>
-            <span class="pack-tag">eigener Mods-Ordner</span>
-          </div>
+        <article class="pack-card">
+          <div class="profile-card-heading"><h4 translate="no">${escapedName}</h4>${renderVersion(pack.versionId, isActive)}</div>
           <div class="pack-actions">
-            <button class="btn btn-primary" data-pack-action="activate" data-pack-id="${this.escapeHtml(pack.id)}" data-pack-name="${this.escapeHtml(pack.name)}" ${isActive ? 'disabled' : ''}>Aktivieren</button>
+            <button class="btn btn-secondary profile-row-action" data-pack-action="activate" data-pack-id="${escapedId}" data-pack-name="${escapedName}" ${isActive ? 'disabled' : ''}>Activate</button>
+            <button class="btn btn-primary profile-row-action" data-pack-action="play" data-pack-id="${escapedId}" data-pack-name="${escapedName}">Play</button>
+            <div class="installed-mod-menu-wrap pack-action-menu-wrap">
+              <button class="installed-mod-more" type="button" aria-label="${escapedName} actions" aria-haspopup="menu" aria-expanded="false" data-pack-action="menu">•••</button>
+              <div class="installed-mod-menu pack-action-menu hidden" role="menu">
+                <button type="button" data-pack-action="rename" data-pack-id="${escapedId}">Rename profile</button>
+                <button type="button" data-pack-action="duplicate" data-pack-id="${escapedId}" data-pack-name="${escapedName}">Duplicate profile</button>
+                <button type="button" class="is-danger" data-pack-action="delete" data-pack-id="${escapedId}" data-pack-name="${escapedName}">Delete profile</button>
+              </div>
+            </div>
           </div>
         </article>
       `;
@@ -148,57 +262,170 @@
 
     packsListEl.innerHTML = [standardCard, ...packCards].join('');
     this.prepareMotionGroup(packsListEl, ':scope > *', 34);
-    this.renderStartPackSelect();
+    void this.refreshProfileLaunchButtons();
   }
 
-  renderStartPackSelect() {
-    const startPackSelectEl = document.getElementById('start-pack-select');
-    if (!startPackSelectEl) {
-      return;
+  async refreshProfileLaunchButtons(status = null) {
+    const buttons = Array.from(document.querySelectorAll('#packs-list [data-pack-action="play"], #packs-list [data-pack-action="play-standard"]'));
+    if (!buttons.length || typeof window.electronAPI?.getMinecraftRuntimeStatus !== 'function') return;
+    let runtimeStatus = status;
+    if (!runtimeStatus) {
+      try { runtimeStatus = await window.electronAPI.getMinecraftRuntimeStatus(); }
+      catch (_error) { return; }
     }
+    const instances = runtimeStatus?.instances || [];
+    const versionSelector = document.querySelector('#packs-list [data-pack-action="set-profile-version"]');
+    if (versionSelector) versionSelector.disabled = Boolean(this.profileVersionChangeActive || runtimeStatus?.running || runtimeStatus?.launching);
+    buttons.forEach((button) => {
+      const profileId = button.dataset.packId || '';
+      const instance = instances.find((entry) => String(entry.profileId || '') === profileId);
+      const pending = this.profilePlayPendingIds?.has(profileId || '__launcher_standard__');
+      const queued = this.profileLaunchQueuedIds?.has(profileId || '__launcher_standard__');
+      if (instance?.state === 'running') {
+        button.textContent = 'Running';
+        button.dataset.launchState = 'running';
+        button.disabled = true;
+      } else if (instance?.state === 'launching' || pending) {
+        button.textContent = queued ? 'Queued' : 'Starting…';
+        button.dataset.launchState = queued ? 'queued' : 'starting';
+        button.disabled = true;
+      } else {
+        const updating = this.isProfileModOperationActive(profileId);
+        button.textContent = updating ? 'Updating mods…' : 'Play';
+        button.dataset.launchState = 'idle';
+        button.disabled = updating;
+      }
+    });
+  }
 
-    const packs = this.packsConfig?.packs || [];
-    const activePackId = this.packsConfig?.activePackId || this.launcherStatus?.activePackId || '';
-    const standardVersion = this.getStandardVersionDisplayName();
-    const options = [
-      {
-        id: '',
-        name: standardVersion ? `Launcher-Standard (${standardVersion})` : 'Launcher-Standard'
-      },
-      ...packs.map((pack) => {
-        const versionName = this.getVersionDisplayName(pack.versionId);
-        return {
-          id: pack.id,
-          name: versionName ? `${pack.name} (${versionName})` : pack.name
-        };
-      })
-    ];
+  renderInstancesView() {
+    const runningList = document.getElementById('minecraft-instances-list');
+    if (runningList) {
+      const instances = Array.isArray(this.minecraftRuntimeInstances) ? this.minecraftRuntimeInstances : [];
+      runningList.innerHTML = instances.length
+        ? instances.map((instance) => {
+          const state = instance.state === 'launching' ? 'Starting' : instance.state === 'stopped' ? 'Stopped' : 'Running';
+          const name = instance.profileName || (instance.source === 'system' ? 'Minecraft' : 'Launcher-Standard');
+          const pid = Number(instance.pid) > 0 ? ` · PID ${Number(instance.pid)}` : '';
+          return `<div class="instance-menu-row" data-instance-state="${state.toLowerCase()}"><span class="instance-status-dot"></span><span class="instance-menu-name">${this.escapeHtml(name)}${this.escapeHtml(pid)}</span><span class="instance-menu-state">${state}</span></div>`;
+        }).join('')
+        : '<p class="header-popover-empty">No Minecraft instances.</p>';
+    }
+  }
 
-    startPackSelectEl.innerHTML = options.map((option) => (
-      `<option value="${this.escapeHtml(option.id)}" ${option.id === activePackId ? 'selected' : ''}>${this.escapeHtml(option.name)}</option>`
-    )).join('');
-    startPackSelectEl.disabled = options.length <= 1;
+  async refreshMinecraftInstancesView() {
+    if (typeof window.electronAPI?.getMinecraftRuntimeStatus !== 'function') return;
+    try {
+      const status = await window.electronAPI.getMinecraftRuntimeStatus();
+      this.minecraftRuntimeInstances = Array.isArray(status?.instances) ? status.instances : [];
+      this.renderInstancesView();
+      void this.refreshProfileLaunchButtons(status);
+    } catch (error) {
+      console.warn('Minecraft instance list refresh failed:', error);
+    }
+  }
+
+  getActivePack() {
+    const activePackId = this.packsConfig?.activePackId ?? this.launcherStatus?.activePackId ?? '';
+    return activePackId ? (this.packsConfig?.packs || []).find((pack) => pack.id === activePackId) : null;
   }
 
   async refreshPackContext(options = {}) {
+    if (options.startup) {
+      await this.loadStartupProfiles();
+      void (this.startupPresentationPromise || Promise.resolve()).then(() => {
+        window.setTimeout(() => {
+          this.refreshPackContext({ metadataOnly: true, reloadSearch: false, reloadMods: false })
+            .catch((error) => console.warn('Background profile details failed:', error));
+        }, 100);
+      });
+      return;
+    }
     const reloadSearch = options.reloadSearch !== false;
     const reloadMods = options.reloadMods !== false;
-    await Promise.all([
-      window.electronAPI.getLauncherStatus().then((status) => { this.launcherStatus = status; }),
-      this.loadAvailableVersions(),
-      this.loadPacks()
+    const requestId = options.metadataOnly ? this.profileContextRequestId : ++this.profileContextRequestId;
+    const previousContextKey = `${this.getActivePack()?.id || 'standard'}:${this.getActiveContextVersionId() || 'none'}`;
+    let launcherStatus, versionsResult, packsResult;
+    if (options.localOnly) {
+      packsResult = options.profileSnapshot || await window.electronAPI.getPacks();
+      const active = packsResult?.packs?.find(pack => pack.id === packsResult.activePackId);
+      launcherStatus = { ...this.launcherStatus, activePackId: packsResult?.activePackId || '',
+        activePackName: active?.name || '', selectedMinecraftVersion: active?.versionId || packsResult?.standardVersionId || this.selectedVersionId };
+      versionsResult = { success: true, versions: this.availableVersions,
+        selectedVersionId: packsResult?.standardVersionId || this.selectedVersionId,
+        supportedMinecraftVersions: this.supportedMinecraftVersions };
+    } else [launcherStatus, versionsResult, packsResult] = await Promise.all([
+      window.electronAPI.getLauncherStatus(),
+      window.electronAPI.getAvailableVersions().then(result => {
+        // Java/runtime status may take longer than the version catalog.
+        if (result?.success && requestId === this.profileContextRequestId) {
+          this.availableVersions = result.versions || [];
+          this.renderPacks();
+        }
+        return result;
+      }),
+      window.electronAPI.getPacks()
     ]);
+    if (requestId !== this.profileContextRequestId) return;
+    if (options.metadataOnly && previousContextKey !== `${this.getActivePack()?.id || 'standard'}:${this.getActiveContextVersionId() || 'none'}`) return;
+    if (!versionsResult?.success) throw new Error(versionsResult?.error || 'Versionen konnten nicht geladen werden.');
+    if (!packsResult?.success) throw new Error(packsResult?.error || 'Profile konnten nicht geladen werden.');
+
+    this.launcherStatus = options.metadataOnly ? {
+      ...launcherStatus,
+      activePackId: this.packsConfig?.activePackId || '',
+      activePackName: this.getActivePack()?.name || '',
+      selectedMinecraftVersion: this.getActiveContextVersionId()
+    } : launcherStatus;
+    this.availableVersions = versionsResult.versions || [];
+    if (!options.metadataOnly) this.selectedVersionId = packsResult.standardVersionId ?? this.selectedVersionId;
+    this.supportedMinecraftVersions = Array.isArray(versionsResult.supportedMinecraftVersions) && versionsResult.supportedMinecraftVersions.length
+      ? versionsResult.supportedMinecraftVersions
+      : this.supportedMinecraftVersions;
+    if (!options.metadataOnly) this.packsConfig = packsResult;
+
+    const nextContextKey = `${this.getActivePack()?.id || 'standard'}:${this.getActiveContextVersionId() || 'none'}`;
+    const contextChanged = !options.metadataOnly && previousContextKey !== nextContextKey;
+    if (contextChanged) {
+      this.modrinthSearchRequestId += 1;
+      this.modrinthSearchCache.clear();
+      localStorage.removeItem(this.modrinthPersistentCacheStorageKey);
+      this.modrinthResults = [];
+      this.modrinthOffset = 0;
+      this.modrinthTotalHits = 0;
+      this.modrinthHasMore = false;
+      this.mods = [];
+      this.installedModProjectIds = new Set();
+      this.modsLoadGeneration += 1;
+      this.loadingManager.invalidate('content:mods');
+      this.loadingManager.invalidate('content:datapacks');
+      this.datapacksLoadedAt = 0;
+    }
+
+    this.renderVersionOptions();
+    this.renderModrinthVersionFilter();
+    this.renderPacks();
+    this.updatePackContextUI();
     this.updateVersionStatus();
     this.updateMinecraftStatus();
     this.updateJavaStatus();
+
+    // Aktualisiere Mods-Tab-Sichtbarkeit basierend auf aktuellem Profilmodus
+    const activePack = this.getActivePack();
+    if (activePack?.isVanilla) {
+      this.updateModsTabVisibility(false);
+    } else {
+      this.updateModsTabVisibility(true);
+    }
+
     if (reloadMods) {
-      await this.loadMods({ force: Boolean(options.force) });
+      await this.loadMods({ force: Boolean(options.force || contextChanged) });
     } else {
       this.updateModsCheckStatus('Mod-Prüfung läuft im Hintergrund.');
     }
 
     if (reloadSearch) {
-      await this.searchModrinthMods({ showLoading: false });
+      await this.searchModrinthMods({ showLoading: false, forceRefresh: Boolean(options.force || contextChanged) });
       return;
     }
 
@@ -213,8 +440,38 @@
     }
 
     const action = button.getAttribute('data-pack-action') || '';
+    if (this.profileVersionChangeActive && ['activate', 'activate-standard'].includes(action)) return;
+    if (action === 'menu') {
+      event.stopPropagation();
+      const menuWrap = button.closest('.installed-mod-menu-wrap');
+      const menu = menuWrap?.querySelector('.installed-mod-menu');
+      const willOpen = Boolean(menu?.classList.contains('hidden'));
+      this.closeInstalledModMenus();
+      if (willOpen && menu && menuWrap) {
+        const buttonRect = button.getBoundingClientRect();
+        menu.classList.remove('hidden');
+        menu.classList.add('is-portal');
+        menu.style.position = 'fixed';
+        menu.style.top = `${Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, buttonRect.bottom + 5))}px`;
+        menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, buttonRect.right - menu.offsetWidth))}px`;
+        menu.style.right = 'auto';
+        menu.style.bottom = 'auto';
+        document.body.appendChild(menu);
+        this.openInstalledModMenu = { menu, menuWrap, card: menuWrap.closest('.pack-card') };
+        this.openInstalledModMenu.card?.classList.add('is-menu-open');
+      }
+      button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      return;
+    }
+
+    this.closeInstalledModMenus();
     const packId = button.getAttribute('data-pack-id') || '';
     const packName = button.getAttribute('data-pack-name') || '';
+
+    if (action === 'play' || action === 'play-standard') {
+      void this.playProfile(packId, packName, button);
+      return;
+    }
 
     if (action === 'activate-standard') {
       this.setPackContext('', 'Launcher-Standard');
@@ -231,33 +488,92 @@
       return;
     }
 
-    if (action === 'duplicate' && packId) {
+    if (action === 'rename' && packId) {
+      this.renamePack(packId);
+      return;
+    }
+
+    if (action === 'duplicate') {
       this.duplicatePack(packId);
       return;
     }
+  }
 
-    if (action === 'copy-settings') {
-      this.copyProfileSettings(packId);
-      return;
-    }
-
-    if (action === 'paste-settings') {
-      this.pasteProfileSettings(packId, packName || 'Launcher-Standard');
+  async playProfile(packId, packName, button) {
+    const profileKey = packId || '__launcher_standard__';
+    this.profilePlayPendingIds ||= new Set();
+    this.profileLaunchQueuedIds ||= new Set();
+    if (this.profilePlayPendingIds.has(profileKey)) return;
+    this.profilePlayPendingIds.add(profileKey);
+    if (this.profileLaunchInProgress || this.profileLaunchQueuedIds.size) this.profileLaunchQueuedIds.add(profileKey);
+    button.disabled = true;
+    button.textContent = this.profileLaunchQueuedIds.has(profileKey) ? 'Queued' : 'Starting…';
+    button.dataset.launchState = this.profileLaunchQueuedIds.has(profileKey) ? 'queued' : 'starting';
+    const previousLaunch = this.profileLaunchQueue || Promise.resolve();
+    const launchTask = previousLaunch.catch(() => {}).then(async () => {
+      this.profileLaunchQueuedIds.delete(profileKey);
+      this.profileLaunchInProgress = true;
+      await this.refreshProfileLaunchButtons();
+      try {
+        return await this.launchMinecraft({ profileLaunch: true, profileId: packId, profileName: packName });
+      } finally {
+        this.profileLaunchInProgress = false;
+      }
+    });
+    this.profileLaunchQueue = launchTask.then(() => {}, () => {});
+    try {
+      await launchTask;
+    } finally {
+      this.profilePlayPendingIds.delete(profileKey);
+      await this.refreshProfileLaunchButtons();
     }
   }
 
-  async copyProfileSettings(packId) {
+  renamePack(packId) {
+    if (this.profileRenamePending) return;
+    const pack = this.packsConfig?.packs?.find(entry => entry.id === packId);
+    const dialog = document.getElementById('profile-rename-dialog');
+    const input = document.getElementById('profile-rename-input');
+    if (!pack || !dialog || !input) return;
+    this.profileRenameTargetId = packId;
+    input.value = pack.name;
+    dialog.showModal();
+    input.focus();
+    input.select();
+  }
+
+  async saveProfileRename() {
+    const packId = this.profileRenameTargetId;
+    const input = document.getElementById('profile-rename-input');
+    const name = input?.value.trim() || '';
+    if (!packId || this.profileRenamePending) return;
+    if (!name) {
+      this.showNotification('Bitte gib einen Profil-Namen ein.');
+      input?.focus();
+      return;
+    }
+    const saveButton = document.getElementById('profile-rename-save-btn');
+    this.profileRenamePending = true;
+    if (saveButton) saveButton.disabled = true;
     try {
-      const result = await window.electronAPI.copyProfileSettings(packId);
-      if (!result.success) {
-        this.showNotification('Fehler: ' + result.error);
+      const result = await window.electronAPI.renamePack(packId, name);
+      if (!result?.success) {
+        this.showNotification(result?.error || 'Fehler');
         return;
       }
-      this.hasCopiedProfileSettings = true;
+      this.packsConfig = { ...this.packsConfig, ...result };
+      const activePack = this.getActivePack();
+      if (this.launcherStatus) this.launcherStatus.activePackName = activePack?.name || '';
       this.renderPacks();
-      this.showNotification(result.message || 'Einstellungen kopiert.');
+      this.updatePackContextUI();
+      this.renderModrinthResults({ force: true });
+      document.getElementById('profile-rename-dialog')?.close();
+      this.showNotification(result.message || 'Profil wurde umbenannt.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
+    } finally {
+      this.profileRenamePending = false;
+      if (saveButton) saveButton.disabled = false;
     }
   }
 
@@ -270,54 +586,50 @@
       }
       this.packsConfig = { ...this.packsConfig, packs: result.packs || [], activePackId: result.activePackId };
       this.renderPacks();
-      await this.refreshPackContext({ reloadSearch: false });
+      await this.refreshPackContext({ localOnly: true, reloadMods: false, reloadSearch: false });
+      this.loadedSections?.delete('mods');
+      this.loadedSections?.delete('modrinth');
       this.showNotification(result.message || 'Profil wurde dupliziert.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
     }
   }
 
-  async pasteProfileSettings(packId, packName) {
-    try {
-      const result = await window.electronAPI.pasteProfileSettings(packId);
-      if (!result.success) {
-        this.showNotification('Fehler: ' + result.error);
-        return;
-      }
-      this.showNotification(result.message || `Einstellungen in ${packName} eingefügt.`);
-    } catch (error) {
-      this.showNotification('Fehler: ' + error.message);
-    }
-  }
-
-  handleStartPackChange(event) {
-    const selectEl = event.target;
-    const packId = selectEl?.value || '';
-    const activePackId = this.packsConfig?.activePackId || this.launcherStatus?.activePackId || '';
-
-    if (packId === activePackId) {
-      return;
-    }
-
-    const selectedOption = selectEl?.selectedOptions?.[0];
-    const packName = selectedOption?.textContent || (packId ? 'Profil' : 'Launcher-Standard');
-    this.setPackContext(packId, packName);
-  }
-
   handlePacksListChange(event) {
-    const selectEl = event.target?.closest('[data-pack-action="set-standard-version"]');
+    const selectEl = event.target?.closest('[data-pack-action="set-profile-version"]');
     if (!selectEl) {
       return;
     }
 
-    this.setStandardVersionFromPacks(selectEl.value);
+    void this.changeActiveProfileVersion(selectEl.value);
+  }
+
+  getProfileCreationKey() {
+    const name = document.getElementById('pack-name-input')?.value.trim() || '';
+    const version = document.getElementById('pack-version-select')?.value || '';
+    const mods = document.getElementById('pack-install-standard-mods');
+    const xClient = document.getElementById('pack-install-x-client');
+    return JSON.stringify([name, version, Boolean(mods?.checked && !mods.disabled), Boolean(xClient?.checked && !xClient.disabled)]);
+  }
+
+  updateProfileCreationAvailability() {
+    const button = document.getElementById('create-pack-btn');
+    if (button) button.disabled = !document.getElementById('pack-version-select')?.value
+      || Boolean(this.pendingProfileCreations?.has(this.getProfileCreationKey()));
   }
 
   async createPack() {
     const nameInput = document.getElementById('pack-name-input');
     const versionSelectEl = document.getElementById('pack-version-select');
+    const standardModsInput = document.getElementById('pack-install-standard-mods');
     const packName = nameInput?.value.trim() || '';
     const versionId = versionSelectEl?.value || '';
+    const installStandardMods = Boolean(standardModsInput?.checked && !standardModsInput.disabled);
+    const xClientInput = document.getElementById('pack-install-x-client');
+    const installXClientPerformance = Boolean(xClientInput?.checked && !xClientInput.disabled);
+    const creationKey = this.getProfileCreationKey();
+    this.pendingProfileCreations ||= new Set();
+    if (this.pendingProfileCreations.has(creationKey)) return;
 
     if (!packName) {
       this.showNotification('Bitte gib einen Profil-Namen ein.');
@@ -329,44 +641,98 @@
       return;
     }
 
-    this.showLoading(`Erstelle Profil ${packName}...`);
+    this.profileCreationPending = true;
+    this.pendingProfileCreations.add(creationKey);
+    const createButton = document.getElementById('create-pack-btn');
+    if (createButton) createButton.disabled = true;
 
     try {
-      const result = await window.electronAPI.createPack(packName, versionId);
+      const result = await window.electronAPI.createPack(packName, versionId, installStandardMods, installXClientPerformance);
       if (!result.success) {
         this.showNotification('Fehler: ' + result.error);
         return;
       }
 
-      if (nameInput) {
+      document.getElementById('profile-create-panel')?.close();
+
+      if (nameInput && this.getProfileCreationKey() === creationKey) {
         nameInput.value = '';
+        if (standardModsInput) standardModsInput.checked = false;
+        if (xClientInput) xClientInput.checked = false;
       }
 
-      await this.refreshPackContext();
+      this.mods = [];
+      this.installedModProjectIds = new Set();
+      await this.refreshPackContext({ localOnly: true, reloadMods: false, reloadSearch: false });
       this.showNotification(result.message || `Profil ${packName} wurde erstellt.`);
+      this.loadedSections?.delete('mods');
+      this.loadedSections?.delete('modrinth');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
     } finally {
-      this.hideLoading();
+      this.pendingProfileCreations.delete(creationKey);
+      this.profileCreationPending = this.pendingProfileCreations.size > 0;
+      this.updateProfileCreationAvailability();
     }
   }
 
   async setPackContext(packId, packName = '') {
-    this.showLoading(packId ? `Aktiviere ${packName || 'Profil'}...` : 'Aktiviere Launcher-Standard...');
-
+    const requestId = (this.profileActivationRequestId || 0) + 1;
+    this.profileActivationRequestId = requestId;
+    // Make the selected profile authoritative in the UI immediately; the
+    // profile's mods and content can finish loading in the background.
+    this.profileContextRequestId += 1;
+    this.modsLoadGeneration += 1;
+    this.datapacksLoadGeneration = (this.datapacksLoadGeneration || 0) + 1;
+    this.profileActivationPending = true;
+    const previousPacksConfig = this.packsConfig;
+    this.packsConfig = { ...(this.packsConfig || {}), activePackId: String(packId || '') };
+    this.launcherStatus = { ...(this.launcherStatus || {}), activePackId: String(packId || '') };
+    this.renderPacks();
+    this.updatePackContextUI();
     try {
       const result = await window.electronAPI.setActivePack(packId);
       if (!result.success) {
+        if (requestId === this.profileActivationRequestId) {
+          this.packsConfig = previousPacksConfig;
+          this.launcherStatus = { ...(this.launcherStatus || {}), activePackId: previousPacksConfig?.activePackId || '' };
+          this.renderPacks();
+          this.updatePackContextUI();
+        }
         this.showNotification('Fehler: ' + result.error);
         return;
       }
 
-      await this.refreshPackContext();
+      if (requestId !== this.profileActivationRequestId) return;
+      this.packsConfig = { ...(this.packsConfig || {}), ...result, activePackId: String(packId || '') };
+
+      this.mods = [];
+      this.installedModProjectIds = new Set();
+      await this.refreshPackContext({ localOnly: true, reloadMods: true, reloadSearch: false, force: true });
+      await this.loadDatapacks({ force: true });
+
+      // Aktualisiere Mods-Tab-Sichtbarkeit basierend auf Profilmodus
+      const activePack = this.getActivePack();
+      if (activePack?.isVanilla) {
+        this.updateModsTabVisibility(false);
+      } else {
+        this.updateModsTabVisibility(true);
+      }
+
       this.showNotification(result.message || `${packName || 'Profil'} aktiviert.`);
     } catch (error) {
+      if (requestId === this.profileActivationRequestId) {
+        this.packsConfig = previousPacksConfig;
+        this.launcherStatus = { ...(this.launcherStatus || {}), activePackId: previousPacksConfig?.activePackId || '' };
+        this.renderPacks();
+        this.updatePackContextUI();
+      }
       this.showNotification('Fehler: ' + error.message);
     } finally {
-      this.hideLoading();
+      if (requestId === this.profileActivationRequestId) {
+        this.profileActivationPending = false;
+        this.renderPacks();
+      }
     }
   }
 
@@ -386,10 +752,18 @@
       }
 
       await this.refreshPackContext({ reloadMods: false, reloadSearch: false });
-      this.loadMods().catch((error) => console.error('Background mod reload failed:', error));
-      const warningText = result.warning ? ` Hinweis: ${result.warning}` : '';
-      const syncText = result.syncPending ? ' Mods werden im Hintergrund geprüft.' : '';
-      this.showNotification(`Launcher-Standard nutzt jetzt Fabric ${this.getVersionDisplayName(result.selectedVersionId || normalizedVersionId)}.${syncText}${warningText}`);
+
+      // Aktualisiere Mods-Tab-Sichtbarkeit basierend auf Launcher-Standard-Modus
+      if (result.isVanilla) {
+        this.updateModsTabVisibility(false);
+        this.showNotification(`Launcher-Standard nutzt jetzt ${this.getVersionDisplayName(result.selectedVersionId || normalizedVersionId)} (Vanilla-Modus).`);
+      } else {
+        this.loadMods().catch((error) => console.error('Background mod reload failed:', error));
+        const warningText = result.warning ? ` Hinweis: ${result.warning}` : '';
+        const pendingText = result.syncPending ? ' Checking for compatible mod versions in the background.' : '';
+        this.showNotification(`Launcher-Standard nutzt jetzt Fabric ${this.getVersionDisplayName(result.selectedVersionId || normalizedVersionId)}.${pendingText}${warningText}`);
+        this.updateModsTabVisibility(true);
+      }
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
     } finally {
@@ -407,7 +781,6 @@
       return;
     }
 
-    this.showLoading(`Lösche Profil ${packName}...`);
 
     const previousPacksConfig = this.packsConfig;
     const deletingActivePack = String(this.packsConfig?.activePackId || '') === String(packId);
@@ -425,13 +798,11 @@
       this.renderModrinthResults({ force: true });
     }
     this.renderPacks();
-    this.renderStartPackSelect();
     try {
       const result = await window.electronAPI.deletePack(packId);
       if (!result.success) {
         this.packsConfig = previousPacksConfig;
         this.renderPacks();
-        this.renderStartPackSelect();
         this.showNotification('Fehler: ' + result.error);
         return;
       }
@@ -443,14 +814,10 @@
         nameInput.focus();
         nameInput.select();
       }
-      this.showNotification(result.message || `${packName} wurde gelöscht.`);
     } catch (error) {
       this.packsConfig = previousPacksConfig;
       this.renderPacks();
-      this.renderStartPackSelect();
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
@@ -485,6 +852,9 @@
         if (result?.success) {
           this.capeConfig = result;
           this.renderCapes();
+          if (this.skinConfig?.activeSkin) {
+            await this.updateSkinHeads(this.skinConfig.activeSkin);
+          }
         }
         return result;
       } catch (error) {
@@ -503,17 +873,33 @@
       const preview = cape.previewDataUrl || cape.url || '';
       const previewStyle = preview ? ` style="--cape-preview:url('${this.escapeHtml(preview)}')"` : '';
       const card = `<button class="cape-card ${cape.id === activeId ? 'active' : ''}" type="button" data-cape-id="${this.escapeHtml(cape.id)}" ${locked ? 'disabled' : ''}><div class="cape-card-preview"${previewStyle} aria-hidden="true"></div><span>${this.escapeHtml(cape.name)}</span></button>`;
-      return custom ? `<div class="cape-card-wrap">${card}<button class="cape-card-action cape-edit-btn" type="button" data-edit-cape-id="${this.escapeHtml(cape.id)}" aria-label="Edit ${this.escapeHtml(cape.name)}" title="Edit cape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4"/></svg></button><button class="cape-card-action cape-delete-btn" type="button" data-delete-cape-id="${this.escapeHtml(cape.id)}" aria-label="Delete ${this.escapeHtml(cape.name)}" title="Delete cape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></div>` : card;
+      return custom ? `<div class="cape-card-wrap">${card}<button class="cape-card-action cape-edit-btn" type="button" data-edit-cape-id="${this.escapeHtml(cape.id)}" aria-label="${this.escapeHtml(cape.name)} bearbeiten" title="Cape bearbeiten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4"/></svg></button><button class="cape-card-action cape-delete-btn" type="button" data-delete-cape-id="${this.escapeHtml(cape.id)}" aria-label="${this.escapeHtml(cape.name)} löschen" title="Cape löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg></button></div>` : card;
     };
     const custom = document.getElementById('custom-capes-list');
     const official = document.getElementById('official-capes-list');
     const createButton = this.capeConfig?.canCreateCustomCapes
-      ? '<button class="cape-add-btn" type="button" data-open-cape-editor aria-label="Create new cape" title="Create new cape"><span>+</span><strong>New cape</strong></button>'
+      ? '<button class="cape-add-btn" type="button" data-open-cape-editor aria-label="Neues Cape erstellen" title="Neues Cape erstellen"><span>+</span><strong>Neues Cape</strong></button>'
       : '';
     if (custom) custom.innerHTML = `${createButton}${(this.capeConfig?.custom || []).map((cape) => renderCard(cape, false, true)).join('')}`;
-    if (official) official.innerHTML = (this.capeConfig?.official || []).length ? this.capeConfig.official.map((cape) => renderCard(cape)).join('') : '<p class="cape-empty">No official capes found for this account.</p>';
+    if (official) official.innerHTML = (this.capeConfig?.official || []).length ? this.capeConfig.official.map((cape) => renderCard(cape)).join('') : '<p class="cape-empty">Keine offiziellen Capes für diesen Account gefunden.</p>';
     const unequip = document.getElementById('unequip-cape-btn');
     if (unequip) unequip.disabled = !activeId;
+  }
+
+  getActiveCape() {
+    const activeId = String(this.capeConfig?.activeCapeId || '').trim();
+    if (!activeId) {
+      return null;
+    }
+
+    return [...(this.capeConfig?.custom || []), ...(this.capeConfig?.official || [])]
+      .find((cape) => cape?.id === activeId) || null;
+  }
+
+  getActiveCapeTextureSource() {
+    // The main process provides the active official cape as a cached data URL,
+    // so renderer previews never rely on cross-origin texture requests.
+    return String(this.getActiveCape()?.previewDataUrl || '').trim();
   }
 
   handleCapeClick(event) {
@@ -524,25 +910,24 @@
   async activateCape(capeId) {
     const result = await window.electronAPI.setActiveCape(capeId);
     if (!result?.success) {
-      this.showNotification('Error: ' + (result?.error || 'Cape could not be changed.'));
+      this.showNotification('Fehler: ' + (result?.error || 'Cape konnte nicht geändert werden.'));
       return;
     }
     await this.loadCapeConfig();
-    this.showNotification(capeId ? 'Cape equipped. Restart Minecraft to see it.' : 'Cape unequipped.');
+    this.showNotification(capeId ? 'Cape angelegt. Starte Minecraft neu, um es zu sehen.' : 'Cape abgelegt.');
   }
 
   async deleteCustomCape(capeId) {
     const cape = (this.capeConfig?.custom || []).find((entry) => entry.id === capeId);
     if (!cape) return;
-    const confirmed = await this.showConfirm({ title: 'Delete cape', message: `Delete “${cape.name}” permanently?`, confirmText: 'Delete' });
+    const confirmed = await this.showConfirm({ title: 'Cape löschen', message: `Cape „${cape.name}“ dauerhaft löschen?`, confirmText: 'Löschen' });
     if (!confirmed) return;
     const result = await window.electronAPI.deleteCustomCape(capeId);
     if (!result?.success) {
-      this.showNotification('Error: ' + (result?.error || 'Cape could not be deleted.'));
+      this.showNotification('Fehler: ' + (result?.error || 'Cape konnte nicht gelöscht werden.'));
       return;
     }
     await this.loadCapeConfig();
-    this.showNotification(result.unequipped ? 'Active cape unequipped and deleted.' : 'Cape deleted.');
   }
 
   setupCapeCanvas() {
@@ -599,7 +984,7 @@
   async openCapeEditor(capeId = '') {
     const editedCape = capeId ? (this.capeConfig?.custom || []).find((cape) => cape.id === capeId) : null;
     if (capeId && !editedCape) {
-      this.showNotification('Cape could not be opened for editing.');
+      this.showNotification('Cape konnte nicht zum Bearbeiten geöffnet werden.');
       return;
     }
     this.capeEditingId = editedCape?.id || '';
@@ -624,7 +1009,7 @@
         context.imageSmoothingEnabled = false;
         context.drawImage(image, 0, 0, 64, 32);
       } catch (_error) {
-        this.setCapeEditorError('Cape texture could not be loaded.');
+        this.setCapeEditorError('Cape-Textur konnte nicht geladen werden.');
       }
     }
     this.capeUndoStack = [];
@@ -648,12 +1033,12 @@
 
   getCapeFaces() {
     return {
-      back: { x: 12, y: 1, w: 10, h: 16, label: 'Back · visible outside' },
-      front: { x: 1, y: 1, w: 10, h: 16, label: 'Front · facing the player' },
-      left: { x: 0, y: 1, w: 1, h: 16, label: 'Left edge' },
-      right: { x: 11, y: 1, w: 1, h: 16, label: 'Right edge' },
-      top: { x: 1, y: 0, w: 10, h: 1, label: 'Top edge' },
-      bottom: { x: 11, y: 0, w: 10, h: 1, label: 'Bottom edge' }
+      back: { x: 12, y: 1, w: 10, h: 16, label: 'Hinten · von außen sichtbar' },
+      front: { x: 1, y: 1, w: 10, h: 16, label: 'Vorne · zum Spieler' },
+      left: { x: 0, y: 1, w: 1, h: 16, label: 'Linke Kante' },
+      right: { x: 11, y: 1, w: 1, h: 16, label: 'Rechte Kante' },
+      top: { x: 1, y: 0, w: 10, h: 1, label: 'Obere Kante' },
+      bottom: { x: 11, y: 0, w: 10, h: 1, label: 'Untere Kante' }
     };
   }
 
@@ -670,7 +1055,7 @@
     canvas.style.setProperty('--cape-pixel-size', `${scale}px`);
     document.querySelectorAll('[data-cape-face]').forEach((button) => button.classList.toggle('active', button.dataset.capeFace === faceName));
     const label = document.getElementById('cape-active-face-label');
-    if (label) label.textContent = face.label;
+    if (label) label.textContent = this.localizeText(face.label);
     this.refreshCapeEditor();
   }
 
@@ -755,7 +1140,7 @@
   setCapeEditorError(message) {
     const error = document.getElementById('cape-editor-error');
     if (!error) return;
-    error.textContent = message;
+    error.textContent = this.localizeText(message);
     error.classList.toggle('hidden', !message);
   }
 
@@ -763,18 +1148,18 @@
     if (!this.capeTextureCanvas) return;
     const name = document.getElementById('cape-name-input')?.value.trim() || '';
     if (!name) {
-      this.setCapeEditorError('Please enter a name for your cape.');
+      this.setCapeEditorError('Bitte gib einen Namen für dein Cape ein.');
       document.getElementById('cape-name-input')?.focus();
       return;
     }
     const result = await window.electronAPI.saveCustomCape(this.capeTextureCanvas.toDataURL('image/png'), name, this.capeUseAsElytra, this.capeEditingId);
     if (!result?.success) {
-      this.setCapeEditorError(result?.error || 'Cape could not be saved.');
+      this.setCapeEditorError(result?.error || 'Cape konnte nicht gespeichert werden.');
       return;
     }
     this.closeCapeEditor();
     await this.loadCapeConfig();
-    this.showNotification(result.updated ? 'Custom cape updated and equipped locally.' : 'Custom cape saved and equipped locally.');
+    this.showNotification(result.updated ? 'Eigenes Cape aktualisiert und lokal angelegt.' : 'Eigenes Cape gespeichert und lokal angelegt.');
   }
 
   escapeHtml(value) {
@@ -791,21 +1176,16 @@
   }
 
   async updateSkinUI() {
-    const statusEl = document.getElementById('skin-status');
     const clearButton = document.getElementById('clear-skin-btn');
 
-    if (!statusEl) {
-      return;
-    }
-
-    const activeSkin = this.skinConfig?.activeSkin || null;
+    const activeSkin = this.skinConfig?.activeSkin || {
+      id: 'default-steve',
+      name: 'Steve (Default)',
+      previewDataUrl: new URL('assets/skins/steve.png', document.baseURI).href,
+      height: 64,
+      variant: 'classic'
+    };
     const configured = Boolean(activeSkin);
-    const skinCount = this.skinConfig?.skins?.length || 0;
-
-    statusEl.textContent = configured
-      ? `Aktiver Skin: ${activeSkin.name}${skinCount > 1 ? ` · ${skinCount} gespeichert` : ''}`
-      : 'Noch kein Skin ausgewählt.';
-    statusEl.style.color = configured ? 'var(--success)' : 'var(--text-gray)';
 
     if (clearButton) {
       clearButton.disabled = !configured;
@@ -994,6 +1374,10 @@
     }
 
     const skins = this.skinConfig?.skins || [];
+    const skinCountElement = document.getElementById('saved-skins-count');
+    if (skinCountElement) {
+      skinCountElement.textContent = String(skins.length);
+    }
     if (!skins.length) {
       container.innerHTML = '<p class="skins-empty">Noch keine Skins gespeichert.</p>';
       this.prepareMotionGroup(container, ':scope > *', 34);
@@ -1012,11 +1396,11 @@
           <div class="saved-skin-chip-content">
             <div class="saved-skin-head">
               <h5>${this.escapeHtml(skin.name)}</h5>
-              ${skin.active ? '<span class="saved-skin-badge">Aktiv</span>' : ''}
             </div>
             <p>${variantLabel}${skin.height === 64 ? '' : ' · 64x32'}</p>
           </div>
           <div class="saved-skin-actions">
+            <button class="btn btn-secondary skin-rename-button" data-skin-action="rename" data-skin-id="${this.escapeHtml(skin.id)}" aria-label="Skin umbenennen" title="Skin umbenennen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
             <button class="btn btn-primary" data-skin-action="activate" data-skin-id="${skin.id}" ${activateDisabled}>Aktivieren</button>
             <button class="btn btn-secondary" data-skin-action="toggle-variant" data-skin-id="${skin.id}" ${toggleDisabled}>${canToggleVariant ? variantLabel : 'Wide'}</button>
             <button class="btn btn-secondary" data-skin-action="remove" data-skin-id="${skin.id}">Löschen</button>
@@ -1045,6 +1429,144 @@
     element.classList.remove('hidden');
   }
 
+  getDashboardSkinPose(animationTime, options = {}) {
+    // The launcher canvas stays fixed. The pose applies one shared local
+    // transform to the complete player rig, then rotates individual bones.
+    const mainProgress = animationTime / 720;
+    const armSway = Math.sin(mainProgress) * 0.26;
+    const breath = Math.sin(animationTime / 1300) * 0.04;
+    const pose = {
+      bodyRotation: 0,
+      headRotation: -2,
+      leftArmRotation: -5,
+      rightArmRotation: 6,
+      leftLegRotation: 2,
+      rightLegRotation: -2,
+      modelOffsetX: 0,
+      modelOffsetY: breath,
+      modelTurn: Math.max(-1, Math.min(1, Number(options.modelTurn) || 0)),
+      capeOffsetX: 0,
+      capeOffsetY: 0,
+      capeRotation: 0,
+      leftArmX: 3.85,
+      leftArmY: 8.15 + armSway,
+      rightArmX: null,
+      rightArmY: 8.2 - armSway,
+      leftLegX: null,
+      leftLegY: null,
+      rightLegX: null,
+      rightLegY: null
+    };
+
+    // Horizontal drag changes the viewing yaw only; no random pose can
+    // overwrite the player while they inspect the model.
+    pose.capeOffsetX = -pose.modelTurn * 0.75;
+    pose.capeRotation = pose.modelTurn * 7;
+
+    return pose;
+  }
+
+  getDashboardSkinTurn(timestamp) {
+    const currentTime = Number(timestamp) || performance.now();
+    if (!Number.isFinite(this.dashboardSkinTurn)) {
+      this.dashboardSkinTurn = 0;
+    }
+    if (!this.dashboardSkinDragging && this.dashboardSkinReturnAt && currentTime >= this.dashboardSkinReturnAt) {
+      const previousTime = this.dashboardSkinTurnLastUpdatedAt || currentTime;
+      const elapsed = Math.max(0, Math.min(100, currentTime - previousTime));
+      const returnAmount = 1 - Math.exp(-elapsed / 260);
+      const fullTurn = Math.PI * 2;
+      const returnTarget = Number.isFinite(this.dashboardSkinReturnTarget)
+        ? this.dashboardSkinReturnTarget
+        : Math.round(this.dashboardSkinTurn / fullTurn) * fullTurn;
+      this.dashboardSkinTurn += (returnTarget - this.dashboardSkinTurn) * returnAmount;
+      if (Math.abs(returnTarget - this.dashboardSkinTurn) < 0.003) {
+        this.dashboardSkinTurn = returnTarget;
+        this.dashboardSkinReturnAt = 0;
+      }
+    }
+    this.dashboardSkinTurnLastUpdatedAt = currentTime;
+    return this.dashboardSkinTurn;
+  }
+
+  setupDashboardSkinDragControls(canvas) {
+    if (!canvas || this.dashboardSkinDragControlCanvas === canvas) {
+      return;
+    }
+
+    this.dashboardSkinDragControlCanvas = canvas;
+    const finishDrag = (event) => {
+      if (event && event.pointerId !== this.dashboardSkinDragPointerId) {
+        return;
+      }
+      this.dashboardSkinDragging = false;
+      this.dashboardSkinDragPointerId = null;
+      // Return to the nearest forward-facing full revolution. This keeps an
+      // unlimited drag from having to unwind every turn after five seconds.
+      this.dashboardSkinReturnTarget = Math.round(this.dashboardSkinTurn / (Math.PI * 2)) * (Math.PI * 2);
+      this.dashboardSkinReturnAt = performance.now() + 5000;
+      canvas.classList.remove('is-dragging');
+      if (event?.pointerId !== undefined && canvas.hasPointerCapture?.(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+    };
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!this.isDashboardSkinAnimationsEnabled() || event.button !== 0 || !document.getElementById('dashboard')?.classList.contains('active')) {
+        return;
+      }
+      event.preventDefault();
+      this.dashboardSkinDragging = true;
+      this.dashboardSkinDragPointerId = event.pointerId;
+      this.dashboardSkinDragStartX = event.clientX;
+      // A new click immediately takes control back from the delayed return.
+      // Continue from the angle currently visible on screen, so resuming a
+      // drag never jumps backwards.
+      const visibleTurn = Number(this.dashboardSkinRenderedTurn);
+      this.dashboardSkinTurn = Number.isFinite(visibleTurn)
+        ? visibleTurn
+        : (this.dashboardSkinTurn || 0);
+      this.dashboardSkinDragStartTurn = this.dashboardSkinTurn;
+      this.dashboardSkinReturnAt = 0;
+      this.dashboardSkinReturnTarget = this.dashboardSkinTurn;
+      this.dashboardSkinTurnLastUpdatedAt = performance.now();
+      canvas.classList.add('is-dragging');
+      canvas.setPointerCapture?.(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (!this.isDashboardSkinAnimationsEnabled() || !this.dashboardSkinDragging || event.pointerId !== this.dashboardSkinDragPointerId) {
+        return;
+      }
+      event.preventDefault();
+      const dragDistance = Math.max(90, canvas.clientWidth * 0.42);
+      const turnDelta = ((event.clientX - this.dashboardSkinDragStartX) / dragDistance) * (Math.PI * 2);
+      // Deliberately unbounded: every new drag can add more complete turns.
+      this.dashboardSkinTurn = this.dashboardSkinDragStartTurn + turnDelta;
+      this.dashboardSkinTurnLastUpdatedAt = performance.now();
+    });
+    canvas.addEventListener('pointerup', finishDrag);
+    canvas.addEventListener('pointercancel', finishDrag);
+  }
+
+  syncDashboardSkinModelPosition() {
+    const stage = document.querySelector('#dashboard .dashboard-skin-stage');
+    const launchButton = document.getElementById('launch-btn');
+    if (!stage || !launchButton) return;
+
+    const stageRect = stage.getBoundingClientRect();
+    const buttonRect = launchButton.getBoundingClientRect();
+    stage.style.setProperty('--dashboard-skin-model-x', `${buttonRect.left + buttonRect.width / 2 - stageRect.left}px`);
+
+    if (this.dashboardSkinPositionSyncAttached) return;
+    this.dashboardSkinPositionSyncAttached = true;
+    if (typeof ResizeObserver === 'function') {
+      this.dashboardSkinPositionObserver = new ResizeObserver(() => this.syncDashboardSkinModelPosition());
+      this.dashboardSkinPositionObserver.observe(stage.parentElement || stage);
+      this.dashboardSkinPositionObserver.observe(launchButton);
+    }
+    window.addEventListener('resize', () => this.syncDashboardSkinModelPosition());
+  }
+
   async setDashboardSkinPreview(activeSkin) {
     const canvas = document.getElementById('dashboard-skin-canvas');
     const emptyEl = document.getElementById('dashboard-skin-empty');
@@ -1052,51 +1574,113 @@
     if (!canvas || !emptyEl) {
       return;
     }
-
-    // Use the same canvas renderer as the preview in the Skins tab. The
-    // skinview3d viewer used here previously had a different framing and could
-    // cut off the lower legs in shorter launcher windows.
-    this.disposeDashboardSkinViewer();
+    this.syncDashboardSkinModelPosition();
 
     if (this.dashboardSkinAnimationFrame) {
       cancelAnimationFrame(this.dashboardSkinAnimationFrame);
       this.dashboardSkinAnimationFrame = null;
     }
 
-    const dashboardPreviewScale = 24;
-    const rendered = await this.renderSkin3DPreviewCanvas(canvas, activeSkin, dashboardPreviewScale, 0);
+    const renderGeneration = (this.dashboardSkinRenderGeneration || 0) + 1;
+    this.dashboardSkinRenderGeneration = renderGeneration;
+    this.dashboardSkinRenderInFlight = false;
+
+    // Home and Skins deliberately use the same pixel-perfect model renderer.
+    this.disposeDashboardSkinViewer();
+
+    // A front-facing crop remains available for Low Performance Mode.
+    if (this.lowPerformanceMode) {
+      const rendered = await this.renderSkinFrontPreviewCanvas(canvas, activeSkin, 22);
+      canvas.setAttribute('aria-hidden', rendered ? 'false' : 'true');
+      emptyEl.classList.toggle('hidden', rendered);
+      emptyEl.setAttribute('aria-hidden', rendered ? 'true' : 'false');
+      this.updateUsernameDisplays();
+      this.updatePerformanceModeSettingsUI();
+      return;
+    }
+
+    const renderDashboardFrame = (animationTime, modelTurn = 0) => this.renderSkin3DPreviewCanvas(
+      canvas,
+      activeSkin,
+      14,
+      animationTime,
+      { modelTurn }
+    );
+    const rendered = await renderDashboardFrame(0, 0);
+    if (renderGeneration !== this.dashboardSkinRenderGeneration) {
+      return;
+    }
     canvas.setAttribute('aria-hidden', rendered ? 'false' : 'true');
     emptyEl.classList.toggle('hidden', rendered);
     emptyEl.setAttribute('aria-hidden', rendered ? 'true' : 'false');
     this.updateUsernameDisplays();
+    this.updatePerformanceModeSettingsUI();
 
     if (!rendered) {
       return;
     }
 
+    this.setupDashboardSkinDragControls(canvas);
     this.dashboardSkinAnimationStartedAt = performance.now();
     this.dashboardSkinLastFrameAt = 0;
-    this.dashboardSkinSpecialAnimation = null;
-    this.dashboardSkinNextSpecialAt = this.dashboardSkinAnimationStartedAt + 10000 + (Math.random() * 8000);
+    this.dashboardSkinTurn = 0;
+    this.dashboardSkinDragging = false;
+    this.dashboardSkinReturnAt = 0;
+    this.dashboardSkinReturnTarget = 0;
+    this.dashboardSkinTurnLastUpdatedAt = this.dashboardSkinAnimationStartedAt;
+    this.dashboardSkinRenderedTurn = 0;
     const animate = (timestamp) => {
+      if (renderGeneration !== this.dashboardSkinRenderGeneration) return;
       this.dashboardSkinAnimationFrame = requestAnimationFrame(animate);
-      if (!document.getElementById('dashboard')?.classList.contains('active')) return;
-      if (this.dashboardSkinRenderInFlight || timestamp - this.dashboardSkinLastFrameAt < 33) return;
+      if (!this.isDashboardSkinAnimationsEnabled() || !document.getElementById('dashboard')?.classList.contains('active')) return;
+      if (this.dashboardSkinRenderInFlight || timestamp - this.dashboardSkinLastFrameAt < 42) return;
+
+      const turn = this.getDashboardSkinTurn(timestamp);
+      this.dashboardSkinRenderedTurn = turn;
       this.dashboardSkinLastFrameAt = timestamp;
       this.dashboardSkinRenderInFlight = true;
-      this.renderSkin3DPreviewCanvas(
-        canvas,
-        activeSkin,
-        dashboardPreviewScale,
-        timestamp - this.dashboardSkinAnimationStartedAt,
-        { dashboardAnimations: true, absoluteTime: timestamp }
-      ).catch((error) => {
-        console.error('Dashboard skin animation frame failed:', error);
-      }).finally(() => {
-        this.dashboardSkinRenderInFlight = false;
-      });
+      const modelTurn = Math.sin(turn);
+      renderDashboardFrame(timestamp - this.dashboardSkinAnimationStartedAt, modelTurn)
+        .catch((error) => console.error('Dashboard skin frame failed:', error))
+        .finally(() => {
+          if (renderGeneration === this.dashboardSkinRenderGeneration) {
+            this.dashboardSkinRenderInFlight = false;
+          }
+        });
     };
     this.dashboardSkinAnimationFrame = requestAnimationFrame(animate);
+  }
+
+  async loadSkinview3d() {
+    if (window.skinview3d) {
+      return window.skinview3d;
+    }
+    if (!this.skinview3dLoadPromise) {
+      this.skinview3dLoadPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const fail = () => {
+          script.remove();
+          reject(new Error('skinview3d konnte nicht geladen werden.'));
+        };
+        script.async = true;
+        script.src = new URL(window.__TAURI__ ? 'vendor/skinview3d/skinview3d.bundle.js' : 'node_modules/skinview3d/bundles/skinview3d.bundle.js', document.baseURI).href;
+        script.onload = () => {
+          if (!window.skinview3d) {
+            fail();
+            return;
+          }
+          resolve(window.skinview3d);
+        };
+        script.onerror = fail;
+        document.head.appendChild(script);
+      });
+    }
+    try {
+      return await this.skinview3dLoadPromise;
+    } catch (error) {
+      this.skinview3dLoadPromise = null;
+      throw error;
+    }
   }
 
   async setDashboardSkinViewerPreview(canvas, activeSkin) {
@@ -1114,9 +1698,15 @@
     if (!this.dashboardSkinLaunchExitActive) {
       this.resetDashboardSkinLaunchExitAnimation();
     }
-    const skinview = window.skinview3d;
+    const skinview = await this.loadSkinview3d();
+    if (!skinview?.SkinViewer || !skinview?.IdleAnimation) {
+      console.warn('skinview3d is unavailable; the 3D player preview cannot be rendered.');
+      return false;
+    }
     if (!this.dashboardSkinViewer) {
-      const dashboardSkinPixelRatio = Math.min(2, Math.max(1.5, Number(window.devicePixelRatio) || 1));
+      // Render at four physical pixels per CSS pixel and skip the post-process
+      // anti-aliasing pass so Minecraft's square name-tag pixels stay sharp.
+      const dashboardSkinPixelRatio = 4;
       this.dashboardSkinIdleAnimation = new skinview.IdleAnimation();
       this.dashboardSkinIdleAnimation.speed = 0.16;
       this.dashboardSkinIdleAnimation.addAnimation((player) => {
@@ -1129,13 +1719,17 @@
         enableControls: false,
         background: null,
         fov: 34,
-        zoom: 0.74,
+        zoom: 0.62,
         pixelRatio: dashboardSkinPixelRatio,
         animation: this.dashboardSkinIdleAnimation
       });
       this.dashboardSkinViewer.renderer.setClearColor(0x000000, 0);
-      this.dashboardSkinViewer.globalLight.intensity = 2.6;
-      this.dashboardSkinViewer.cameraLight.intensity = 0.7;
+      this.dashboardSkinViewer.fxaaPass.enabled = false;
+      // Lower, neutral light levels retain the skin's original saturation
+      // instead of washing it out against the transparent launcher canvas.
+      this.dashboardSkinViewer.renderer.toneMappingExposure = 0.86;
+      this.dashboardSkinViewer.globalLight.intensity = 1.45;
+      this.dashboardSkinViewer.cameraLight.intensity = 0.4;
       this.configureDashboardSkinViewerCamera();
     }
 
@@ -1146,13 +1740,72 @@
         model: activeSkin.variant === 'slim' ? 'slim' : 'default'
       });
     }
+    const nextCapeSource = this.getActiveCapeTextureSource() || '';
+    if (this.dashboardSkinViewerCapeSource !== nextCapeSource) {
+      this.dashboardSkinViewerCapeSource = nextCapeSource;
+      try {
+        if (nextCapeSource) {
+          const opaqueCape = await this.getOpaqueCapeTexture(nextCapeSource);
+          await this.dashboardSkinViewer.loadCape(opaqueCape, { backEquipment: 'cape' });
+        } else {
+          this.dashboardSkinViewer.loadCape(null);
+        }
+      } catch (error) {
+        // A malformed optional cape must not prevent the player skin itself
+        // from rendering. Clear any prior cape so it cannot look stale.
+        console.warn('Dashboard cape could not be loaded:', error);
+        this.dashboardSkinViewer.loadCape(null);
+      }
+    }
+
+    const username = String(this.user?.username || 'Player').trim() || 'Player';
+    const nameTag = `X ${username}`;
+    if (this.dashboardSkinViewerNameTag !== nameTag) {
+      this.dashboardSkinViewerNameTag = nameTag;
+      this.dashboardSkinViewer.nameTag = new skinview.NameTagObject(nameTag, {
+        // Match the vanilla Minecraft nameplate: the Minecraft pixel font,
+        // white text, and its small translucent black backing.
+        // 4× source resolution, displayed at the same in-game size below.
+        font: '96px Minecraft',
+        height: 3.7,
+        margin: [12, 24, 12, 24],
+        textStyle: '#ffffff',
+        backgroundStyle: 'rgba(0, 0, 0, 0.25)',
+        repaintAfterLoaded: true
+      });
+    }
     if (!this.dashboardSkinLaunchExitActive) {
-      this.dashboardSkinViewer.animation = this.dashboardSkinIdleAnimation;
+      // When disabled, skinview3d's null animation is its neutral vanilla
+      // standing pose. Re-enabling restores the original idle animation.
+      this.dashboardSkinViewer.animation = this.isDashboardSkinAnimationsEnabled()
+        ? this.dashboardSkinIdleAnimation
+        : null;
       this.configureDashboardSkinViewerCamera();
     }
     this.dashboardSkinViewer.renderPaused = false;
     canvas.classList.remove('hidden');
     return true;
+  }
+
+  applyDashboardSkinViewerTurn(turn, timestamp = performance.now()) {
+    if (!this.dashboardSkinViewer || this.dashboardSkinLaunchExitActive) {
+      return;
+    }
+
+    // Ease the displayed yaw toward the drag target. This keeps both dragging
+    // and the five-second return motion smooth while preserving a real 3D
+    // rotation around the model's vertical axis.
+    const targetTurn = Number.isFinite(Number(turn)) ? Number(turn) : 0;
+    const currentTime = Number(timestamp) || performance.now();
+    const previousTime = this.dashboardSkinViewerTurnAppliedAt || currentTime;
+    const elapsed = Math.max(0, Math.min(80, currentTime - previousTime));
+    const smoothing = 1 - Math.exp(-elapsed / 42);
+    const currentTurn = Number(this.dashboardSkinRenderedTurn) || 0;
+    const renderedTurn = currentTurn + ((targetTurn - currentTurn) * smoothing);
+
+    this.dashboardSkinRenderedTurn = Math.abs(renderedTurn) < 0.001 ? 0 : renderedTurn;
+    this.dashboardSkinViewerTurnAppliedAt = currentTime;
+    this.dashboardSkinViewer.playerObject.rotation.y = this.dashboardSkinRenderedTurn;
   }
 
   configureDashboardSkinViewerCamera() {
@@ -1161,12 +1814,12 @@
     }
 
     const viewer = this.dashboardSkinViewer;
-    viewer.playerObject.rotation.y = -0.2;
+    viewer.playerObject.rotation.y = 0;
     viewer.playerObject.position.set(0, -3.5, 0);
     viewer.playerObject.skin.head.rotation.x = 0;
     viewer.playerObject.skin.head.rotation.y = 0;
     viewer.playerObject.skin.head.rotation.z = 0;
-    viewer.camera.position.set(0, 7, 58);
+    viewer.camera.position.set(0, 7, 72);
     viewer.camera.lookAt(0, 8, 0);
     viewer.camera.updateProjectionMatrix();
   }
@@ -1178,6 +1831,11 @@
       this.dashboardSkinIdleAnimation = null;
       this.dashboardSkinWalkAnimation = null;
       this.dashboardSkinViewerSource = '';
+      this.dashboardSkinViewerCapeSource = '';
+      this.dashboardSkinViewerNameTag = '';
+      this.dashboardSkinRenderedTurn = 0;
+      this.dashboardSkinViewerTurnAppliedAt = 0;
+      this.dashboardSkinReturnTarget = 0;
     }
   }
 
@@ -1195,7 +1853,37 @@
       return this.skinTextureCache.get(source);
     }
 
-    const image = await this.loadImageSource(source);
+    const request = (async () => {
+      const image = await this.loadImageSource(source);
+      const sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = image.naturalWidth || image.width;
+      sourceCanvas.height = image.naturalHeight || image.height;
+      const sourceContext = sourceCanvas.getContext('2d');
+      if (!sourceContext) throw new Error('Skin canvas context is unavailable');
+      sourceContext.imageSmoothingEnabled = false;
+      sourceContext.drawImage(image, 0, 0);
+      return { sourceCanvas, sourceContext };
+    })();
+    this.skinTextureCache.set(source, request);
+    while (this.skinTextureCache.size > 32) this.skinTextureCache.delete(this.skinTextureCache.keys().next().value);
+    try {
+      return await request;
+    } catch (error) {
+      if (this.skinTextureCache.get(source) === request) this.skinTextureCache.delete(source);
+      throw error;
+    }
+  }
+
+  async getOpaqueCapeTexture(source) {
+    const normalizedSource = String(source || '').trim();
+    if (!normalizedSource) {
+      return null;
+    }
+    if (this.capeTextureCache?.has(normalizedSource)) {
+      return this.capeTextureCache.get(normalizedSource);
+    }
+
+    const image = await this.loadImageSource(normalizedSource);
     const sourceCanvas = document.createElement('canvas');
     sourceCanvas.width = image.naturalWidth || image.width;
     sourceCanvas.height = image.naturalHeight || image.height;
@@ -1204,15 +1892,33 @@
       return null;
     }
 
-    sourceContext.imageSmoothingEnabled = false;
+    // Cape texture coordinates without a painted pixel are black in the
+    // launcher preview, including custom cape faces that were left blank.
+    sourceContext.fillStyle = '#000000';
+    sourceContext.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
     sourceContext.drawImage(image, 0, 0);
+    this.capeTextureCache?.set(normalizedSource, sourceCanvas);
+    return sourceCanvas;
+  }
 
-    const texture = {
-      sourceCanvas,
-      sourceContext
-    };
-    this.skinTextureCache.set(source, texture);
-    return texture;
+  async loadCapeTexture(source) {
+    const sourceCanvas = await this.getOpaqueCapeTexture(source);
+    const sourceContext = sourceCanvas?.getContext('2d');
+    return sourceContext ? { sourceCanvas, sourceContext } : null;
+  }
+
+  isSlimSkinModel(activeSkin) {
+    if (Number(activeSkin?.height) === 32) {
+      return false;
+    }
+
+    const variant = String(
+      activeSkin?.variant
+      || activeSkin?.model
+      || activeSkin?.metadata?.model
+      || ''
+    ).trim().toLowerCase();
+    return variant === 'slim';
   }
 
   async renderSkinFrontPreviewCanvas(canvas, activeSkin, scale = 8) {
@@ -1232,8 +1938,8 @@
     }
 
     const image = await this.loadImageSource(activeSkin.previewDataUrl);
-    const isLegacy = activeSkin.height === 32;
-    const isSlim = activeSkin.variant === 'slim' && !isLegacy;
+    const isLegacy = Number(activeSkin.height) === 32;
+    const isSlim = this.isSlimSkinModel(activeSkin);
     const armWidth = isSlim ? 3 : 4;
     const previewWidth = armWidth * 2 + 8;
     const legDrop = 0.5;
@@ -1304,10 +2010,19 @@
       return false;
     }
     const { sourceContext } = texture;
+    let capeTexture = null;
+    const activeCapeTextureSource = this.getActiveCapeTextureSource();
+    if (activeCapeTextureSource) {
+      try {
+        capeTexture = await this.loadCapeTexture(activeCapeTextureSource);
+      } catch (error) {
+        console.warn('Cape preview could not be loaded:', error);
+      }
+    }
 
     // 3) Minecraft-Skin-Modell erkennen: Classic/Slim und alte 64x32-Skins.
-    const isLegacy = activeSkin.height === 32;
-    const isSlim = activeSkin.variant === 'slim' && !isLegacy;
+    const isLegacy = Number(activeSkin.height) === 32;
+    const isSlim = this.isSlimSkinModel(activeSkin);
     const armWidth = isSlim ? 3 : 4;
 
     // 4) 3D-Tiefe und Canvas-Größe berechnen.
@@ -1334,36 +2049,36 @@
     // 6) Modell mittig platzieren und leichte Idle-Bewegung berechnen.
     const originX = ((stageWidth - (modelWidth * scale) - depth.x) / 2) - (modelLeft * scale);
     const originY = ((stageHeight - (modelHeight * scale) + depth.y) / 2) - depth.y;
-    const sway = Math.sin(animationTime / 720) * 0.26;
-    const smallSway = Math.sin((animationTime / 720) + Math.PI) * 0.18;
+    const pose = this.getDashboardSkinPose(animationTime, options);
 
     // 7) Ruhige Standpose: alles bleibt am Körper, aber nicht komplett steif.
-    const pose = {
-      bodyRotation: 0,
-      headRotation: -2,
-      leftArmRotation: -5,
-      rightArmRotation: 6,
-      leftLegRotation: 2,
-      rightLegRotation: -2,
-      leftArmX: 3.85,
-      leftArmY: 8.15,
-      rightArmX: 12.15 + armWidth,
-      rightArmY: 8.2,
-      leftLegX: 4 + armWidth,
-      leftLegY: 20 + legDrop,
-      rightLegX: 8 + armWidth,
-      rightLegY: 20 + legDrop
-    };
+    pose.leftArmX += pose.modelOffsetX;
+    pose.leftArmY += pose.modelOffsetY;
+    pose.rightArmX = 12.15 + armWidth + pose.modelOffsetX;
+    pose.rightArmY += pose.modelOffsetY;
+    pose.leftLegX = 4 + armWidth + pose.modelOffsetX;
+    pose.leftLegY = 20 + legDrop + Math.sin((animationTime / 720) + Math.PI) * 0.18 + pose.modelOffsetY;
+    pose.rightLegX = 8 + armWidth + pose.modelOffsetX;
+    pose.rightLegY = 20 + legDrop - Math.sin((animationTime / 720) + Math.PI) * 0.18 + pose.modelOffsetY;
 
     // 8) Pixel-Farben aus der Skin-Textur lesen und cachen.
-    const rgbaCache = new Map();
-    const getPixel = (sx, sy) => {
+    const rgbaCaches = new Map();
+    const getPixel = (textureContext, sx, sy) => {
+      if (!textureContext?.canvas || sx < 0 || sy < 0 || sx >= textureContext.canvas.width || sy >= textureContext.canvas.height) {
+        return { r: 0, g: 0, b: 0, a: 0 };
+      }
+
+      let rgbaCache = rgbaCaches.get(textureContext);
+      if (!rgbaCache) {
+        rgbaCache = new Map();
+        rgbaCaches.set(textureContext, rgbaCache);
+      }
       const key = `${sx},${sy}`;
       if (rgbaCache.has(key)) {
         return rgbaCache.get(key);
       }
 
-      const pixel = sourceContext.getImageData(sx, sy, 1, 1).data;
+      const pixel = textureContext.getImageData(sx, sy, 1, 1).data;
       const value = {
         r: pixel[0],
         g: pixel[1],
@@ -1373,8 +2088,8 @@
       rgbaCache.set(key, value);
       return value;
     };
-    const getColor = (sx, sy, shade) => {
-      const pixel = getPixel(sx, sy);
+    const getColor = (textureContext, sx, sy, shade) => {
+      const pixel = getPixel(textureContext, sx, sy);
       if (pixel.a <= 0) {
         return null;
       }
@@ -1419,10 +2134,10 @@
     };
 
     // 11) Eine ganze Texturfläche Pixel für Pixel auf eine 3D-Fläche zeichnen.
-    const drawTexturedFace = (src, quad, shade) => {
+    const drawTexturedFace = (src, quad, shade, textureContext = sourceContext) => {
       for (let y = 0; y < src.h; y += 1) {
         for (let x = 0; x < src.w; x += 1) {
-          const color = getColor(src.x + x, src.y + y, shade);
+          const color = getColor(textureContext, src.x + x, src.y + y, shade);
           if (!color) {
             continue;
           }
@@ -1437,10 +2152,12 @@
     };
 
     // 12) Aus Position/Größe/Rotation die sichtbaren 3D-Flächen bauen.
-    const makeFace = (x, y, w, h, inflate = 0, rotation = 0, pivot = null) => {
+    const makeFace = (x, y, w, h, inflate = 0, rotation = 0, pivot = null, depthScale = 1) => {
       const radians = (rotation * Math.PI) / 180;
       const cos = Math.cos(radians);
       const sin = Math.sin(radians);
+      const normalizedDepthScale = Math.max(0, Number(depthScale) || 0);
+      const visibleSideDepth = depth.x * 0.72 * normalizedDepthScale;
       const inflatedX = x - inflate;
       const inflatedY = y - inflate;
       const inflatedWidth = w + (inflate * 2);
@@ -1452,7 +2169,6 @@
         const localY = pointY - pivotY;
         const rotatedX = pivotX + ((localX * cos) - (localY * sin));
         const rotatedY = pivotY + ((localX * sin) + (localY * cos));
-
         return {
           x: originX + (rotatedX * scale),
           y: originY + (rotatedY * scale)
@@ -1471,34 +2187,71 @@
         },
         right: {
           topLeft: topRight,
-          topRight: { x: topRight.x + depth.x, y: topRight.y + depth.y },
+          topRight: {
+            x: topRight.x + visibleSideDepth,
+            y: topRight.y + (depth.y * normalizedDepthScale)
+          },
           bottomLeft: bottomRight
         },
         top: {
           topLeft,
           topRight,
-          bottomLeft: { x: topLeft.x + depth.x, y: topLeft.y + depth.y }
+          bottomLeft: {
+            x: topLeft.x + (depth.x * normalizedDepthScale),
+            y: topLeft.y + (depth.y * normalizedDepthScale)
+          }
         }
       };
     };
 
     // 13) Einen Körperteil-Block zeichnen, inklusive zweiter Overlay-Layer.
-    const drawBox = ({ x, y, w, h, rotation = 0, pivot = null, front, right, top, overlayFront, overlayRight, overlayTop }) => {
-      const faces = makeFace(x, y, w, h, 0, rotation, pivot);
-      drawTexturedFace(top, faces.top, 1.08);
-      drawTexturedFace(right, faces.right, 0.72);
-      drawTexturedFace(front, faces.front, 1);
+    const drawBox = ({ x, y, w, h, rotation = 0, pivot = null, depthScale = 1, front, right, top, overlayFront, overlayRight, overlayTop, textureContext = sourceContext }) => {
+      const faces = makeFace(x, y, w, h, 0, rotation, pivot, depthScale);
+      drawTexturedFace(top, faces.top, 1.08, textureContext);
+      drawTexturedFace(right, faces.right, 0.72, textureContext);
+      drawTexturedFace(front, faces.front, 1, textureContext);
 
-      const overlayFaces = makeFace(x, y, w, h, 0.34, rotation, pivot);
+      const overlayFaces = makeFace(x, y, w, h, 0.34, rotation, pivot, depthScale);
       if (overlayTop) {
-        drawTexturedFace(overlayTop, overlayFaces.top, 1.08);
+        drawTexturedFace(overlayTop, overlayFaces.top, 1.08, textureContext);
       }
       if (overlayRight) {
-        drawTexturedFace(overlayRight, overlayFaces.right, 0.72);
+        drawTexturedFace(overlayRight, overlayFaces.right, 0.72, textureContext);
       }
       if (overlayFront) {
-        drawTexturedFace(overlayFront, overlayFaces.front, 1);
+        drawTexturedFace(overlayFront, overlayFaces.front, 1, textureContext);
       }
+    };
+
+    const drawCape = () => {
+      if (!capeTexture?.sourceContext) {
+        return;
+      }
+
+      const capeFaces = this.getCapeFaces();
+      // Keep the vanilla 10:16 ratio, but scale the preview cape down so it
+      // sits naturally between the shoulders instead of dominating the rig.
+      const capeScale = 0.78;
+      const capeWidth = 10 * capeScale;
+      const capeHeight = 16 * capeScale;
+      const capeCenterX = 8 + armWidth + pose.modelOffsetX;
+      const capeX = capeCenterX - (capeWidth / 2) + pose.capeOffsetX + (pose.modelTurn * 2);
+      const capeY = 9 + pose.modelOffsetY + pose.capeOffsetY;
+      drawBox({
+        x: capeX,
+        y: capeY,
+        w: capeWidth,
+        h: capeHeight,
+        depthScale: 0.2,
+        rotation: pose.capeRotation,
+        pivot: { x: 8 + armWidth + pose.modelOffsetX, y: 8 + pose.modelOffsetY },
+        // The outside/back face is the normal Minecraft cape view. Unpainted
+        // pixels are already made black by getOpaqueCapeTexture().
+        front: capeFaces.back,
+        right: capeFaces.right,
+        top: capeFaces.top,
+        textureContext: capeTexture.sourceContext
+      });
     };
 
     const drawNameplate = ({ x, y, w, h, rotation = 0, pivot = null }) => {
@@ -1518,11 +2271,10 @@
         headFaces.top.bottomLeft,
         topRightBack
       ];
-      const nameplateScale = Number(options.nameplateScale) || 0.58;
+      const nameplateScale = Number(options.nameplateScale) || 1.1;
       const anchorX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
-      const pixelSize = Math.max(3, Math.round(scale * nameplateScale * 0.12));
-      const bob = Math.sin(animationTime / 900) * scale * 0.08;
-      const anchorY = Math.min(...points.map((point) => point.y)) - (scale * 1.75) + bob;
+      const pixelSize = Math.max(4, Math.round(scale * nameplateScale * 0.31));
+      const anchorY = Math.min(...points.map((point) => point.y)) - (scale * 2.1);
       const glyphGap = pixelSize;
       const glyphs = {
         A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
@@ -1595,7 +2347,7 @@
         });
       };
 
-      let label = username;
+      let label = `X ${username}`;
       const maxTextWidth = Math.max(40, stageWidth - (scale * 5));
       if (measurePixelText(label) > maxTextWidth) {
         while (label.length > 3 && measurePixelText(`${label}...`) > maxTextWidth) {
@@ -1606,16 +2358,14 @@
 
       const textWidth = Math.ceil(measurePixelText(label));
       const textHeight = pixelSize * 7;
-      const paddingX = Math.max(5, Math.round(pixelSize * 1.8));
-      const paddingY = Math.max(3, Math.round(pixelSize * 0.9));
+      const paddingX = Math.max(6, Math.round(pixelSize * 1.5));
+      const paddingY = Math.max(3, Math.round(pixelSize * 0.75));
       const shadowOffset = Math.max(2, Math.round(pixelSize * 0.42));
-      const depthX = Math.max(2, Math.round(pixelSize * 0.42));
-      const depthY = Math.max(2, Math.round(pixelSize * 0.32));
-      const rectWidth = textWidth + (paddingX * 2) + depthX;
-      const rectHeight = textHeight + (paddingY * 2) + depthY;
+      const rectWidth = textWidth + (paddingX * 2);
+      const rectHeight = textHeight + (paddingY * 2);
       const rectX = Math.round(anchorX - (rectWidth / 2));
       const rectY = anchorY - (rectHeight / 2);
-      const textX = Math.round((rectWidth - textWidth) / 2);
+      const textX = paddingX;
       const textY = Math.round((rectHeight - textHeight) / 2);
       const nameplateCanvas = document.createElement('canvas');
       nameplateCanvas.width = rectWidth;
@@ -1627,23 +2377,11 @@
       nameplateContext.imageSmoothingEnabled = false;
 
       context.save();
-      nameplateContext.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      // Match Minecraft's in-game name tag: a simple translucent black plate,
+      // white pixel text and a compact dark shadow. The X prefix is retained.
+      nameplateContext.fillStyle = 'rgba(0, 0, 0, 0.30)';
       nameplateContext.fillRect(0, 0, rectWidth, rectHeight);
-      nameplateContext.fillStyle = 'rgba(255, 255, 255, 0.08)';
-      nameplateContext.fillRect(0, 0, rectWidth - depthX, Math.max(1, Math.round(pixelSize * 0.28)));
-      for (let layer = 3; layer >= 1; layer -= 1) {
-        const layerShade = 38 + (layer * 12);
-        const layerOffsetX = Math.round(depthX * layer * 0.55);
-        const layerOffsetY = Math.round(depthY * layer * 0.55);
-        drawPixelText(
-          nameplateContext,
-          label,
-          textX + layerOffsetX,
-          textY + layerOffsetY,
-          `rgba(${layerShade}, ${layerShade}, ${layerShade}, 0.98)`
-        );
-      }
-      drawPixelText(nameplateContext, label, textX + shadowOffset, textY + shadowOffset, 'rgba(18, 18, 18, 0.95)');
+      drawPixelText(nameplateContext, label, textX + shadowOffset, textY + shadowOffset, 'rgba(63, 63, 63, 0.95)');
       drawPixelText(nameplateContext, label, textX, textY, '#ffffff');
       context.imageSmoothingEnabled = true;
       context.drawImage(nameplateCanvas, rectX, rectY);
@@ -1659,14 +2397,17 @@
     const rightLegSourceY = isLegacy ? 20 : 52;
     const rightLegTopY = isLegacy ? 16 : 48;
 
+    // The cape is drawn first so torso, arms, legs and head stay in front of it.
+    drawCape();
+
     // 15) Linker Arm.
     drawBox({
       x: pose.leftArmX,
-      y: pose.leftArmY + sway,
+      y: pose.leftArmY,
       w: armWidth,
       h: 12,
       rotation: pose.leftArmRotation,
-      pivot: { x: pose.leftArmX + armWidth, y: 8.9 },
+      pivot: { x: pose.leftArmX + armWidth, y: 8.9 + pose.modelOffsetY },
       front: { x: 44, y: 20, w: armWidth, h: 12 },
       right: { x: 40, y: 20, w: 4, h: 12 },
       top: { x: 44, y: 16, w: armWidth, h: 4 },
@@ -1677,11 +2418,12 @@
 
     // 16) Körper.
     drawBox({
-      x: 4 + armWidth,
-      y: 8,
+      x: 4 + armWidth + pose.modelOffsetX,
+      y: 8 + pose.modelOffsetY,
       w: 8,
       h: 12,
       rotation: pose.bodyRotation,
+      pivot: { x: 8 + armWidth + pose.modelOffsetX, y: 20 + pose.modelOffsetY },
       front: { x: 20, y: 20, w: 8, h: 12 },
       right: { x: 16, y: 20, w: 4, h: 12 },
       top: { x: 20, y: 16, w: 8, h: 4 },
@@ -1693,11 +2435,11 @@
     // 17) Rechter Arm.
     drawBox({
       x: pose.rightArmX,
-      y: pose.rightArmY - sway,
+      y: pose.rightArmY,
       w: armWidth,
       h: 12,
       rotation: pose.rightArmRotation,
-      pivot: { x: pose.rightArmX, y: 8.9 },
+      pivot: { x: pose.rightArmX, y: 8.9 + pose.modelOffsetY },
       front: { x: 36, y: rightArmSourceY, w: armWidth, h: 12 },
       right: { x: 32, y: rightArmSourceY, w: 4, h: 12 },
       top: { x: 36, y: rightArmTopY, w: armWidth, h: 4 },
@@ -1709,11 +2451,11 @@
     // 18) Linkes Bein.
     drawBox({
       x: pose.leftLegX,
-      y: pose.leftLegY + smallSway,
+      y: pose.leftLegY,
       w: 4,
       h: 12,
       rotation: pose.leftLegRotation,
-      pivot: { x: pose.leftLegX + 2, y: pose.leftLegY },
+      pivot: { x: 6 + armWidth + pose.modelOffsetX, y: 20 + pose.modelOffsetY },
       front: { x: 4, y: 20, w: 4, h: 12 },
       right: { x: 0, y: 20, w: 4, h: 12 },
       top: { x: 4, y: 16, w: 4, h: 4 },
@@ -1725,11 +2467,11 @@
     // 19) Rechtes Bein.
     drawBox({
       x: pose.rightLegX,
-      y: pose.rightLegY - smallSway,
+      y: pose.rightLegY,
       w: 4,
       h: 12,
       rotation: pose.rightLegRotation,
-      pivot: { x: pose.rightLegX + 2, y: pose.rightLegY },
+      pivot: { x: 10 + armWidth + pose.modelOffsetX, y: 20 + pose.modelOffsetY },
       front: { x: rightLegSourceX, y: rightLegSourceY, w: 4, h: 12 },
       right: { x: rightLegSourceX - 4, y: rightLegSourceY, w: 4, h: 12 },
       top: { x: rightLegTopX, y: rightLegTopY, w: 4, h: 4 },
@@ -1740,12 +2482,12 @@
 
     // 20) Kopf inklusive Hut-/Helm-Overlay.
     const headBox = {
-      x: 4 + armWidth,
-      y: 0,
+      x: 4 + armWidth + pose.modelOffsetX,
+      y: pose.modelOffsetY,
       w: 8,
       h: 8,
       rotation: pose.headRotation,
-      pivot: { x: 8 + armWidth, y: 8 },
+      pivot: { x: 8 + armWidth + pose.modelOffsetX, y: 8 + pose.modelOffsetY },
       front: { x: 8, y: 8, w: 8, h: 8 },
       right: { x: 16, y: 8, w: 8, h: 8 },
       top: { x: 8, y: 0, w: 8, h: 8 },
@@ -1754,7 +2496,6 @@
       overlayTop: { x: 40, y: 0, w: 8, h: 8 }
     };
     drawBox(headBox);
-    drawNameplate(headBox);
 
     // 21) Fertigen Frame anzeigen.
     canvas.classList.remove('hidden');
@@ -1762,22 +2503,33 @@
   }
 
   async renderSkinPreview(activeSkin) {
+    if (!document.getElementById('skins')?.classList.contains('active')) return;
     const canvas = document.getElementById('skin-preview-canvas');
     const emptyEl = document.getElementById('skin-preview-empty');
 
     if (!canvas || !emptyEl) {
       return;
     }
+    const previewKey = JSON.stringify([activeSkin?.previewDataUrl || '', activeSkin?.variant || '',
+      this.getActiveCapeTextureSource() || '', Boolean(this.lowPerformanceMode)]);
+    if (this.skinPreviewRenderedKey === previewKey) return;
+    this.skinPreviewRenderedKey = '';
 
     if (this.skinPreviewAnimationFrame) {
       cancelAnimationFrame(this.skinPreviewAnimationFrame);
       this.skinPreviewAnimationFrame = null;
     }
 
-    const rendered = await this.renderSkin3DPreviewCanvas(canvas, activeSkin, 14, 0);
+    const rendered = this.lowPerformanceMode
+      ? await this.renderSkinFrontPreviewCanvas(canvas, activeSkin, 14)
+      : await this.renderSkin3DPreviewCanvas(canvas, activeSkin, 14, 0, {
+        showNameplate: false,
+        nameplateScale: 1
+      });
     canvas.setAttribute('aria-hidden', rendered ? 'false' : 'true');
     emptyEl.classList.toggle('hidden', rendered);
     emptyEl.setAttribute('aria-hidden', rendered ? 'true' : 'false');
+    this.skinPreviewRenderedKey = rendered ? previewKey : '';
 
     if (!rendered) {
       return;
@@ -1791,7 +2543,6 @@
     const canvas = document.getElementById('skin-preview-canvas');
     const configured = Boolean(activeSkin?.previewDataUrl);
 
-    this.setSkinHeadTexture('header-skin-head', activeSkin);
     const [dashboardResult, previewResult] = await Promise.allSettled([
       this.setDashboardSkinPreview(activeSkin),
       this.renderSkinPreview(activeSkin)
@@ -1830,6 +2581,11 @@
 
     if (action === 'activate') {
       await this.activateSkin(skinId);
+      return;
+    }
+
+    if (action === 'rename') {
+      await this.renameSkin(skinId);
       return;
     }
 
@@ -1999,7 +2755,6 @@
       return;
     }
 
-    this.showLoading(`Lade ${onlineSkin.name} herunter...`);
 
     try {
       const result = await window.electronAPI.downloadOnlineSkin({
@@ -2018,13 +2773,10 @@
       this.showNotification(result.message || `Skin ${onlineSkin.name} heruntergeladen.`);
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
   async chooseSkin() {
-    this.showLoading('Importiere Skin...');
 
     try {
       const result = await window.electronAPI.chooseSkinFile();
@@ -2042,8 +2794,6 @@
       this.showNotification(result.message || 'Skin gespeichert.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
@@ -2098,6 +2848,49 @@
     }
   }
 
+  async renameSkin(skinId) {
+    const skin = this.getSkinById(skinId);
+    if (!skin || typeof window.electronAPI?.renameSkin !== 'function') return;
+    this.skinRenameTargetId = skinId;
+    const modal = document.getElementById('skin-rename-modal');
+    const input = document.getElementById('skin-rename-input');
+    if (!modal || !input) return;
+    input.value = skin.name || '';
+    modal.classList.remove('hidden');
+    input.focus();
+    input.select();
+  }
+
+  closeSkinRenameModal() {
+    const modal = document.getElementById('skin-rename-modal');
+    modal?.classList.add('hidden');
+    this.skinRenameTargetId = null;
+  }
+
+  async saveSkinRename() {
+    const skinId = this.skinRenameTargetId;
+    const input = document.getElementById('skin-rename-input');
+    const name = input?.value.trim() || '';
+    if (!skinId || !name || typeof window.electronAPI?.renameSkin !== 'function') return;
+    const saveButton = document.querySelector('#skin-rename-form [type="submit"]');
+    if (saveButton) saveButton.disabled = true;
+    try {
+      const result = await window.electronAPI.renameSkin(skinId, name);
+      if (!result?.success) {
+        this.showNotification(result?.error || 'Skin konnte nicht umbenannt werden.');
+        return;
+      }
+      this.skinConfig = result;
+      this.updateSkinUI();
+      this.showNotification(result.message || 'Skin umbenannt.');
+      this.closeSkinRenameModal();
+    } catch (error) {
+      this.showNotification(error?.message || 'Skin konnte nicht umbenannt werden.');
+    } finally {
+      if (saveButton) saveButton.disabled = false;
+    }
+  }
+
   async removeSkin(skinId) {
     const skin = this.getSkinById(skinId);
     if (!skin) {
@@ -2113,7 +2906,6 @@
       return;
     }
 
-    this.showLoading(`Entferne ${skin.name}...`);
 
     try {
       const result = await window.electronAPI.removeSkinFile(skinId);
@@ -2124,11 +2916,8 @@
 
       this.skinConfig = result;
       this.updateSkinUI();
-      this.showNotification(result.message || `Skin ${skin.name} entfernt.`);
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
@@ -2147,7 +2936,6 @@
       return;
     }
 
-    this.showLoading('Entferne aktiven Skin...');
 
     try {
       const result = await window.electronAPI.clearSkinFile();
@@ -2158,11 +2946,8 @@
 
       this.skinConfig = result;
       this.updateSkinUI();
-      this.showNotification(result.message || 'Skin entfernt.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
@@ -2175,7 +2960,6 @@
       }
 
       this.availableVersions = result.versions || [];
-      this.selectedVersionId = result.selectedVersionId || '';
       this.supportedMinecraftVersions = Array.isArray(result.supportedMinecraftVersions) && result.supportedMinecraftVersions.length
         ? result.supportedMinecraftVersions
         : this.supportedMinecraftVersions;
@@ -2202,7 +2986,8 @@
     }
 
     selectEl.innerHTML = '';
-    const versions = this.getContextAvailableVersions();
+    const selectedVersionId = this.pendingProfileVersionId || this.getActiveContextVersionId();
+    const versions = this.getContextAvailableVersions(selectedVersionId);
 
     if (versions.length === 0) {
       const option = document.createElement('option');
@@ -2218,7 +3003,7 @@
       const option = document.createElement('option');
       option.value = version.id;
       option.textContent = this.getVersionDisplayName(version);
-      option.selected = version.id === this.selectedVersionId;
+      option.selected = version.id === selectedVersionId;
       selectEl.appendChild(option);
     });
   }
@@ -2290,6 +3075,18 @@
     return version.name || version.minecraftVersion || this.extractMinecraftVersion(version.id);
   }
 
+  getFabricVersionLabel(version) {
+    const resolved = typeof version === 'string'
+      ? (this.findVersionById(version) || { id: version, minecraftVersion: this.extractMinecraftVersion(version), loaderVersion: String(version).match(/^fabric-loader-([^-]+)-/u)?.[1] || '' })
+      : version;
+    const minecraftVersion = this.getVersionDisplayName(resolved);
+    const loaderVersion = String(resolved?.loaderVersion || '').trim();
+    if (minecraftVersion && loaderVersion) {
+      return `Minecraft ${minecraftVersion} · Fabric ${loaderVersion}`;
+    }
+    return minecraftVersion ? `Minecraft ${minecraftVersion}` : String(resolved?.id || version || '');
+  }
+
   findVersionById(versionId) {
     const normalizedVersionId = String(versionId || '').trim();
     return this.availableVersions.find((version) => version.id === normalizedVersionId) || null;
@@ -2324,7 +3121,8 @@
     }
 
     const stateLabel = selectedVersion.installed ? 'bereits installiert' : 'wird beim Download geladen';
-    versionStatusEl.textContent = `Fabric ${this.getVersionDisplayName(selectedVersion)} ist ${stateLabel}`;
+    const loaderLabel = selectedVersion.type === 'vanilla' ? 'Vanilla' : 'Fabric';
+    versionStatusEl.textContent = `${loaderLabel} ${this.getVersionDisplayName(selectedVersion)} ist ${stateLabel}`;
   }
 
   async refreshVersions() {
@@ -2338,32 +3136,7 @@
   }
 
   async handleVersionChange() {
-    const selectEl = document.getElementById('version-select');
-    const versionId = selectEl?.value || '';
-    if (!versionId) {
-      return;
-    }
-
-    this.showLoading(`Speichere Fabric ${this.getVersionDisplayName(versionId)}...`);
-
-    try {
-      const result = await window.electronAPI.setSelectedVersion(versionId);
-      if (!result.success) {
-        this.showNotification('Fehler: ' + result.error);
-        return;
-      }
-
-      this.selectedVersionId = result.selectedVersionId;
-      await this.refreshPackContext({ reloadMods: false, reloadSearch: false });
-      this.loadMods().catch((error) => console.error('Background mod reload failed:', error));
-      const warningText = result.warning ? ` Hinweis: ${result.warning}` : '';
-      const syncText = result.syncPending ? ' Mods werden im Hintergrund geprüft.' : '';
-      this.showNotification(`Fabric ${this.getVersionDisplayName(versionId)} ausgewählt.${syncText}${warningText}`);
-    } catch (error) {
-      this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
-    }
+    return this.changeActiveProfileVersion(document.getElementById('version-select')?.value || '');
   }
 
   async downloadSelectedVersion() {
@@ -2374,7 +3147,6 @@
       return;
     }
 
-    this.showLoading(`Lade Fabric ${this.getVersionDisplayName(versionId)} herunter...`);
 
     try {
       const result = await window.electronAPI.downloadVersion(versionId);
@@ -2389,8 +3161,6 @@
       this.showNotification(`${result.message}${warningText}`);
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
@@ -2401,24 +3171,28 @@
     }
 
     if (customText) {
-      statusEl.textContent = customText;
+      statusEl.textContent = this.localizeText(customText);
       return;
     }
 
     const versionLabel = this.getSelectedVersionDisplayName();
     const contextLabel = this.getCurrentContextLabel();
     const typeConfig = this.getModrinthTypeConfig();
+    if (typeConfig.value === 'resourcepack') {
+      statusEl.textContent = this.localizeText('Suche Ressourcenpakete für alle Minecraft-Versionen auf Modrinth.');
+      return;
+    }
     if (typeConfig.value === 'modpack') {
       const modpackVersionLabel = this.getModrinthVersionFilterDisplayName();
-      statusEl.textContent = modpackVersionLabel
+      statusEl.textContent = this.localizeText(modpackVersionLabel
         ? `Suche Modpacks auf Modrinth für Minecraft ${modpackVersionLabel}.`
-        : 'Suche Modpacks auf Modrinth für jede Version.';
+        : 'Suche Modpacks auf Modrinth für jede Version.');
       return;
     }
 
-    statusEl.textContent = versionLabel
+    statusEl.textContent = this.localizeText(versionLabel
       ? `Suche ${typeConfig.pluralLabel.toLowerCase()} für ${contextLabel} auf Fabric ${versionLabel}.`
-      : 'Wähle zuerst eine Fabric-Version aus.';
+      : 'Wähle zuerst eine Fabric-Version aus.');
   }
 
   formatDownloads(downloads) {
@@ -2442,7 +3216,7 @@
         pluralLabel: 'Shader',
         singularLabel: 'Shader',
         placeholder: 'Auf Modrinth nach Shadern suchen...',
-        installLabel: 'Herunterladen'
+        installLabel: 'Download'
       };
     }
 
@@ -2452,7 +3226,7 @@
         pluralLabel: 'Ressourcenpakete',
         singularLabel: 'Ressourcenpaket',
         placeholder: 'Auf Modrinth nach Ressourcenpaketen suchen...',
-        installLabel: 'Herunterladen'
+        installLabel: 'Download'
       };
     }
 
@@ -2481,8 +3255,11 @@
     });
 
     if (inputEl) {
-      inputEl.placeholder = typeConfig.placeholder;
+      inputEl.placeholder = this.downloadProvider === 'curseforge'
+        ? typeConfig.placeholder.replace('Modrinth', 'CurseForge')
+        : typeConfig.placeholder;
     }
+    document.getElementById('modrinth-type-tabs')?.setAttribute('aria-label', `${this.downloadProvider === 'curseforge' ? 'CurseForge' : 'Modrinth'} Typen`);
 
     this.renderModrinthVersionFilter();
   }
@@ -2493,11 +3270,114 @@
       return;
     }
 
-    this.modrinthProjectType = button.getAttribute('data-modrinth-type') || 'mod';
+    const nextProjectType = button.getAttribute('data-modrinth-type') || 'mod';
+    if (nextProjectType === this.modrinthProjectType) {
+      return;
+    }
+
+    // Invalidate every request and scheduled render belonging to the previous
+    // tab before changing the shared result arrays.
+    this.modrinthSearchRequestId += 1;
+    if (this.modrinthPrefetchTimer) {
+      window.clearTimeout(this.modrinthPrefetchTimer);
+      this.modrinthPrefetchTimer = null;
+    }
+    if (this.modrinthVirtualScrollFrame) {
+      window.cancelAnimationFrame(this.modrinthVirtualScrollFrame);
+      this.modrinthVirtualScrollFrame = null;
+    }
+    if (this.modrinthVirtualScrollTimer) {
+      window.clearTimeout(this.modrinthVirtualScrollTimer);
+      this.modrinthVirtualScrollTimer = null;
+    }
+    this.modrinthLoadObserver?.disconnect();
+    this.modrinthProjectType = nextProjectType;
     this.resetModrinthSearchInput();
+    this.modrinthResults = [];
+    this.modrinthLoadedResults = [];
+    this.modrinthSearchIndex = [];
+    this.modrinthLoadedStartOffset = 0;
+    this.modrinthNextOffset = 0;
+    this.modrinthHasMore = false;
+    this.modrinthTotalHits = 0;
+    this.modrinthIsLoadingMore = false;
+    this.modrinthIsLoadingPrevious = false;
+    this.modrinthSearchInFlight = false;
+    this.modrinthVirtualRangeKey = '';
+    this.modrinthLastRenderedSignature = '';
+    this.modrinthDataRevision += 1;
+    const scrollHost = document.getElementById('modrinth');
+    if (scrollHost) scrollHost.scrollTop = 0;
     this.updateModrinthTypeUI();
     this.updatePackContextUI();
-    this.searchModrinthMods({ showLoading: false, forceRefresh: true });
+    this.renderModrinthResults({ force: true });
+    this.searchModrinthMods({ showLoading: false });
+  }
+
+  setDownloadProvider(provider) {
+    const selected = provider === 'curseforge' && this.curseForgeBetaEnabled ? 'curseforge' : 'modrinth';
+    this.downloadProvider = selected;
+    document.querySelectorAll('[data-download-provider]').forEach((button) => {
+      const isCurseForge = button.getAttribute('data-download-provider') === 'curseforge';
+      button.classList.toggle('hidden', isCurseForge && !this.curseForgeBetaEnabled);
+      button.disabled = isCurseForge && !this.curseForgeBetaEnabled;
+      const active = button.getAttribute('data-download-provider') === selected;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    document.getElementById('curseforge-website-search-btn')?.classList.toggle('hidden', selected !== 'curseforge');
+    const searchInput = document.getElementById('modrinth-search-input');
+    if (searchInput) searchInput.placeholder = selected === 'curseforge'
+      ? 'Auf CurseForge nach Fabric-Mods suchen...'
+      : 'Auf Modrinth nach Fabric-Mods suchen...';
+    try { localStorage.setItem('xLauncherDownloadProvider', selected); } catch (_error) { /* Storage may be disabled. */ }
+    if (this.activeSectionId === 'modrinth') this.searchModrinthMods({ showLoading: false, forceRefresh: true });
+  }
+
+  async searchCurseForgeWebsite() {
+    const classes = {
+      mod: 'mc-mods',
+      modpack: 'modpacks',
+      shader: 'shaders',
+      resourcepack: 'texture-packs',
+      datapack: 'data-packs'
+    };
+    const projectClass = classes[this.modrinthProjectType] || classes.mod;
+    const query = String(document.getElementById('modrinth-search-input')?.value || '').trim();
+    const params = new URLSearchParams({ class: projectClass, page: '1', pageSize: '20', sortBy: 'relevancy' });
+    if (query) params.set('search', query);
+    const url = `https://www.curseforge.com/minecraft/search?${params.toString()}`;
+    const WebviewWindow = window.__TAURI__?.webviewWindow?.WebviewWindow;
+    if (typeof WebviewWindow === 'function') {
+      try {
+        if (this.curseForgeBrowserWindow) {
+          const previousWindow = this.curseForgeBrowserWindow;
+          this.curseForgeBrowserWindow = null;
+          try { await previousWindow.close(); } catch (_error) { /* The user may already have closed it. */ }
+        }
+        const browserWindow = new WebviewWindow(`curseforge-search-${Date.now()}`, {
+          url,
+          title: 'CurseForge - X Launcher',
+          width: 1200,
+          height: 800,
+          resizable: true,
+          decorations: true
+        });
+        this.curseForgeBrowserWindow = browserWindow;
+        await new Promise((resolve, reject) => {
+          browserWindow.once('tauri://created', resolve);
+          browserWindow.once('tauri://error', (event) => reject(new Error(String(event?.payload || 'CurseForge-Fenster konnte nicht geöffnet werden.'))));
+        });
+      } catch (error) {
+        this.showNotification(`CurseForge-Fenster konnte nicht geöffnet werden: ${error.message}`);
+        return;
+      }
+    } else {
+      await this.openExternalUrl(url);
+    }
+    this.updateModrinthSearchStatus(query
+      ? `CurseForge-Suche nach "${query}" im Launcher geöffnet.`
+      : 'CurseForge-Kategorie im Launcher geöffnet.');
   }
 
   resetModrinthSearchInput() {
@@ -2522,37 +3402,31 @@
     }
   }
 
-  scheduleModrinthInstantSearch() {
+  handleModrinthSearchInput({ composing = false } = {}) {
     if (this.modrinthSearchDebounceTimer) {
       window.clearTimeout(this.modrinthSearchDebounceTimer);
+      this.modrinthSearchDebounceTimer = null;
     }
 
     const inputEl = document.getElementById('modrinth-search-input');
     this.modrinthQuery = inputEl?.value.trim() || '';
-    if (this.modrinthQuery && this.modrinthQuery.length < 2) {
-      this.applyModrinthLocalSearch();
-      const typeConfig = this.getModrinthTypeConfig();
-      this.updateModrinthSearchStatus(`Tippe noch ein Zeichen, um ${typeConfig.pluralLabel.toLowerCase()} auf Modrinth zu suchen.`);
-      return;
+    // Invalidate older responses immediately, including during the debounce.
+    this.modrinthSearchRequestId += 1;
+    this.modrinthSearchInFlight = true;
+    this.modrinthIsLoadingMore = false;
+    this.modrinthHasMore = false;
+    this.modrinthIsLoadingPrevious = false;
+    if (composing) return;
+    if (!this.modrinthLocalSearchFrame) {
+      this.modrinthLocalSearchFrame = window.requestAnimationFrame(() => {
+        this.modrinthLocalSearchFrame = null;
+        this.applyModrinthLocalSearch();
+      });
     }
-
-    const cachedTarget = this.modrinthProjectType === 'modpack'
-      ? this.getActiveModrinthPackSearchTarget()
-      : this.getActiveModrinthTarget();
-    const cachedResult = this.getCachedModrinthSearch(this.modrinthQuery, 0, cachedTarget);
-    if (cachedResult) {
-      this.applyModrinthSearchResult(cachedResult, { append: false, fromCache: true });
-      this.modrinthSearchDebounceTimer = window.setTimeout(() => {
-        this.modrinthSearchDebounceTimer = null;
-        this.searchModrinthMods({ showLoading: false });
-      }, 1000);
-      return;
-    }
-
     this.modrinthSearchDebounceTimer = window.setTimeout(() => {
       this.modrinthSearchDebounceTimer = null;
-      this.searchModrinthMods({ showLoading: false });
-    }, 1000);
+      this.submitModrinthSearch();
+    }, 180);
   }
 
   hideModrinthSuggestions() {
@@ -2563,8 +3437,7 @@
   }
 
   updateModrinthSuggestions() {
-    // Autocomplete intentionally disabled. Search matches are rendered only in
-    // the virtualized result list after the debounce interval.
+    // Results are searched automatically; a separate suggestion popup is unnecessary.
     this.hideModrinthSuggestions();
   }
 
@@ -2574,18 +3447,10 @@
       this.modrinthSearchDebounceTimer = null;
     }
 
-    const inputEl = document.getElementById('modrinth-search-input');
-    const query = inputEl?.value.trim() || '';
-    if (query && query.length < 2) {
-      this.modrinthQuery = query;
-      this.applyModrinthLocalSearch({ forceRender: true });
-      const typeConfig = this.getModrinthTypeConfig();
-      this.updateModrinthSearchStatus('Bitte gib mindestens 2 Zeichen ein.');
-      return null;
+    if (this.downloadProvider === 'curseforge') {
+      return this.searchCurseForgeWebsite();
     }
-
     return this.searchModrinthMods({
-      forceRefresh: true,
       showLoading: false
     });
   }
@@ -2661,10 +3526,6 @@
     }
 
     const action = button.getAttribute('data-modrinth-action') || '';
-    if (action === 'load-more') {
-      this.loadMoreModrinthResults();
-      return;
-    }
 
     const projectId = button.getAttribute('data-project-id') || '';
     if (!projectId) {
@@ -2676,6 +3537,10 @@
       const typeConfig = this.getModrinthTypeConfig(
         this.modrinthProjectType === 'datapack' ? 'datapack' : (project?.projectType || this.modrinthProjectType)
       );
+      if (this.minecraftLaunchState !== 'idle' && (typeConfig.value === 'mod' || typeConfig.value === 'modpack')) {
+        this.showNotification('Installation gesperrt, solange Minecraft läuft');
+        return;
+      }
       if (this.isModrinthProjectWrongVersion(project)) {
         this.showNotification('Diese Mod ist nicht für die ausgewählte Minecraft-Version verfügbar.');
         return;
@@ -2749,6 +3614,11 @@
       return;
     }
 
+    if (action === 'install-compatible') {
+      void this.installCompatibleModVersion(modId, modName);
+      return;
+    }
+
     if (action === 'remove') {
       this.closeInstalledModMenus();
       this.removeMod(modId, modName);
@@ -2793,8 +3663,8 @@
       this.openInstalledModMenu = null;
     }
     document.querySelectorAll('.installed-mod-menu').forEach((menu) => menu.classList.add('hidden'));
-    document.querySelectorAll('.installed-mod-card.is-menu-open').forEach((card) => card.classList.remove('is-menu-open'));
-    document.querySelectorAll('[data-mod-action="menu"][aria-expanded="true"], [data-datapack-action="menu"][aria-expanded="true"]')
+    document.querySelectorAll('.installed-mod-card.is-menu-open, .pack-card.is-menu-open').forEach((card) => card.classList.remove('is-menu-open'));
+    document.querySelectorAll('[data-mod-action="menu"][aria-expanded="true"], [data-datapack-action="menu"][aria-expanded="true"], [data-pack-action="menu"][aria-expanded="true"]')
       .forEach((button) => button.setAttribute('aria-expanded', 'false'));
   }
 
@@ -2806,6 +3676,9 @@
 
     const nextView = String(button.getAttribute('data-mods-view') || 'mod').trim();
     if (!['mod', 'resourcepack', 'shader', 'datapack', 'hidden'].includes(nextView)) {
+      return;
+    }
+    if (nextView === 'hidden' && !this.shouldShowHiddenModsTab()) {
       return;
     }
 
@@ -2835,7 +3708,7 @@
       return;
     }
     event.preventDefault();
-    this.updateAllMods(button);
+    this.updateAllMods();
   }
 
   async openExternalUrl(url) {
@@ -2863,6 +3736,10 @@
     const showLoading = options.showLoading !== false && !append;
     const typeConfig = this.getModrinthTypeConfig();
 
+    if (this.downloadProvider === 'curseforge') {
+      return this.searchCurseForgeInLauncher({ query, append, showLoading, forceRefresh: Boolean(options.forceRefresh) });
+    }
+
     const target = typeConfig.value === 'modpack'
       ? this.getActiveModrinthPackSearchTarget()
       : this.getActiveModrinthTarget();
@@ -2873,32 +3750,26 @@
     const cached = this.getCachedModrinthSearch(query, offset, target);
     const refreshingCachedFirstPage = Boolean(cached && !append && (!options.forceRefresh || options.backgroundRefresh));
     if (cached && !append && !options.forceRefresh) {
+      this.modrinthSearchRequestId += 1;
       this.applyModrinthSearchResult(cached, {
         append: false,
         fromCache: true
       });
+      this.modrinthSearchInFlight = false;
+      this.modrinthIsLoadingMore = false;
+      if (!this.startupDataWarmup) this.scheduleModrinthPrefetch();
+      return true;
     }
 
     if (append) {
       if (this.modrinthIsLoadingMore || !this.modrinthHasMore) {
-        return;
+        return false;
       }
       this.modrinthIsLoadingMore = true;
       this.renderModrinthResults();
     } else if (!refreshingCachedFirstPage) {
       this.modrinthHasMore = false;
-      this.modrinthTotalHits = 0;
-      this.modrinthLoadedResults = [];
-      this.modrinthLoadedStartOffset = 0;
-      this.modrinthNextOffset = 0;
-      this.modrinthResults = [];
-      this.modrinthSearchIndex = [];
-      this.modrinthLastRenderedSignature = '';
-      this.modrinthDataRevision += 1;
-      const scrollHost = document.getElementById('modrinth');
-      if (scrollHost) {
-        scrollHost.scrollTop = 0;
-      }
+      // Keep immediate local matches visible until the new response arrives.
     }
 
     if (showLoading) {
@@ -2921,19 +3792,22 @@
         Boolean(options.forceRefresh)
       );
       if (requestId !== this.modrinthSearchRequestId) {
-        return;
+        return false;
       }
 
-      if (!result.success) {
+      if (!result?.success) {
         if (!refreshingCachedFirstPage) {
-          this.showNotification('Fehler: ' + result.error);
+          this.updateModrinthSearchStatus(result?.error || 'Modrinth search failed. Please try again.');
+          this.showNotification('Fehler: ' + (result?.error || 'Modrinth search failed. Please try again.'));
         }
-        return;
+        return false;
       }
 
       this.cacheModrinthSearch(query, offset, target, result);
       this.applyModrinthSearchResult(result, { append });
-      this.scheduleModrinthPrefetch();
+      if (!this.startupDataWarmup) {
+        this.scheduleModrinthPrefetch();
+      }
       if (result.diskCache && !options.forceRefresh && !append) {
         window.setTimeout(() => {
           if (requestId === this.modrinthSearchRequestId) {
@@ -2945,15 +3819,19 @@
           }
         }, 0);
       }
+      return true;
     } catch (error) {
       if (requestId === this.modrinthSearchRequestId && !refreshingCachedFirstPage) {
+        this.updateModrinthSearchStatus(`Modrinth search failed: ${error.message}`);
         this.showNotification('Fehler: ' + error.message);
       }
+      return false;
     } finally {
       if (!append && requestId === this.modrinthSearchRequestId) {
         this.modrinthSearchInFlight = false;
+        this.renderModrinthResults();
       }
-      if (append) {
+      if (append && requestId === this.modrinthSearchRequestId) {
         this.modrinthIsLoadingMore = false;
         this.renderModrinthResults();
       }
@@ -2963,12 +3841,30 @@
     }
   }
 
+  async searchCurseForgeInLauncher({ query = '' } = {}) {
+    if (!this.curseForgeBetaEnabled) return;
+    this.modrinthSearchRequestId += 1;
+    this.modrinthLoadedResults = [];
+    this.modrinthResults = [];
+    this.modrinthLoadedStartOffset = 0;
+    this.modrinthNextOffset = 0;
+    this.modrinthHasMore = false;
+    this.modrinthTotalHits = 0;
+    this.modrinthDataRevision += 1;
+    this.modrinthQuery = String(query || '').trim();
+    this.modrinthSearchInFlight = false;
+    this.modrinthIsLoadingMore = false;
+    this.renderModrinthResults({ force: true });
+    this.updateModrinthSearchStatus('CurseForge-Suchergebnisse werden auf der CurseForge-Webseite geöffnet.');
+  }
+
   loadMoreModrinthResults() {
+    if (this.modrinthSearchDebounceTimer || this.modrinthSearchInFlight || this.modrinthIsLoadingMore || !this.modrinthHasMore) return;
     return this.searchModrinthMods({ append: true, showLoading: false });
   }
 
   async loadPreviousModrinthResults() {
-    if (this.modrinthIsLoadingPrevious || this.modrinthLoadedStartOffset <= 0) {
+    if (this.modrinthSearchInFlight || this.modrinthIsLoadingPrevious || this.modrinthLoadedStartOffset <= 0) {
       return;
     }
     const inputEl = document.getElementById('modrinth-search-input');
@@ -2980,6 +3876,7 @@
     const offset = Math.max(0, currentStartOffset - this.modrinthPageSize);
     const limit = Math.max(1, currentStartOffset - offset);
     const requestContext = this.getModrinthSearchCacheKey(query, 0, target);
+    const requestId = this.modrinthSearchRequestId;
     this.modrinthIsLoadingPrevious = true;
     try {
       let result = this.getCachedModrinthSearch(query, offset, target);
@@ -2998,6 +3895,7 @@
       }
       const activeContext = this.getModrinthSearchCacheKey(this.modrinthQuery, 0, target);
       if (!result?.success
+        || requestId !== this.modrinthSearchRequestId
         || requestContext !== activeContext
         || currentStartOffset !== this.modrinthLoadedStartOffset) {
         return;
@@ -3006,7 +3904,7 @@
     } catch (error) {
       console.error('Background Modrinth previous-page load failed:', error);
     } finally {
-      this.modrinthIsLoadingPrevious = false;
+      if (requestId === this.modrinthSearchRequestId) this.modrinthIsLoadingPrevious = false;
     }
   }
 
@@ -3029,9 +3927,7 @@
     if (!scrollHost || !container || !document.getElementById('modrinth')?.classList.contains('active')) {
       return;
     }
-    const rowHeight = this.modrinthProjectType === 'modpack'
-      ? (container.clientWidth >= 700 ? 250 : 390)
-      : (container.clientWidth >= 700 ? 108 : 168);
+    const rowHeight = this.getModrinthResultRowHeight(container.clientWidth);
     const columnCount = 1;
     const listTop = container.getBoundingClientRect().top;
     const viewportTop = scrollHost.getBoundingClientRect().top;
@@ -3042,9 +3938,13 @@
     if (firstVisibleIndex <= 15 && this.modrinthLoadedStartOffset > 0 && !this.modrinthIsLoadingPrevious) {
       this.loadPreviousModrinthResults();
     }
-    // Network pagination is deliberately user-driven through "Mehr anzeigen".
-    // Automatic fetching here caused request/render storms when opening the tab.
-    void preparedAhead;
+    if (this.downloadProvider !== 'modrinth'
+      || !this.modrinthHasMore
+      || this.modrinthIsLoadingMore
+      || this.modrinthSearchInFlight
+      || this.modrinthSearchDebounceTimer) return;
+    const prefetchThreshold = Math.max(visibleCount, Number(this.modrinthPrefetchItems || 4));
+    if (preparedAhead <= prefetchThreshold) this.loadMoreModrinthResults();
   }
 
   getModrinthSearchCacheKey(query, offset = 0, target = null) {
@@ -3073,20 +3973,7 @@
     if (cached) {
       this.modrinthSearchCache.delete(key);
     }
-    if (Number(offset) !== 0) return null;
-    try {
-      const persistentCache = JSON.parse(localStorage.getItem(this.modrinthPersistentCacheStorageKey) || '{}');
-      const persistentEntry = persistentCache[key];
-      if (!persistentEntry
-        || Date.now() - Number(persistentEntry.createdAt || 0) > this.modrinthPersistentCacheTtlMs
-        || !persistentEntry.result?.success) {
-        return null;
-      }
-      this.modrinthSearchCache.set(key, persistentEntry);
-      return persistentEntry.result;
-    } catch (_error) {
-      return null;
-    }
+    return null;
   }
 
   cacheModrinthSearch(query, offset = 0, target = null, result = null) {
@@ -3101,18 +3988,6 @@
     if (this.modrinthSearchCache.size > 80) {
       const oldestKey = this.modrinthSearchCache.keys().next().value;
       this.modrinthSearchCache.delete(oldestKey);
-    }
-    if (Number(offset) === 0) {
-      try {
-        const persistentCache = JSON.parse(localStorage.getItem(this.modrinthPersistentCacheStorageKey) || '{}');
-        persistentCache[key] = entry;
-        const newestEntries = Object.entries(persistentCache)
-          .sort((left, right) => Number(right[1]?.createdAt || 0) - Number(left[1]?.createdAt || 0))
-          .slice(0, 16);
-        localStorage.setItem(this.modrinthPersistentCacheStorageKey, JSON.stringify(Object.fromEntries(newestEntries)));
-      } catch (_error) {
-        // In-memory caching remains available when persistent storage is full.
-      }
     }
   }
 
@@ -3193,9 +4068,7 @@
       return;
     }
     const columnCount = 1;
-    const rowHeight = this.modrinthProjectType === 'modpack'
-      ? (container.clientWidth >= 700 ? 250 : 390)
-      : (container.clientWidth >= 700 ? 108 : 168);
+    const rowHeight = this.getModrinthResultRowHeight(container.clientWidth);
     const addedRows = Math.ceil(addedCount / columnCount);
     scrollHost.scrollTop += addedRows * rowHeight;
     this.modrinthLastScrollTop = scrollHost.scrollTop;
@@ -3210,9 +4083,7 @@
       return;
     }
     const columnCount = 1;
-    const rowHeight = this.modrinthProjectType === 'modpack'
-      ? (container.clientWidth >= 700 ? 250 : 390)
-      : (container.clientWidth >= 700 ? 108 : 168);
+    const rowHeight = this.getModrinthResultRowHeight(container.clientWidth);
     const removedRows = Math.ceil(removedCount / columnCount);
     scrollHost.scrollTop = Math.max(0, scrollHost.scrollTop - (removedRows * rowHeight));
     this.modrinthLastScrollTop = scrollHost.scrollTop;
@@ -3224,6 +4095,18 @@
     const contextLabel = this.getCurrentContextLabel();
     const versionLabel = result.minecraftVersion || this.getSelectedVersionDisplayName() || 'deine Version';
     const resultTypeConfig = this.getModrinthTypeConfig(result.projectType || this.modrinthProjectType);
+    if (resultTypeConfig.value === 'resourcepack') {
+      this.updateModrinthSearchStatus(
+        result.mode === 'top-downloads'
+          ? (this.modrinthResults.length
+            ? 'Top Ressourcenpakete für alle Minecraft-Versionen auf Modrinth.'
+            : 'Keine beliebten Ressourcenpakete gefunden.')
+          : (this.modrinthResults.length
+            ? `${this.modrinthResults.length} Treffer für Ressourcenpakete aller Minecraft-Versionen auf Modrinth.`
+            : 'Keine Ressourcenpakete auf Modrinth gefunden.')
+      );
+      return;
+    }
     if (resultTypeConfig.value === 'modpack') {
       const modpackVersionLabel = result.minecraftVersion || this.getModrinthVersionFilterDisplayName();
       this.updateModrinthSearchStatus(
@@ -3301,7 +4184,7 @@
 
   isModrinthProjectWrongVersion(project) {
     const typeConfig = this.getModrinthTypeConfig(project?.projectType || this.modrinthProjectType);
-    if (typeConfig.value === 'modpack') {
+    if (typeConfig.value === 'modpack' || typeConfig.value === 'resourcepack') {
       return false;
     }
 
@@ -3432,6 +4315,53 @@
     };
   }
 
+  getModrinthResultRowHeight(containerWidth = 900) {
+    return Number(containerWidth || 0) >= 700 ? 108 : 168;
+  }
+
+  getActiveContentOperationContextKey() {
+    const activePack = this.getActivePack();
+    return activePack?.id ? `pack:${activePack.id}` : 'global';
+  }
+
+  applyContentOperationStatus(status, render = true) {
+    if (!status?.key || !status?.projectId) return;
+    this.contentOperationStates.set(status.key, { ...status });
+    if (status.contextKey === this.getActiveContentOperationContextKey()) {
+      if (status.state === 'installed') this.installedModProjectIds.add(status.projectId);
+      if (status.state === 'not_installed') this.installedModProjectIds.delete(status.projectId);
+    }
+    if (render && !this.contentOperationRenderPending) {
+      this.contentOperationRenderPending = true;
+      window.requestAnimationFrame(() => {
+        this.contentOperationRenderPending = false;
+        this.renderModrinthResults({ force: true });
+      });
+    }
+  }
+
+  getContentOperationStatus(projectId, projectType = 'mod') {
+    const contextKey = this.getActiveContentOperationContextKey();
+    return [...this.contentOperationStates.values()]
+      .filter((status) => status.projectId === projectId
+        && status.projectType === projectType
+        && status.contextKey === contextKey)
+      .sort((left, right) => Number(right.revision || 0) - Number(left.revision || 0))[0] || null;
+  }
+
+  setupModrinthLayoutSync() {
+    const container = document.getElementById('modrinth-results');
+    if (!container) return;
+    const refresh = () => {
+      if (this.activeSectionId === 'modrinth') this.renderModrinthResults();
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      this.modrinthLayoutObserver = new ResizeObserver(refresh);
+      this.modrinthLayoutObserver.observe(container);
+    }
+    window.addEventListener('resize', refresh);
+  }
+
   renderModrinthResults(options = {}) {
     const container = document.getElementById('modrinth-results');
     if (!container) {
@@ -3442,12 +4372,7 @@
     const gap = 12;
     const gridWidth = Math.max(280, container.clientWidth || scrollHost?.clientWidth || 900);
     const columnCount = 1;
-    const compactLayout = gridWidth >= 700;
-    const rowHeight = this.modrinthProjectType === 'modpack'
-      ? (compactLayout ? 250 : 390)
-      : (this.modrinthProjectType === 'resourcepack'
-        ? (compactLayout ? 168 : 230)
-        : (compactLayout ? 108 : 168));
+    const rowHeight = this.getModrinthResultRowHeight(gridWidth);
     const totalRows = Math.ceil(this.modrinthResults.length / columnCount);
     const containerTop = container.getBoundingClientRect().top;
     const viewportTop = scrollHost?.getBoundingClientRect().top || 0;
@@ -3458,7 +4383,7 @@
     const lastRow = Math.min(totalRows, firstVisibleRow + visibleRows + this.modrinthVirtualOverscanAfter);
     const startIndex = firstRow * columnCount;
     const endIndex = Math.min(this.modrinthResults.length, lastRow * columnCount);
-    const rangeKey = `${columnCount}:${rowHeight}:${firstRow}:${lastRow}:${this.modrinthResults.length}:${this.modrinthHasMore ? 1 : 0}:${this.modrinthIsLoadingMore ? 1 : 0}`;
+    const rangeKey = `${gridWidth}:${columnCount}:${rowHeight}:${firstRow}:${lastRow}:${this.modrinthResults.length}:${this.modrinthHasMore ? 1 : 0}:${this.modrinthIsLoadingMore ? 1 : 0}`;
     const renderSignature = [
       this.modrinthQuery,
       this.modrinthDataRevision,
@@ -3476,7 +4401,11 @@
 
     const reusableCards = new Map(Array.from(container.querySelectorAll('[data-modrinth-project-card]'))
       .map((card) => [card.getAttribute('data-project-id') || '', card]));
-    container.replaceChildren();
+    const visibleProjectIds = new Set(this.modrinthResults.slice(startIndex, endIndex).map(project => project.projectId));
+    for (const child of Array.from(container.children)) {
+      if (!visibleProjectIds.has(child.getAttribute('data-project-id'))) child.remove();
+    }
+    let nextCard = container.firstChild;
     container.style.height = '';
 
     if (!this.modrinthResults.length) {
@@ -3491,7 +4420,7 @@
       this.prepareMotionGroup(container, ':scope > *', 34);
       return;
     }
-    const footerHeight = this.modrinthHasMore ? 72 : 0;
+    const footerHeight = this.modrinthHasMore ? 1 : 0;
     container.style.height = `${Math.max(1, totalRows * rowHeight + footerHeight)}px`;
 
     const installedProjectIds = new Set([
@@ -3499,10 +4428,17 @@
       ...this.installedModProjectIds
     ]);
     const installedSlugs = new Set(this.getInstalledModSlugsFromLoadedMods());
+    const packTargetSignature = this.modrinthProjectType === 'modpack'
+      ? JSON.stringify((this.packsConfig?.packs || []).map(pack => [pack.id, pack.name, pack.versionId]))
+      : '';
 
     // Fixed coordinates make the total height independent from mounted cards.
     // Only viewport rows plus overscan are present in the DOM.
     this.modrinthResults.slice(startIndex, endIndex).forEach((project, visibleIndex) => {
+      if (project.iconDataUrl) {
+        this.modrinthIconCache ||= new Map();
+        this.modrinthIconCache.set(project.iconUrl, project.iconDataUrl);
+      }
       const absoluteIndex = startIndex + visibleIndex;
       const row = Math.floor(absoluteIndex / columnCount);
       const column = absoluteIndex % columnCount;
@@ -3511,18 +4447,38 @@
         this.modrinthProjectType === 'datapack' ? 'datapack' : (project.projectType || this.modrinthProjectType)
       );
       const projectSlug = String(project.slug || '').trim().toLowerCase();
+      const operationStatus = this.getContentOperationStatus(project.projectId, typeConfig.value);
+      const operationBusy = operationStatus?.state === 'downloading' || operationStatus?.state === 'verifying' || operationStatus?.state === 'removing';
+      const curseForgeTypeUnsupported = project.source === 'curseforge' && ['modpack', 'datapack'].includes(typeConfig.value);
       const isInstalled = typeConfig.value !== 'modpack' && typeConfig.value !== 'datapack'
-        && (installedProjectIds.has(project.projectId) || (projectSlug && installedSlugs.has(projectSlug)) || project.installed === true);
+        && (operationStatus?.state === 'installed' || installedProjectIds.has(project.projectId) || (projectSlug && installedSlugs.has(projectSlug)) || project.installed === true);
       const isWrongVersion = !isInstalled && this.isModrinthProjectWrongVersion(project);
-      const installButtonText = isInstalled
-        ? 'Schon installiert'
+      const isInstallLocked = this.minecraftLaunchState !== 'idle'
+        && (typeConfig.value === 'mod' || typeConfig.value === 'modpack');
+      const installButtonText = operationStatus?.state === 'downloading'
+        ? 'Lädt herunter…'
+        : operationStatus?.state === 'verifying'
+          ? 'Wird geprüft…'
+          : operationStatus?.state === 'removing'
+            ? 'Wird entfernt…'
+        : curseForgeTypeUnsupported
+          ? 'Nicht unterstützt'
+          : isInstalled
+        ? this.localizeText('Installiert')
         : (isWrongVersion ? 'Falsche Version' : typeConfig.installLabel);
-      const installButtonClass = isInstalled || isWrongVersion
+      const installButtonClass = isInstalled || isWrongVersion || isInstallLocked || operationBusy || curseForgeTypeUnsupported
         ? 'btn-secondary modrinth-state-button'
         : 'btn-primary';
-      const cardState = `compact-v2:${isInstalled ? 1 : 0}:${isWrongVersion ? 1 : 0}:${typeConfig.value}`;
+      const installButtonContent = isInstallLocked
+        ? '<svg class="modrinth-install-lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>'
+        : `<span>${this.escapeHtml(installButtonText)}</span>`;
+      const installButtonLabel = isInstallLocked ? 'Installation gesperrt, solange Minecraft läuft' : installButtonText;
+      const operationDisabledAttribute = operationBusy || curseForgeTypeUnsupported ? 'disabled' : '';
+      const cardState = `compact-v4:${isInstalled ? 1 : 0}:${isWrongVersion ? 1 : 0}:${isInstallLocked ? 1 : 0}:${operationStatus?.state || 'none'}:${operationStatus?.error || ''}:${typeConfig.value}:${project.iconUrl || ''}:${project.title || ''}:${project.description || ''}:${project.targetMinecraftVersion || ''}:${packTargetSignature}`;
       let card = reusableCards.get(project.projectId);
-      if (!card || card.dataset.modrinthCardState !== cardState || options.force) {
+      if (!card || card.dataset.modrinthCardState !== cardState) {
+        if (card === nextCard) nextCard = card.nextSibling;
+        card?.remove();
         card = document.createElement('article');
         card.className = 'mod-item';
         card.setAttribute('data-modrinth-project-card', 'true');
@@ -3531,7 +4487,7 @@
         card.innerHTML = `
           <div class="mod-head">
             <div class="mod-title-wrap">
-              ${project.iconUrl ? `<img class="mod-icon" src="${this.escapeHtml(project.iconUrl)}" alt="${this.escapeHtml(project.title)}" loading="lazy" decoding="async" fetchpriority="low">` : '<div class="mod-icon mod-icon-placeholder">M</div>'}
+              ${project.iconUrl ? `<img class="mod-icon" src="${this.escapeHtml(project.iconDataUrl || this.modrinthIconCache?.get(project.iconUrl) || project.iconUrl)}" data-icon-url="${this.escapeHtml(project.iconUrl)}" alt="${this.escapeHtml(project.title)}" loading="eager" decoding="async">` : '<div class="mod-icon mod-icon-placeholder">M</div>'}
               <div>
                 <h4>${this.escapeHtml(project.title)}</h4>
               </div>
@@ -3540,8 +4496,8 @@
           ${project.description ? `<p>${this.escapeHtml(project.description)}</p>` : ''}
           ${typeConfig.value === 'modpack' ? this.renderModrinthPackTargetControls(project) : ''}
           <div class="mod-actions">
-            <button class="btn ${installButtonClass}" data-modrinth-action="install" data-project-id="${this.escapeHtml(project.projectId)}" ${isInstalled || isWrongVersion ? 'disabled' : ''}>
-              <span>${this.escapeHtml(installButtonText)}</span>
+            <button class="btn ${installButtonClass}${isInstallLocked ? ' modrinth-install-locked' : ''}" data-modrinth-action="install" data-project-id="${this.escapeHtml(project.projectId)}" aria-label="${this.escapeHtml(installButtonLabel)}" title="${this.escapeHtml(operationStatus?.error || installButtonLabel)}" ${isInstalled || isWrongVersion || isInstallLocked || curseForgeTypeUnsupported ? 'disabled' : ''} ${operationDisabledAttribute}>
+              ${installButtonContent}
             </button>
           </div>
         `;
@@ -3550,21 +4506,18 @@
       card.style.top = `${row * rowHeight}px`;
       card.style.width = `${cardWidth}px`;
       card.style.height = `${rowHeight - gap}px`;
-      container.appendChild(card);
+      if (card !== nextCard) container.insertBefore(card, nextCard);
+      nextCard = card.nextSibling;
       this.updateModrinthPackTargetFields(card);
     });
 
     if (this.modrinthHasMore) {
-      const loadMoreWrap = document.createElement('div');
-      loadMoreWrap.className = 'modrinth-load-more';
-      loadMoreWrap.style.top = `${totalRows * rowHeight}px`;
-      loadMoreWrap.setAttribute('data-modrinth-load-sentinel', 'true');
-      loadMoreWrap.innerHTML = `
-        <button class="btn btn-secondary" data-modrinth-action="load-more" ${this.modrinthIsLoadingMore ? 'disabled' : ''}>
-          ${this.modrinthIsLoadingMore ? 'Lade...' : 'Mehr anzeigen'}
-        </button>
-      `;
-      container.appendChild(loadMoreWrap);
+      const loadSentinel = document.createElement('div');
+      loadSentinel.className = 'modrinth-load-sentinel';
+      loadSentinel.style.top = `${totalRows * rowHeight}px`;
+      loadSentinel.setAttribute('data-modrinth-load-sentinel', 'true');
+      loadSentinel.setAttribute('aria-hidden', 'true');
+      container.appendChild(loadSentinel);
     }
 
     this.observeModrinthImages(container);
@@ -3572,15 +4525,47 @@
   }
 
   observeModrinthImages(container) {
-    // Images are assigned eagerly while results are rendered and decoded by
-    // the central startup preloader before the loading screen is dismissed.
-    void container;
+    this.modrinthIconCache ||= new Map();
+    this.modrinthIconRequests ||= new Map();
+    const images = Array.from(container.querySelectorAll('img[data-icon-url]'));
+    const urls = [...new Set(images.map(image => image.dataset.iconUrl))]
+      .filter(url => !this.modrinthIconCache.has(url) && !this.modrinthIconRequests.has(url));
+    for (const url of urls) {
+        const iconRequest = Promise.resolve().then(() => window.electronAPI.getModrinthIcon?.(url) || url)
+          .catch(() => url).then(icon => {
+          const source = icon || url;
+          this.modrinthIconCache.set(url, source);
+          while (this.modrinthIconCache.size > 256) this.modrinthIconCache.delete(this.modrinthIconCache.keys().next().value);
+          this.modrinthIconRequests.delete(url);
+          return source;
+        });
+        this.modrinthIconRequests.set(url, iconRequest);
+    }
+    for (const image of images) {
+      const url = image.dataset.iconUrl;
+      const cached = this.modrinthIconCache.get(url);
+      if (cached) { if (image.getAttribute('src') !== cached) image.src = cached; }
+      else if (!image.dataset.iconRequested) {
+        image.dataset.iconRequested = 'true';
+        this.modrinthIconRequests.get(url)?.then(source => { if (image.isConnected) image.src = source; });
+      }
+    }
   }
 
   observeModrinthLoadSentinel(container) {
     this.modrinthLoadObserver?.disconnect();
-    // The button remains available, but opening the tab no longer auto-loads
-    // every following result page because its sentinel happens to be visible.
+    if (this.downloadProvider !== 'modrinth'
+      || !this.modrinthHasMore
+      || this.modrinthIsLoadingMore
+      || this.modrinthSearchInFlight
+      || typeof IntersectionObserver !== 'function') return;
+    const scrollHost = document.getElementById('modrinth');
+    const sentinel = container.querySelector('[data-modrinth-load-sentinel]');
+    if (!scrollHost || !sentinel) return;
+    this.modrinthLoadObserver = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) this.loadMoreModrinthResults();
+    }, { root: scrollHost, rootMargin: '600px 0px', threshold: 0 });
+    this.modrinthLoadObserver.observe(sentinel);
   }
 
   async installModrinthMod(projectId) {
@@ -3595,21 +4580,12 @@
     const previousLabel = button?.textContent || typeConfig.installLabel;
     const wasInstalled = Boolean(project.installed);
     this.pendingModrinthInstalls.add(projectId);
-    this.suppressOwnModFolderRefreshUntil = Date.now() + 2500;
-    this.installedModProjectIds.add(projectId);
-    this.modrinthLoadedResults = this.modrinthLoadedResults.map((entry) => (
-      entry.projectId === projectId ? { ...entry, installed: true } : entry
-    ));
-    this.modrinthResults = this.modrinthResults.map((entry) => (
-      entry.projectId === projectId ? { ...entry, installed: true } : entry
-    ));
     if (button) {
       button.disabled = true;
       button.classList.add('modrinth-state-button');
       button.textContent = typeConfig.value === 'modpack' ? 'Importiere…' : 'Installiere…';
     }
 
-    this.showLoading(`${project.title} wird installiert...`);
 
     try {
       const target = typeConfig.value === 'modpack'
@@ -3635,15 +4611,9 @@
       } else {
         this.markModrinthProjectInstalled(project.projectId, { render: false });
         if (button) {
-          button.textContent = 'Installiert';
+          button.textContent = this.localizeText('Installiert');
         }
-        if (this.activeSectionId === 'mods') {
-          window.setTimeout(() => {
-            this.loadMods({ skipManagedSync: true }).catch((error) => {
-              console.error('Background mod refresh failed:', error);
-            });
-          }, 250);
-        }
+        await this.loadMods({ skipManagedSync: true, force: true });
       }
       const warningText = result.warning ? ` Hinweis: ${result.warning}` : '';
       this.showNotification(`${result.message || `${project.title} installiert.`}${warningText}`);
@@ -3657,7 +4627,6 @@
     } finally {
       this.pendingModrinthInstalls.delete(projectId);
       if (button) button.classList.remove('modrinth-state-button');
-      this.hideLoading();
     }
   }
 
@@ -3681,7 +4650,6 @@
       return;
     }
 
-    this.showLoading(`Füge ${project.title} zum Server hinzu...`);
     try {
       const result = await window.electronAPI.installHostedServerModrinthMod(project);
       if (!result.success) {
@@ -3693,8 +4661,6 @@
       this.showNotification(result.message || `${project.title} wurde zum Server hinzugefügt.`);
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
   }
 
@@ -3705,7 +4671,7 @@
         : await window.electronAPI.loadModsFolder();
       if (result.success) {
         this.showNotification(`Ordner geöffnet: ${result.path || result.modsPath}`);
-        await this.loadMods();
+        await this.loadMods({ force: true });
       } else {
         this.showNotification(`Fehler: ${result.error || 'Mods-Ordner konnte nicht geöffnet werden.'}`);
       }
@@ -3714,7 +4680,7 @@
     }
   }
 
-  async updateAllMods(triggerButton = null) {
+  async updateAllMods() {
     if (this.isUpdatingAllMods) {
       this.showNotification('Alle Mods werden bereits geprüft.');
       return;
@@ -3724,27 +4690,28 @@
       this.showNotification('Fehler: Mod-Prüfung ist im Launcher nicht verfügbar.');
       return;
     }
+    if (this.minecraftLaunchState !== 'idle' || this.profileVersionChangeActive || this.isProfileModOperationActive()) return;
+    const contextKey = this.getModUpdateContextKey();
 
     this.isUpdatingAllMods = true;
-    const button = triggerButton || document.getElementById('update-all-btn') || document.getElementById('update-mods-btn');
-    const previousText = button?.textContent || '';
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'Prüft...';
-    }
-
-    this.showLoading('Prüfe und korrigiere alle Mods...');
+    this.updatingAllModsProfileId = this.getActivePack()?.id || '';
+    this.pendingModUpdateCheck = null;
+    this.updateAllModsButtonState();
+    this.updateLaunchButtonAvailability();
 
     try {
       const result = await window.electronAPI.updateAllMods();
+      if (this.getModUpdateContextKey() !== contextKey) return;
       if (result.success) {
+        this.modUpdateStatus = { contextKey, signature: this.installedContentSnapshotSignature,
+          count: result.remainingUpdates || 0, checkedAt: Date.now() };
         this.lastModsCheckResult = {
           ...result,
           versionId: this.getActiveContextVersionId()
         };
         const warningText = result.warning ? ` Hinweis: ${result.warning}` : (result.warnings?.length ? ` Hinweis: ${result.warnings.slice(0, 2).join(' | ')}` : '');
         this.showNotification(`${result.message || `${result.updated}/${result.total} Mods wurden aktualisiert!`}${warningText}`);
-        await this.loadMods();
+        await this.loadMods({ skipManagedSync: true, force: true });
       } else {
         this.lastModsCheckResult = null;
         this.showNotification('Fehler: ' + result.error);
@@ -3753,13 +4720,55 @@
       this.lastModsCheckResult = null;
       this.showNotification('Fehler: ' + error.message);
     } finally {
-      if (button) {
-        button.disabled = false;
-        button.textContent = previousText || 'Check all';
-      }
       this.isUpdatingAllMods = false;
-      this.hideLoading();
+      this.updatingAllModsProfileId = null;
+      this.updateAllModsButtonState();
+      this.updateLaunchButtonAvailability();
+      void this.refreshAvailableModUpdates({ force: true });
     }
+  }
+
+  getModUpdateContextKey() {
+    return `${this.getActivePack()?.id || ''}:${this.getActiveContextVersionId()}`;
+  }
+
+  async refreshAvailableModUpdates({ force = false } = {}) {
+    if (this.activeSectionId !== 'mods' || this.isUpdatingAllMods
+        || typeof window.electronAPI?.getModUpdateStatus !== 'function') return;
+    const contextKey = this.getModUpdateContextKey();
+    const signature = this.installedContentSnapshotSignature;
+    const sameInventory = entry => entry?.contextKey === contextKey && entry.signature === signature;
+    if (sameInventory(this.pendingModUpdateCheck)) return;
+    if (!force && sameInventory(this.modUpdateStatus) && Date.now() - this.modUpdateStatus.checkedAt < 60_000) return;
+    const request = { contextKey, signature };
+    this.pendingModUpdateCheck = request;
+    this.updateAllModsButtonState();
+    try {
+      const result = await window.electronAPI.getModUpdateStatus();
+      if (this.pendingModUpdateCheck !== request || this.getModUpdateContextKey() !== contextKey
+          || this.installedContentSnapshotSignature !== signature) return;
+      if (result?.success && `${result.profileId || ''}:${result.versionId}` === contextKey) {
+        this.modUpdateStatus = { ...request, count: result.count || 0, checkedAt: Date.now() };
+      }
+    } catch (error) {
+      console.warn('Could not check for available mod updates:', error);
+    } finally {
+      if (this.pendingModUpdateCheck === request) this.pendingModUpdateCheck = null;
+      this.updateAllModsButtonState();
+    }
+  }
+
+  updateAllModsButtonState() {
+    const button = document.getElementById('update-all-btn');
+    if (!button) return;
+    const status = this.modUpdateStatus;
+    const count = status?.contextKey === this.getModUpdateContextKey()
+      && (this.isUpdatingAllMods || status.signature === this.installedContentSnapshotSignature)
+      ? status.count : 0;
+    button.hidden = count <= 0 || Boolean(this.profileVersionChangeActive);
+    button.textContent = this.isUpdatingAllMods ? 'Updating…' : (count > 0 ? `Update all ${count}` : 'Update all');
+    button.disabled = Boolean(button.hidden || this.isProfileModOperationActive() || this.profileVersionChangeActive
+      || this.minecraftLaunchState !== 'idle');
   }
 
   getRemovableIncompatibleMods() {
@@ -3775,22 +4784,7 @@
   }
 
   updateModCompatibilityUI() {
-    const launchButton = document.getElementById('launch-btn');
-    if (!launchButton) {
-      return;
-    }
-
-    const incompatibleCount = this.getIncompatibleMods().length;
-    const isBlocked = incompatibleCount > 0;
-    launchButton.classList.toggle('is-mod-blocked', isBlocked);
-    if (!this.minecraftLaunchInProgress) {
-      launchButton.disabled = isBlocked;
-    }
-    const label = isBlocked
-      ? `Start blockiert: ${incompatibleCount} unpassende Mod${incompatibleCount === 1 ? '' : 's'}`
-      : 'Minecraft starten';
-    launchButton.title = label;
-    launchButton.setAttribute('aria-label', label);
+    this.updateLaunchButtonAvailability();
   }
 
   updateRemoveIncompatibleModsButton() {
@@ -3811,7 +4805,6 @@
   async removeIncompatibleMods(triggerButton = null) {
     const incompatibleMods = this.getRemovableIncompatibleMods();
     if (!incompatibleMods.length) {
-      this.showNotification('Keine entfernbaren unpassenden Mods gefunden.');
       return;
     }
     if (typeof window.electronAPI?.removeIncompatibleMods !== 'function') {
@@ -3834,18 +4827,16 @@
       button.setAttribute('aria-label', 'Unpassende Mods werden gelöscht');
       button.title = 'Unpassende Mods werden gelöscht';
     }
-    this.showLoading('Entferne unpassende Mods...');
 
     try {
       const result = await window.electronAPI.removeIncompatibleMods();
-      await this.loadMods();
+      await this.loadMods({ force: true });
       const errorText = result.errors?.length ? ` Fehler: ${result.errors.slice(0, 2).join(' | ')}` : '';
-      this.showNotification(`${result.message || `${result.removed || 0} unpassende Mods wurden entfernt.`}${errorText}`);
+      if (errorText) this.showNotification(errorText.trim());
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
     } finally {
       this.updateRemoveIncompatibleModsButton();
-      this.hideLoading();
     }
   }
 
@@ -3858,8 +4849,8 @@
         value: 'resourcepack',
         title: 'Ressourcenpakete',
         emptyText: 'Keine Ressourcenpakete installiert.',
-        dropTitle: 'Ressourcenpakete über Modrinth installieren',
-        dropHint: 'ZIP-Dateien werden im resourcepacks-Ordner verwaltet.'
+        dropTitle: 'Ressourcenpakete hier ablegen',
+        dropHint: 'ZIP-Dateien und entpackte Pack-Ordner · jede Minecraft-Version'
       };
     }
 
@@ -3892,7 +4883,20 @@
     };
   }
 
+  shouldShowHiddenModsTab() {
+    const activePack = this.getActivePack();
+    return !activePack || Boolean(activePack.installStandardMods);
+  }
+
   updateModsViewUI() {
+    const hiddenTab = document.querySelector('[data-mods-view="hidden"]');
+    const showHiddenTab = this.shouldShowHiddenModsTab();
+    hiddenTab?.classList.toggle('hidden', !showHiddenTab);
+    hiddenTab?.setAttribute('aria-hidden', showHiddenTab ? 'false' : 'true');
+    if (!showHiddenTab && this.modsViewType === 'hidden') {
+      this.modsViewType = 'mod';
+    }
+
     const config = this.getModsViewConfig();
     document.querySelectorAll('[data-mods-view]').forEach((button) => {
       const isActive = button.getAttribute('data-mods-view') === config.value;
@@ -3914,8 +4918,8 @@
     if (dropHintEl) {
       dropHintEl.textContent = config.dropHint;
     }
-    dropZone?.classList.toggle('is-download-only', config.value !== 'mod');
-    dropZone?.classList.toggle('hidden', config.value === 'datapack');
+    dropZone?.classList.toggle('is-download-only', !['mod', 'resourcepack'].includes(config.value));
+    dropZone?.classList.toggle('hidden', ['datapack', 'hidden'].includes(config.value));
     const folderButton = document.getElementById('load-mods-folder-btn');
     if (folderButton) {
       const labels = { mod: 'Mods-Ordner öffnen', resourcepack: 'Ressourcenpaket-Ordner öffnen', shader: 'Shader-Ordner öffnen', datapack: 'Datapack-Ordner der gewählten Welt öffnen', hidden: 'Mods-Ordner öffnen' };
@@ -3925,7 +4929,17 @@
     }
   }
 
+  formatInstalledContentName(name) {
+    const text = String(name || '').normalize('NFC')
+      .replace(/\.(?:jar|zip|mrpack)(?:\.disabled)?$/iu, '')
+      .replace(/[^\p{L}\p{M}\s]+/gu, ' ')
+      .replace(/\s+/gu, ' ').trim();
+    return text || 'Unbenannt';
+  }
+
   renderMods() {
+    // Populate large installed lists when opened, keeping startup paint free.
+    if (this.activeSectionId && this.activeSectionId !== 'mods' && this.mods.length > 48) return;
     const container = document.getElementById('mods-list');
     if (!container) {
       return;
@@ -3947,9 +4961,14 @@
     const renderSignature = `${viewConfig.value}|${visibleMods.map((mod) => [
       mod.id,
       mod.name,
+      mod.fileName || '',
+      mod.path || '',
       mod.enabled !== false,
       Boolean(mod.pendingDisable || mod.pendingDelete || this.pendingModOperationIds.has(mod.id)),
       Boolean(mod.autoDisabled),
+      Boolean(mod.isXClientMod),
+      Boolean(this.pendingCompatibleModIds?.has(mod.id)),
+      mod.disabledReason || '',
       mod.canDelete !== false,
       mod.deleteBlockedReason || '',
       mod.iconUrl || ''
@@ -3968,19 +4987,26 @@
 
     const renderGeneration = ++this.modsRenderGeneration;
     const appendMod = (mod, index = 0) => {
+      const displayName = this.formatInstalledContentName(mod.name || mod.originalName || mod.fileName);
+      const originalDisplayName = this.formatInstalledContentName(mod.originalName || mod.name);
       const modEl = document.createElement('div');
       const isPending = Boolean(mod.pendingDisable || mod.pendingDelete || this.pendingModOperationIds.has(mod.id));
       modEl.className = `mod-item installed-mod-card${mod.enabled === false || mod.pendingDisable ? ' is-disabled' : ''}${mod.autoDisabled === true ? ' is-incompatible' : ''}${isPending ? ' is-pending' : ''}`;
-      const sourceLabel = mod.sourceLabel || (mod.managed ? 'Verwaltet' : 'Manuell');
       const itemType = String(mod.itemType || 'mod');
       const placeholderLabel = mod.hiddenInModsTab ? 'H' : (itemType === 'resourcepack' ? 'R' : (itemType === 'shader' ? 'S' : 'M'));
       const isProtected = Boolean(mod.isProtected || mod.hiddenInModsTab);
-      const deleteBlocked = isProtected || mod.canDelete === false || this.minecraftLaunchState !== 'idle';
+      const canDeleteContentPackWhileRunning = itemType === 'resourcepack'
+        || (itemType === 'shader' && mod.currentlySelected !== true);
+      const deleteBlocked = isProtected
+        || mod.canDelete === false
+        || (this.minecraftLaunchState !== 'idle' && !canDeleteContentPackWhileRunning);
       const isEnabled = mod.enabled !== false;
-      const canDisable = itemType === 'mod' && !mod.hiddenInModsTab && mod.canDisable !== false;
-      const toggleDisabled = isEnabled && !canDisable;
+      const canDisable = itemType === 'mod' && mod.canDisable !== false;
+      const toggleDisabled = Boolean(mod.autoDisabled) || (isEnabled && !canDisable);
+      const compatibleInstallPending = this.pendingCompatibleModIds?.has(mod.id) || false;
+      const showCompatibleInstall = itemType === 'mod' && !isEnabled && !mod.isXClientMod;
       const disabledText = mod.disabledReason
-        || (mod.autoDisabled ? 'Ausgeschaltet: keine passende Version gefunden.' : 'Ausgeschaltet.');
+        || (mod.autoDisabled ? 'Keine passende Version verfügbar' : 'Ausgeschaltet.');
       const protectedText = isProtected
         ? (canDisable ? 'Pflichtmod: Kann ausgeschaltet, aber nicht entfernt werden.' : 'Pflichtmod: Bleibt immer eingeschaltet.')
         : '';
@@ -3991,11 +5017,11 @@
             <div class="installed-mod-copy">
               <div class="installed-mod-name-row">
                 <div class="installed-mod-name-text">
-                  <h4 title="${this.escapeHtml(mod.name)}">${this.escapeHtml(mod.name)}</h4>
-                  ${mod.originalName && mod.originalName !== mod.name ? `<span class="installed-mod-original-name">${this.escapeHtml(mod.originalName)}</span>` : ''}
+                  <h4 title="${this.escapeHtml(displayName)}">${this.escapeHtml(displayName)}</h4>
+                  ${originalDisplayName !== displayName ? `<span class="installed-mod-original-name">${this.escapeHtml(originalDisplayName)}</span>` : ''}
                 </div>
                 <div class="installed-mod-controls">
-                  ${itemType === 'mod' && !mod.hiddenInModsTab ? `
+                  ${itemType === 'mod' ? `
                     <button class="installed-mod-switch${isEnabled ? ' is-on' : ''}" type="button" role="switch"
                       aria-checked="${isEnabled ? 'true' : 'false'}"
                       aria-label="${this.escapeHtml(mod.name)} ${isEnabled ? 'ausschalten' : 'einschalten'}"
@@ -4003,6 +5029,15 @@
                       data-mod-id="${this.escapeHtml(mod.id)}"
                       data-mod-name="${this.escapeHtml(mod.name)}" ${toggleDisabled ? 'disabled' : ''}>
                       <span></span>
+                    </button>
+                  ` : ''}
+                  ${showCompatibleInstall ? `
+                    <button class="installed-mod-compatible-download" type="button"
+                      aria-label="Check for a compatible version of ${this.escapeHtml(mod.name)}"
+                      title="${compatibleInstallPending ? 'Checking for a compatible version…' : 'Check for a compatible version'}"
+                      data-mod-action="install-compatible" data-mod-id="${this.escapeHtml(mod.id)}"
+                      data-mod-name="${this.escapeHtml(mod.name)}" ${compatibleInstallPending || this.minecraftLaunchState !== 'idle' ? 'disabled' : ''}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg>
                     </button>
                   ` : ''}
                   <div class="installed-mod-menu-wrap">
@@ -4023,7 +5058,6 @@
                   </div>
                 </div>
               </div>
-              <span class="mod-source-badge">${this.escapeHtml(sourceLabel)}</span>
             </div>
           </div>
         </div>
@@ -4051,11 +5085,16 @@
     }
   }
 
-  async loadDatapacks() {
+  async loadDatapacks(options = {}) {
+    this.datapacksLoadGeneration = (this.datapacksLoadGeneration || 0) + 1;
+    const loadGeneration = this.datapacksLoadGeneration;
     try {
-      const result = await this.loadingManager.run('content:datapacks', () => window.electronAPI.getDatapacks(), {
-        scope: 'mods', priority: 95, ttl: this.contentCacheTtlMs, label: 'Datapacks werden geladen'
+      const activePack = this.getActivePack();
+      const cacheKey = `content:datapacks:${activePack?.id || 'standard'}:${this.getActiveContextVersionId() || 'none'}`;
+      const result = await this.loadingManager.run(cacheKey, () => window.electronAPI.getDatapacks(), {
+        scope: 'mods', priority: 95, ttl: this.contentCacheTtlMs, force: Boolean(options.force), label: 'Datapacks werden geladen'
       });
+      if (loadGeneration !== this.datapacksLoadGeneration) return;
       if (!result.success) throw new Error(result.error || 'Datapacks konnten nicht geladen werden.');
       this.datapackWorlds = result.worlds || [];
       this.datapacksLoadedAt = Date.now();
@@ -4064,6 +5103,7 @@
       }
       if (this.modsViewType === 'datapack') this.renderMods();
     } catch (error) {
+      if (loadGeneration !== this.datapacksLoadGeneration) return;
       this.showNotification(`Fehler: ${error.message}`);
     }
   }
@@ -4092,7 +5132,6 @@
                   </div>
                 </div>
               </div>
-              <span class="mod-source-badge">${pack.type === 'zip' ? 'Datapack' : 'Ordner-Datapack'}</span>
             </div>
           </div>
         </div>
@@ -4154,7 +5193,6 @@
         const confirmed = await this.showConfirm({ title: 'Datapack löschen', message: `„${name}“ wirklich aus dieser Welt löschen?`, confirmText: 'Löschen' });
         if (!confirmed) return;
         const result = await window.electronAPI.removeDatapack(worldId, name);
-        this.showNotification(result.message || 'Datapack gelöscht.');
         this.loadingManager.invalidate('content:datapacks');
         await this.loadDatapacks();
       }
@@ -4236,8 +5274,8 @@
       return;
     }
     button.disabled = true;
-    this.showLoading(`${project.title} wird installiert...`);
     try {
+      this.closeDatapackInstallModal();
       const result = await window.electronAPI.createWorldWithDatapack(project, options);
       if (!result.success) throw new Error(result.error || 'The world could not be created.');
       this.closeDatapackInstallModal();
@@ -4247,7 +5285,6 @@
     } catch (error) { this.showNotification(`Error: ${error.message}`); }
     finally {
       if (button) button.disabled = false;
-      this.hideLoading();
     }
   }
 
@@ -4257,8 +5294,8 @@
     const button = document.getElementById('datapack-install-confirm-btn');
     if (!project || !worldId || button?.disabled) return;
     button.disabled = true;
-    this.showLoading(`${project.title} wird installiert...`);
     try {
+      this.closeDatapackInstallModal();
       const result = await window.electronAPI.installModrinthDatapack(project, worldId);
       if (!result.success) throw new Error(result.error || 'Installation fehlgeschlagen.');
       this.closeDatapackInstallModal();
@@ -4268,20 +5305,25 @@
     } catch (error) { this.showNotification(`Fehler: ${error.message}`); }
     finally {
       if (button) button.disabled = false;
-      this.hideLoading();
     }
   }
 
-  canStartMinecraft() {
+  isProfileModOperationActive(profileId = this.getActivePack()?.id || '') {
+    return Boolean(this.modOperationProfileIds?.has(profileId) || this.updatingAllModsProfileId === profileId);
+  }
+
+  canStartMinecraft({ allowRunningInstances = false, profileId = this.getActivePack()?.id || '' } = {}) {
     const reasons = [];
-    if (this.pendingModOperations > 0 || this.modOperationState !== 'idle') {
+    const activeProfile = profileId === (this.getActivePack()?.id || '');
+    if (this.isProfileModOperationActive(profileId) || (activeProfile
+        && (this.pendingModOperations > 0 || this.modOperationState !== 'idle' || this.pendingModOperationIds.size > 0))) {
       reasons.push('Mod-Änderungen laufen noch');
     }
-    if (this.minecraftLaunchState !== 'idle') {
+    if (!allowRunningInstances && this.minecraftLaunchState !== 'idle') {
       reasons.push(this.minecraftLaunchState === 'launching' ? 'Minecraft wird gestartet' : 'Minecraft läuft bereits');
     }
-    if (this.pendingModOperationIds.size > 0) {
-      reasons.push('Mod-Operationen sind ausstehend');
+    if (activeProfile && !allowRunningInstances && this.getIncompatibleMods().length) {
+      reasons.push('Mods passen nicht zur ausgewählten Version');
     }
     return { allowed: reasons.length === 0, reason: reasons[0] || '' };
   }
@@ -4292,10 +5334,12 @@
       return;
     }
     const launchGate = this.canStartMinecraft();
-    const busy = this.minecraftLaunchState !== 'idle' || this.pendingModOperations > 0 || this.modOperationState !== 'idle';
     const blockedReason = !launchGate.allowed ? launchGate.reason : '';
-    launchButton.disabled = busy || !launchGate.allowed;
-    launchButton.classList.toggle('is-mod-blocked', !launchGate.allowed);
+    launchButton.disabled = !launchGate.allowed;
+    document.querySelectorAll('#start-server-list .start-server-tile').forEach(button => {
+      button.disabled = !launchGate.allowed;
+      button.setAttribute('aria-disabled', String(!launchGate.allowed));
+    });
     const label = blockedReason
       ? `Start blockiert: ${blockedReason}`
       : (this.minecraftLaunchState === 'launching' ? 'Minecraft wird gestartet' : 'Minecraft starten');
@@ -4360,9 +5404,29 @@
     }
     this.updateLaunchButtonAvailability();
     if (reload) {
-      this.loadMods({ skipManagedSync: true }).catch((loadError) => {
+      this.loadMods({ skipManagedSync: true, force: true }).catch((loadError) => {
         console.error('Mod state reload after operation failed:', loadError);
       });
+    }
+  }
+
+  async installCompatibleModVersion(modId, modName) {
+    if (this.minecraftLaunchState !== 'idle' || this.isProfileModOperationActive()) return;
+    this.pendingCompatibleModIds ||= new Set();
+    if (this.pendingCompatibleModIds.has(modId)) return;
+    this.pendingCompatibleModIds.add(modId);
+    this.renderMods();
+    try {
+      const result = await window.electronAPI.installCompatibleModVersion(modId);
+      if (!result?.success) throw new Error(result?.error || 'Compatible mod version could not be installed.');
+      if (result.installed !== false) await this.loadMods({ skipManagedSync: true, force: true });
+      const warning = result.warning ? ` ${result.warning}` : '';
+      this.showNotification(`${result.message || `${modName} was installed.`}${warning}`);
+    } catch (error) {
+      this.showNotification(`Error: ${error.message}`);
+    } finally {
+      this.pendingCompatibleModIds.delete(modId);
+      this.renderMods();
     }
   }
 
@@ -4390,7 +5454,6 @@
     this.queuedModToggleStates.set(modId, { enabled, modName });
     this.pendingModToggles.add(modId);
     this.beginModOperation(modId, enabled ? 'enable' : 'disable');
-    this.suppressOwnModFolderRefreshUntil = Date.now() + 4000;
     let operationSucceeded = true;
     let operationError = '';
     try {
@@ -4419,7 +5482,7 @@
       this.showNotification('Fehler: ' + error.message);
     } finally {
       this.pendingModToggles.delete(modId);
-      this.finishModOperation(modId, { success: operationSucceeded, error: operationError, reload: true });
+      this.finishModOperation(modId, { success: operationSucceeded, error: operationError, reload: false });
       if (this.queuedModToggleStates.has(modId)) {
         const latest = this.queuedModToggleStates.get(modId);
         this.setModEnabled(modId, latest.enabled, latest.modName);
@@ -4436,12 +5499,14 @@
       this.showNotification('Diese Pflichtmod ist erforderlich und kann nicht entfernt werden.');
       return;
     }
-    if (this.minecraftLaunchState !== 'idle' || currentMod?.canDelete === false) {
+    const itemType = String(currentMod?.itemType || 'mod');
+    const canDeleteContentPackWhileRunning = itemType === 'resourcepack'
+      || (itemType === 'shader' && currentMod?.currentlySelected !== true);
+    if ((this.minecraftLaunchState !== 'idle' && !canDeleteContentPackWhileRunning) || currentMod?.canDelete === false) {
       this.showNotification(currentMod?.deleteBlockedReason || "Mod can't be deleted");
       return;
     }
 
-    const itemType = String(currentMod?.itemType || 'mod');
     const itemLabel = itemType === 'resourcepack'
       ? 'Ressourcenpaket'
       : (itemType === 'shader' ? 'Shader' : 'Mod');
@@ -4454,14 +5519,10 @@
       return;
     }
 
-    this.showLoading(`${itemLabel} ${modName} wird gelöscht...`);
 
-    // Optimistic removal keeps the list responsive; restore the exact entry if
-    // the filesystem operation fails instead of reloading every installed mod.
-    const previousMods = this.mods;
+    // Re-read the folder after deletion in case it changed during the operation.
     this.pendingModRemovals.add(modId);
     this.beginModOperation(modId, 'delete', { render: false });
-    this.suppressOwnModFolderRefreshUntil = Date.now() + 2500;
     this.mods = this.mods.filter((entry) => entry.id !== modId);
     const modCard = Array.from(document.querySelectorAll('#mods-list [data-mod-id]'))
       .find((entry) => entry.getAttribute('data-mod-id') === modId)
@@ -4479,8 +5540,7 @@
       const result = await window.electronAPI.removeMod(modId);
       if (!result.success) {
         operationError = result.error || `${itemLabel} konnte nicht gelöscht werden.`;
-        this.mods = previousMods;
-        this.renderMods();
+        await this.loadMods({ skipManagedSync: true, force: true });
         this.showNotification('Fehler: ' + operationError);
         return;
       }
@@ -4489,32 +5549,24 @@
 
       const projectId = String(currentMod?.projectId || currentMod?.modrinthProjectId || '').trim();
       if (projectId) {
-        this.installedModProjectIds.delete(projectId);
-        this.modrinthLoadedResults = this.modrinthLoadedResults.map((project) => (
-          project.projectId === projectId ? { ...project, installed: false } : project
-        ));
-        this.modrinthResults = this.modrinthResults.map((project) => (
-          project.projectId === projectId ? { ...project, installed: false } : project
-        ));
-        if (this.activeSectionId === 'modrinth') {
-          this.renderModrinthResults({ force: true });
-        }
+        this.setInstalledModProjectIds(
+          [...this.installedModProjectIds].filter((installedProjectId) => installedProjectId !== projectId)
+        );
       }
+      await this.loadMods({ skipManagedSync: true, force: true });
       const warningText = result.warning ? ` Hinweis: ${result.warning}` : '';
       this.updateRemoveIncompatibleModsButton();
       this.updateModCompatibilityUI();
       this.updatePackContextUI();
       this.updateModsCheckStatus();
-      this.showNotification(`${result.message || `Mod "${modName}" wurde entfernt.`}${warningText}`);
+      if (warningText) this.showNotification(warningText.trim());
     } catch (error) {
       operationError = error.message;
-      this.mods = previousMods;
-      this.renderMods();
+      await this.loadMods({ skipManagedSync: true, force: true });
       this.showNotification('Fehler: ' + error.message);
     } finally {
       this.pendingModRemovals.delete(modId);
       this.finishModOperation(modId, { success: operationSucceeded, error: operationError, reload: false, render: false });
-      this.hideLoading();
     }
   }
 
@@ -4525,7 +5577,7 @@
         return;
       }
 
-      this.loadMods({ skipManagedSync: true }).catch((error) => {
+      this.loadMods({ skipManagedSync: true, force: true }).catch((error) => {
         console.error('Background adapted-mod reload failed:', error);
       });
     } catch (error) {

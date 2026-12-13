@@ -49,7 +49,9 @@ function readZipEntryBufferFromArchive(archive, entry) {
     return Buffer.from(compressedData);
   }
   if (entry.compressionMethod === 8) {
-    return zlib.inflateRawSync(compressedData);
+    const data = zlib.inflateRawSync(compressedData, { maxOutputLength: 128 * 1024 * 1024 });
+    if (data.length !== entry.uncompressedSize) throw new Error('ZIP-Eintrag hat eine ungültige entpackte Größe.');
+    return data;
   }
 
   throw new Error(`ZIP-Kompressionsmethode ${entry.compressionMethod} wird nicht unterstützt.`);
@@ -158,27 +160,12 @@ function normalizeMinecraftRequirementVersionName(versionName) {
 }
 
 function compareMinecraftRequirementVersions(leftVersion, rightVersion) {
-  const normalizedLeftVersion = normalizeMinecraftRequirementVersionName(leftVersion);
-  const normalizedRightVersion = normalizeMinecraftRequirementVersionName(rightVersion);
-  const leftParts = getMinecraftVersionSortParts(normalizedLeftVersion);
-  const rightParts = getMinecraftVersionSortParts(normalizedRightVersion);
-  const partCount = Math.max(leftParts.length, rightParts.length);
-
-  for (let index = 0; index < partCount; index += 1) {
-    const diff = (leftParts[index] || 0) - (rightParts[index] || 0);
-    if (diff) {
-      return diff;
-    }
-  }
-
-  return normalizedLeftVersion.localeCompare(normalizedRightVersion, 'de', {
-    numeric: true,
-    sensitivity: 'base'
-  });
+  return compareFabricVersions(leftVersion, rightVersion);
 }
 
 function getVersionRequirementPrefix(versionName, partCount) {
   return normalizeMinecraftRequirementVersionName(versionName)
+    .split(/[+-]/u)[0]
     .split('.')
     .slice(0, partCount)
     .join('.');
@@ -239,7 +226,7 @@ function minecraftVersionSatisfiesToken(token, minecraftVersion) {
       && (!requiredPrefix || getVersionRequirementPrefix(normalizedMinecraftVersion, 1) === requiredPrefix);
   }
 
-  if (/[.*xX]/u.test(normalizedToken)) {
+  if (/(?:^|\.)[xX*](?:\.|$)/u.test(normalizedToken.replace(/^=+/, ''))) {
     return minecraftVersionMatchesWildcard(normalizedToken.replace(/^=+/, ''), normalizedMinecraftVersion);
   }
 
@@ -1172,7 +1159,11 @@ function ensureBundledRequiredModsForContext(modContext = getActiveModContext(),
   let changed = false;
   const disabledProjects = new Set(state.disabledProjects || []);
 
-  for (const requiredMod of REQUIRED_BUNDLED_MODS) {
+  const selectedBundledMods = REQUIRED_BUNDLED_MODS.filter((mod) => (
+    isBundledModSelected(mod, modContext)
+    && (!mod.canDisable || !disabledProjects.has(mod.projectId))
+  ));
+  for (const requiredMod of selectedBundledMods) {
     if (!requiredMod.canDisable && disabledProjects.delete(requiredMod.projectId)) {
       changed = true;
     }
@@ -1181,7 +1172,7 @@ function ensureBundledRequiredModsForContext(modContext = getActiveModContext(),
     state.disabledProjects = [...disabledProjects];
   }
 
-  for (const requiredMod of REQUIRED_BUNDLED_MODS) {
+  for (const requiredMod of selectedBundledMods) {
     if (!isRequiredBundledModCompatible(requiredMod, normalizedMinecraftVersion)) {
       warnings.push(`${requiredMod.title}: Für ${normalizedMinecraftVersion} deaktiviert, weil kein passender Release-Build vorhanden ist.`);
       continue;
@@ -1488,6 +1479,8 @@ function normalizeDisableReasonEntry(rawEntry = {}) {
     reason: String(rawEntry?.reason || '').trim(),
     technicalEvidence: String(rawEntry?.technicalEvidence || '').trim(),
     disabledAt: String(rawEntry?.disabledAt || rawEntry?.createdAt || '').trim(),
+    automated: rawEntry?.automated === true,
+    minecraftVersion: String(rawEntry?.minecraftVersion || '').trim(),
     source: String(rawEntry?.source || '').trim()
   };
 }
@@ -1593,6 +1586,18 @@ function normalizeModsState(rawState) {
       iconUrl: String(rawProject?.iconUrl || '').trim(),
       clientSide: String(rawProject?.clientSide || '').trim(),
       serverSide: String(rawProject?.serverSide || '').trim(),
+      compatibilityChecks: Object.fromEntries(
+        Object.entries(rawProject?.compatibilityChecks && typeof rawProject.compatibilityChecks === 'object' ? rawProject.compatibilityChecks : {})
+          .map(([minecraftVersionKey, entry]) => [String(minecraftVersionKey || '').trim(), {
+            checkedAt: String(entry?.checkedAt || '').trim(),
+            pending: entry?.pending === true,
+            versionId: String(entry?.versionId || '').trim(),
+            versionNumber: String(entry?.versionNumber || '').trim(),
+            fileName: String(entry?.fileName || '').trim(),
+            error: String(entry?.error || '').trim()
+          }])
+          .filter(([minecraftVersionKey, entry]) => minecraftVersionKey && (entry.checkedAt || entry.pending))
+      ),
       versions
     };
   }
@@ -1983,9 +1988,36 @@ function persistModrinthCatalogResult(cacheKey, result) {
     .sort((left, right) => Number(right[1]?.createdAt || 0) - Number(left[1]?.createdAt || 0))
     .slice(0, 80);
   cache.entries = Object.fromEntries(newestEntries);
-  ROBUSTNESS.writeJsonFileAtomic(MODRINTH_CATALOG_CACHE_FILE, cache, {
-    label: 'modrinth-catalog-cache'
-  });
+  saveModrinthCatalogCache(cache);
+}
+
+async function hydrateModrinthIcons(result) {
+  if (!result?.results?.length) return result;
+  return { ...result, results: await Promise.all(result.results.map(async entry => {
+    if (!entry.iconUrl) return entry;
+    try {
+      const iconDataUrl = await readModrinthIcon.cached(entry.iconUrl);
+      return iconDataUrl ? { ...entry, iconDataUrl } : entry;
+    } catch { return entry; }
+  })) };
+}
+
+async function refreshCachedModrinthInstalledState(result, projectType, modContext) {
+  result = await hydrateModrinthIcons(result);
+  if (!result || projectType === 'modpack' || projectType === 'datapack') return result;
+
+  const installedProjectIds = projectType === 'mod'
+    ? await getInstalledManagedModProjectIds(modContext.versionId, { modContext, sync: false })
+    : getInstalledDownloadableModrinthProjectIds(projectType, modContext);
+  const installedProjectIdSet = new Set(installedProjectIds);
+  return {
+    ...result,
+    installedProjectIds,
+    results: (result.results || []).map((entry) => ({
+      ...entry,
+      installed: installedProjectIdSet.has(entry.projectId)
+    }))
+  };
 }
 
 async function searchModrinthMods(query, versionId = getEffectiveSelectedVersionId(), projectType = 'mod', offset = 0, limit = MODRINTH_SEARCH_LIMIT, signal = null, forceRefresh = false) {
@@ -1997,7 +2029,7 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
   const modContext = normalizedProjectType === 'modpack'
     ? null
     : getActiveModContext(requestedVersionId);
-  const strictLatestProject = ['mod', 'shader', 'resourcepack', 'datapack'].includes(normalizedProjectType);
+  const strictLatestProject = ['mod', 'shader', 'datapack'].includes(normalizedProjectType);
   const minecraftVersion = normalizedProjectType === 'modpack'
     ? String(getMinecraftVersionName(requestedVersionId) || '').trim()
     : String(modContext.minecraftVersion || '').trim();
@@ -2007,6 +2039,7 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
     : modContext.versionId;
   const cacheKey = [
     normalizedProjectType,
+    normalizedProjectType === 'resourcepack' ? 'universal-v1' : 'versioned',
     targetVersionId,
     searchMinecraftVersion,
     normalizedQuery.toLowerCase(),
@@ -2015,20 +2048,20 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
   ].join('|');
   const cached = modrinthSearchCache.get(cacheKey);
   if (!forceRefresh && cached && Date.now() - cached.createdAt < MODRINTH_SEARCH_CACHE_TTL_MS) {
-    return {
+    return refreshCachedModrinthInstalledState({
       ...cached.result,
       cached: true
-    };
+    }, normalizedProjectType, modContext);
   }
   if (!forceRefresh) {
     const diskEntry = getModrinthCatalogDiskCache().entries[cacheKey];
     if (diskEntry?.result?.success) {
       modrinthSearchCache.set(cacheKey, diskEntry);
-      return {
+      return refreshCachedModrinthInstalledState({
         ...diskEntry.result,
         cached: true,
         diskCache: true
-      };
+      }, normalizedProjectType, modContext);
     }
   }
 
@@ -2046,7 +2079,11 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
       searchUrl.searchParams.set('loaders', JSON.stringify(loaders));
     }
 
-    const searchResponse = await fetchJson(searchUrl.toString(), {
+    const nativeResponse = await fetchNativeModrinth([searchUrl.toString()], { signal, forceRefresh });
+    if (signal?.aborted) throw new Error('Modrinth search cancelled.');
+    const searchResponse = nativeResponse[0]?.type === 'application/json'
+      ? JSON.parse(Buffer.from(nativeResponse[0].data, 'base64').toString('utf8'))
+      : await fetchJson(searchUrl.toString(), {
       headers: MODRINTH_API_HEADERS,
       ...(signal ? { signal } : {}),
       allowedHosts: new Set(['api.modrinth.com']),
@@ -2070,7 +2107,7 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
   };
 
   const primaryFacets = getModrinthSearchFacets(normalizedProjectType, minecraftVersion, {
-    includeVersions: Boolean(searchMinecraftVersion)
+    includeVersions: normalizedProjectType !== 'resourcepack' && Boolean(searchMinecraftVersion)
       && (normalizedProjectType !== 'modpack' || Boolean(searchMinecraftVersion))
   });
   let results = [];
@@ -2135,7 +2172,7 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
         if (projectData && projectData.id) {
           const mapped = mapModrinthSearchHit(projectData);
           if (mapped.projectId && normalizeModrinthProjectType(mapped.projectType) === normalizedProjectType) {
-            const matchesRequestedMinecraftVersion = !searchMinecraftVersion
+            const matchesRequestedMinecraftVersion = normalizedProjectType === 'resourcepack' || !searchMinecraftVersion
               || (Array.isArray(mapped.versions) && mapped.versions.map((entry) => String(entry || '').trim()).includes(searchMinecraftVersion));
             if (matchesRequestedMinecraftVersion) {
               results = [{
@@ -2154,9 +2191,9 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
     }
   }
 
-  // Mods, shaders and resource packs are profile-bound. Never return a project that does not
-  // explicitly support the active profile's Minecraft version.
-  if (['mod', 'shader', 'resourcepack'].includes(normalizedProjectType) && searchMinecraftVersion) {
+  // Runtime code must match its profile. Resource packs are data overlays and
+  // remain discoverable even when Modrinth does not declare this exact version.
+  if (['mod', 'shader'].includes(normalizedProjectType) && searchMinecraftVersion) {
     results = results.filter((entry) => isGameVersionListDeclaredForMinecraft(
       Array.isArray(entry.versions) ? entry.versions : [],
       searchMinecraftVersion
@@ -2166,7 +2203,7 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
   let installedProjectIds = [];
   if (normalizedProjectType === 'mod') {
     try {
-      installedProjectIds = await getInstalledManagedModProjectIds(modContext.versionId, { modContext });
+      installedProjectIds = await getInstalledManagedModProjectIds(modContext.versionId, { modContext, sync: false });
     } catch (error) {
       logger.warn('Managed mod sync during Modrinth search failed', {
         versionId: modContext.versionId,
@@ -2211,7 +2248,7 @@ async function searchModrinthMods(query, versionId = getEffectiveSelectedVersion
     modrinthSearchCache.delete(oldestKey);
   }
 
-  return finalResult;
+  return hydrateModrinthIcons(finalResult);
 }
 
 function getModrinthVersionPriority(versionEntry) {
@@ -3542,8 +3579,10 @@ async function syncManagedModsForVersion(versionId = getEffectiveSelectedVersion
   ensureModsState(modContext);
   const declaredConflictWarnings = await resolveFabricDeclaredDefaultConflicts(modContext, []);
   quarantineLegacyDisabledMods(modContext);
-  const corruptedWarnings = quarantineCorruptedModFiles(modContext);
-  const incompatibleXClientWarnings = disableIncompatibleXClientFiles(modContext, minecraftVersion);
+      const corruptedWarnings = options.skipCorruptJarScan
+        ? []
+        : quarantineCorruptedModFiles(modContext);
+  const incompatibleXClientWarnings = await disableIncompatibleXClientFiles(modContext, minecraftVersion);
   removeRemovedBundledModsFromContext(modContext);
   ensureDefaultManagedModsForContext(modContext, minecraftVersion);
   const bundledWarnings = ensureBundledRequiredModsForContext(modContext, minecraftVersion);
@@ -3617,7 +3656,6 @@ async function syncManagedModsForVersion(versionId = getEffectiveSelectedVersion
 
   const refreshProjects = options.refreshProjects instanceof Set ? options.refreshProjects : null;
   const forceRefreshAll = Boolean(options.refreshAll);
-  const refreshDisabledProjects = Boolean(options.refreshDisabledProjects);
   const pendingProjectIds = Object.keys(state.projects || {}).sort((a, b) => {
     // Priorisiere Fabric API
     if (a === FABRIC_API_PROJECT_ID) return -1;
@@ -3750,23 +3788,6 @@ async function syncManagedModsForVersion(versionId = getEffectiveSelectedVersion
     }
 
     if ((state.disabledProjects || []).includes(projectId)) {
-      if (refreshDisabledProjects && projectState && !isBundledRequiredProject(projectId, projectState)) {
-        const disabledVersionEntry = projectState?.versions?.[minecraftVersion];
-        if (forceRefreshAll || !disabledVersionEntry?.libraryPath || !fs.existsSync(disabledVersionEntry.libraryPath)) {
-          try {
-            const installResult = await installManagedProjectVersion(projectState || { projectId }, minecraftVersion, {
-              forceRefresh: forceRefreshAll,
-              ...getDependencyInstallOptions(projectId),
-              visitedProjects: new Set(),
-              modContext
-            });
-            mergeDependencyInstallConstraints(installResult.dependencyRequirements || [], installResult.title || projectState?.title || projectId);
-            warnings.push(...(installResult.warnings || []));
-          } catch (error) {
-            warnings.push(`${projectState?.title || projectId}: ${error.message}`);
-          }
-        }
-      }
       continue;
     }
     const requiredBundledMod = getRequiredBundledMod(projectId, projectState);
@@ -3781,12 +3802,15 @@ async function syncManagedModsForVersion(versionId = getEffectiveSelectedVersion
 
     let versionEntry = projectState?.versions?.[minecraftVersion];
     const isBundled = isBundledRequiredProject(projectId, projectState);
-    const shouldRefreshProject = (forceRefreshAll
+    const isLocalModpackVersion = String(versionEntry?.versionId || '').startsWith('mrpack-');
+    const shouldRefreshProject = !isLocalModpackVersion
+      && (forceRefreshAll
         || Boolean(refreshProjects?.has(projectId))
         || shouldRefreshCachedManagedVersion(projectId, projectState, versionEntry, minecraftVersion, modContext)
         || shouldRefreshForDependencyConstraint(projectId, versionEntry))
       && (!isBundled || forceRefreshAll);
     const shouldRefreshMetadata = Boolean(projectState)
+      && !isLocalModpackVersion
       && (
         !String(projectState.iconUrl || '').trim()
         || !String(projectState.slug || '').trim()
@@ -4111,12 +4135,6 @@ function formatManagedModsLaunchMessage(syncResult) {
 }
 
 function assertLaunchRequiredModsSynced(syncResult, minecraftVersion) {
-  const autoDisabledProjects = uniqueStrings(syncResult?.autoDisabledProjects || []);
-  if (autoDisabledProjects.length) {
-    const warningText = formatManagedModsWarning(syncResult?.warnings || []);
-    throw new Error(`Minecraft kann nicht gestartet werden, weil ${autoDisabledProjects.length} verwaltete Mod${autoDisabledProjects.length === 1 ? '' : 's'} nach der automatischen Reparatur keine kompatible Fabric-Version für ${minecraftVersion} hat.${warningText ? ` Details: ${warningText}` : ''}`);
-  }
-
   if (isFabricApiHiddenForMinecraftVersion(minecraftVersion)) {
     return;
   }
@@ -4254,6 +4272,7 @@ function normalizeDownloadableModrinthState(rawState) {
         sha1: String(rawEntry?.sha1 || '').trim().toLowerCase(),
         sha512: String(rawEntry?.sha512 || '').trim().toLowerCase(),
         size: Number(rawEntry?.size || 0),
+        structureNormalized: rawEntry?.structureNormalized === true,
         installedAt: String(rawEntry?.installedAt || '').trim()
       };
     }
@@ -4337,7 +4356,6 @@ function getInstalledDownloadableModrinthProjectIds(projectType = '', modContext
     ? [normalizeModrinthProjectType(projectType)]
     : ['shader', 'resourcepack'];
   const installedProjectIds = [];
-  let changed = false;
 
   for (const currentProjectType of projectTypes) {
     const downloadTarget = getModrinthDownloadTarget(currentProjectType, modContext);
@@ -4352,18 +4370,25 @@ function getInstalledDownloadableModrinthProjectIds(projectType = '', modContext
       }
 
       const existingPath = getDownloadableModrinthEntryPath(entry, downloadTarget.directory);
-      if (!existingPath) {
-        delete bucket[projectId];
-        changed = true;
+      const expectedMinecraftVersion = String(modContext?.minecraftVersion || '').trim();
+      if (!existingPath) continue;
+      try {
+        if (currentProjectType === 'resourcepack') inspectResourcePack(existingPath);
+        else if (!verifyFileIntegrity(existingPath, {
+          expectedSha1: String(entry?.sha1 || '').trim(),
+          expectedSha512: String(entry?.sha512 || '').trim(),
+          expectedSize: Number(entry?.size || 0),
+          requireZipEndRecord: true
+        }).ok) continue;
+      } catch (_error) { continue; }
+
+      if (currentProjectType !== 'resourcepack'
+          && String(entry?.minecraftVersion || '').trim() !== expectedMinecraftVersion) {
         continue;
       }
 
       installedProjectIds.push(getDownloadableModrinthEntryProjectId(projectId, entry));
     }
-  }
-
-  if (changed) {
-    writeDownloadableModrinthState(state);
   }
 
   return uniqueStrings(installedProjectIds);
@@ -4395,15 +4420,15 @@ async function enrichDownloadableModrinthEntryMetadata(state, projectType, proje
   }
 }
 
-function listDownloadablePackFilesRecursive(directory, visitedDirectories = new Set(), seenFiles = new Set()) {
-  if (!directory || !fs.existsSync(directory)) {
+async function listDownloadablePackFilesRecursive(directory, visitedDirectories = new Set(), seenFiles = new Set()) {
+  if (!directory) {
     return [];
   }
   let canonicalDirectory = '';
   try {
-    canonicalDirectory = getComparablePath(fs.realpathSync(directory));
+    canonicalDirectory = getComparablePath(await fs.promises.realpath(directory));
   } catch (_error) {
-    canonicalDirectory = getComparablePath(directory);
+    return [];
   }
   if (visitedDirectories.has(canonicalDirectory)) {
     return [];
@@ -4412,7 +4437,7 @@ function listDownloadablePackFilesRecursive(directory, visitedDirectories = new 
 
   let directoryEntries = [];
   try {
-    directoryEntries = fs.readdirSync(directory, { withFileTypes: true });
+    directoryEntries = await fs.promises.readdir(directory, { withFileTypes: true });
   } catch (error) {
     logger.warn('Could not read resource or shader pack directory', {
       directory,
@@ -4426,7 +4451,7 @@ function listDownloadablePackFilesRecursive(directory, visitedDirectories = new 
     const entryPath = path.join(directory, directoryEntry.name);
     let linkedStats = null;
     try {
-      linkedStats = directoryEntry.isSymbolicLink() ? fs.statSync(entryPath) : null;
+      linkedStats = directoryEntry.isSymbolicLink() ? await fs.promises.stat(entryPath) : null;
     } catch (error) {
       logger.warn('Ignored unreadable resource or shader pack path', {
         path: entryPath,
@@ -4436,16 +4461,27 @@ function listDownloadablePackFilesRecursive(directory, visitedDirectories = new 
     }
 
     if (directoryEntry.isDirectory() || linkedStats?.isDirectory()) {
-      files.push(...listDownloadablePackFilesRecursive(entryPath, visitedDirectories, seenFiles));
+      if (await fs.promises.stat(path.join(entryPath, 'shaders')).then((stats) => stats.isDirectory(), () => false)) {
+        files.push(entryPath);
+        continue;
+      }
+      try {
+        const metadata = await fs.promises.stat(path.join(entryPath, 'pack.mcmeta'));
+        if (metadata.isFile()) {
+          files.push(entryPath);
+          continue;
+        }
+      } catch (_error) { /* recurse into wrapper folders */ }
+      files.push(...await listDownloadablePackFilesRecursive(entryPath, visitedDirectories, seenFiles));
       continue;
     }
-    if ((!directoryEntry.isFile() && !linkedStats?.isFile()) || !directoryEntry.name.toLowerCase().endsWith('.zip')) {
+    if ((!directoryEntry.isFile() && !linkedStats?.isFile()) || !/\.zip(?:\.disabled)?$/iu.test(directoryEntry.name)) {
       continue;
     }
 
     let canonicalFile = '';
     try {
-      canonicalFile = getComparablePath(fs.realpathSync(entryPath));
+      canonicalFile = getComparablePath(await fs.promises.realpath(entryPath));
     } catch (_error) {
       canonicalFile = getComparablePath(entryPath);
     }
@@ -4462,55 +4498,66 @@ function listDownloadablePackFilesRecursive(directory, visitedDirectories = new 
   return files;
 }
 
-function getDownloadablePackIdentity(filePath) {
-  const stem = path.basename(filePath, path.extname(filePath))
-    .toLowerCase()
-    .replace(/(?:^|[-_. ])v?\d+(?:[._-]\d+)+(?:[-_.][a-z]+\d*)*/giu, '-')
-    .replace(/(?:^|[-_. ])(?:copy|final|new|old|updated?|\d+)(?=$|[-_. ])/gu, '-')
-    .replace(/[-_. ]+/gu, '-')
-    .replace(/^-+|-+$/gu, '');
-  return stem ? `name:${stem}` : `path:${getComparablePath(filePath)}`;
-}
-
-function getLocalPackIconDataUrl(filePath) {
+const LOCAL_PACK_ICON_CACHE = new Map();
+async function getLocalPackIconDataUrl(filePath) {
   try {
-    const archive = getZipCentralDirectoryEntries(filePath);
-    const iconEntry = archive.entries.find((entry) => (
-      String(entry?.name || '').replace(/^\.\//u, '').toLowerCase() === 'pack.png'
-      && Number(entry.uncompressedSize || 0) <= 2 * 1024 * 1024
-    ));
-    if (!iconEntry) {
-      return '';
+    const stats = await fs.promises.stat(filePath);
+    const iconPath = stats.isDirectory() ? path.join(filePath, 'pack.png') : '';
+    const iconStats = iconPath ? await fs.promises.stat(iconPath).catch(() => null) : null;
+    const cacheKey = `${getComparablePath(filePath)}:${stats.size}:${stats.mtimeMs}:${iconStats?.size || 0}:${iconStats?.mtimeMs || 0}`;
+    if (LOCAL_PACK_ICON_CACHE.has(cacheKey)) return LOCAL_PACK_ICON_CACHE.get(cacheKey);
+    let iconDataUrl = '';
+    if (stats.isDirectory()) {
+      if (iconStats?.isFile() && iconStats.size <= 2 * 1024 * 1024) {
+        iconDataUrl = `data:image/png;base64,${(await fs.promises.readFile(iconPath)).toString('base64')}`;
+      }
+    } else {
+      const archive = getZipCentralDirectoryEntriesFromBuffer(await fs.promises.readFile(filePath));
+      const iconEntry = archive.entries.find((entry) => (
+        String(entry?.name || '').replace(/^\.\//u, '').toLowerCase() === 'pack.png'
+        && Number(entry.uncompressedSize || 0) <= 2 * 1024 * 1024
+      ));
+      if (iconEntry) {
+        const iconBuffer = readZipEntryBufferFromArchive(archive, iconEntry);
+        if (iconBuffer.length && iconBuffer.length <= 2 * 1024 * 1024) {
+          iconDataUrl = `data:image/png;base64,${iconBuffer.toString('base64')}`;
+        }
+      }
     }
-    const iconBuffer = readZipEntryBufferFromArchive(archive, iconEntry);
-    if (!iconBuffer.length || iconBuffer.length > 2 * 1024 * 1024) {
-      return '';
-    }
-    return `data:image/png;base64,${iconBuffer.toString('base64')}`;
-  } catch (_error) {
+    LOCAL_PACK_ICON_CACHE.set(cacheKey, iconDataUrl);
+    return iconDataUrl;
+  } catch (error) {
+    logger.warn('Icon load failed', { path: filePath, error: serializeError(error) });
     return '';
   }
 }
 
-function createLocalDownloadablePackEntry(projectType, filePath) {
-  const stats = fs.statSync(filePath);
+async function createLocalDownloadablePackEntry(projectType, filePath) {
+  const stats = await fs.promises.stat(filePath);
   const fileName = path.basename(filePath);
+  const disabled = fileName.toLowerCase().endsWith('.disabled');
+  let validationError = '';
+  if (projectType === 'resourcepack') {
+    try { inspectResourcePack(filePath); } catch (error) { validationError = error.message; }
+  }
   return {
     id: `file:${filePath}`,
     projectId: '',
     slug: '',
-    name: fileName.replace(/\.zip$/iu, ''),
-    description: projectType === 'shader'
+    name: fileName.replace(/\.disabled$/iu, '').replace(/\.zip$/iu, ''),
+    description: validationError
+      ? `Ungültiges Ressourcenpaket: ${validationError}`
+      : projectType === 'shader'
       ? 'Lokaler Shaderpack im shaderpacks-Ordner des aktiven Profils.'
       : 'Lokales Ressourcenpaket im resourcepacks-Ordner des aktiven Profils.',
-    iconUrl: getLocalPackIconDataUrl(filePath),
+    iconUrl: await getLocalPackIconDataUrl(filePath),
     isProtected: false,
-    canDisable: false,
+    canDisable: true,
     path: filePath,
-    size: stats.size,
-    enabled: true,
+    size: stats.isFile() ? stats.size : 0,
+    enabled: !disabled && !validationError,
     autoDisabled: false,
-    disabledReason: '',
+    disabledReason: validationError || (disabled ? 'Ausgeschaltet.' : ''),
     managed: false,
     source: 'manual',
     itemType: projectType,
@@ -4527,7 +4574,6 @@ async function getInstalledDownloadableModrinthEntries(modContext = getActiveMod
   const contentMutationLocked = isMinecraftMutationLocked();
   const state = readDownloadableModrinthState();
   const installedEntries = [];
-  let changed = false;
 
   for (const projectType of ['shader', 'resourcepack']) {
     const downloadTarget = getModrinthDownloadTarget(projectType, modContext);
@@ -4542,20 +4588,18 @@ async function getInstalledDownloadableModrinthEntries(modContext = getActiveMod
       }
 
       const projectId = getDownloadableModrinthEntryProjectId(stateKey, rawEntry);
-      const entry = await enrichDownloadableModrinthEntryMetadata(state, projectType, stateKey, rawEntry);
+      // A local inventory must not wait for the network. Metadata is stored at
+      // install time and refreshed only by explicit online operations.
+      const entry = rawEntry;
       const existingPath = getDownloadableModrinthEntryPath(entry, downloadTarget.directory);
       if (!existingPath) {
-        delete bucket[stateKey];
-        changed = true;
         continue;
       }
 
       let stats = null;
       try {
-        stats = fs.statSync(existingPath);
+        stats = await fs.promises.stat(existingPath);
       } catch (_error) {
-        delete bucket[stateKey];
-        changed = true;
         continue;
       }
 

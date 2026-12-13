@@ -1,14 +1,18 @@
-﻿<!DOCTYPE html><html lang="de">
+<!DOCTYPE html><html lang="en">
 <head>
   <link rel="preconnect" href="https://cdn.modrinth.com" crossorigin>
   <link rel="dns-prefetch" href="https://cdn.modrinth.com">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>X Client</title>
+  <title>X Launcher</title>
+  <style>html, body { background: #000000; color: #ffffff; color-scheme: dark; }</style>
   <script>
     // Apply the persisted accent before the stylesheets paint to avoid a default-color flash.
     (() => {
-      const color = localStorage.getItem('primaryColor');
+      const mainProcessColor = window.electronAPI?.startupPrimaryColor || '';
+      const color = /^#[0-9a-f]{6}$/i.test(mainProcessColor)
+        ? mainProcessColor
+        : localStorage.getItem('primaryColor');
       if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
       const value = Number.parseInt(color.slice(1), 16);
       const red = (value >> 16) & 255;
@@ -18,76 +22,95 @@
       document.documentElement.style.setProperty('--primary-color', color);
       document.documentElement.style.setProperty('--primary-rgb', `${red}, ${green}, ${blue}`);
       document.documentElement.style.setProperty('--accent-contrast', luminance > 0.57 ? '#050708' : '#ffffff');
+      localStorage.setItem('primaryColor', color);
     })();
   </script>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="modern-launcher.css">
+  <link rel="stylesheet" href="assets/winter-theme/theme.css">
+  <script src="assets/winter-theme/theme.js"></script>
 </head>
 <body>
-  <div class="window-drag-region" aria-hidden="true"></div>
-  <div class="window-controls global-window-controls">
-    <button id="window-minimize-btn" class="window-btn" type="button" aria-label="Minimieren" title="Minimieren">
-      <span class="window-icon window-icon-minimize" aria-hidden="true"></span>
-    </button>
-    <button id="window-maximize-btn" class="window-btn" type="button" aria-label="Maximieren" title="Maximieren">
-      <span class="window-icon window-icon-maximize" aria-hidden="true"></span>
-    </button>
-    <button id="window-close-btn" class="window-btn close" type="button" aria-label="Schließen" title="Schließen">
-      <span class="window-icon window-icon-close" aria-hidden="true"></span>
-    </button>
-  </div>
-
-  <div id="login-screen" class="screen active">
+  <div id="login-screen" class="screen">
     <div class="login-container">
       <div class="login-box">
-        <h1 class="login-title">X Client</h1>
+        <h1 class="login-title">X Launcher</h1>
         <p class="login-subtitle">Fabric Mod Loader Edition</p>
 
         <div class="login-form">
           <button id="login-btn" class="btn btn-primary login-btn" type="button">
-            <span id="login-primary-label">Sign in with Xbox</span>
+            <span id="login-primary-label">Add Microsoft account</span>
           </button>
         </div>
 
         <div class="login-info">
-          <p id="login-info-primary">Sign in on the official Xbox/Microsoft website.</p>
-          <p id="login-info-secondary">Your browser will open automatically.</p>
-          <p id="login-info-tertiary">The launcher will continue after a successful sign-in.</p>
-          <p id="login-offline-description">Offline mode is available.</p>
+          <button id="login-add-account-btn" class="btn btn-secondary" type="button">Add Microsoft Account</button>
           <button id="offline-btn" class="btn btn-secondary" type="button">
-            Play offline
+            Continue without an account
           </button>
         </div>
       </div>
     </div>
   </div>
 
+  <div id="minecraft-purchase-screen" class="screen">
+    <div class="login-container">
+      <div class="login-box minecraft-purchase-box">
+        <h1 class="login-title">X Launcher</h1>
+        <p class="login-subtitle">Du musst zuerst Minecraft kaufen</p>
+        <p class="minecraft-purchase-copy">Install Minecraft: Java &amp; Bedrock Edition for PC to use X Launcher.</p>
+        <button class="btn btn-primary login-btn minecraft-purchase-link" type="button" data-open-url="https://www.microsoft.com/store/p/minecraft-java-bedrock-edition-for-pc/9NXP44L49SHJ">Im Microsoft Store kaufen</button>
+      </div>
+    </div>
+  </div>
+
   <div id="main-screen" class="screen">
     <div class="container">
-      <header class="header">
+      <div class="minecraft-panorama-scene" aria-hidden="true"><div class="minecraft-panorama-track"></div></div>
+      <div id="winter-scene" aria-hidden="true"><canvas id="winter-snow"></canvas></div>
+      <header class="header app-titlebar" data-tauri-drag-region>
         <div class="header-content">
           <div class="header-brand">
-            <div id="header-skin-head" class="skin-head hidden" aria-hidden="true">
-              <div class="skin-head-layer base"></div>
-              <div class="skin-head-layer hat"></div>
-            </div>
+            <img class="header-x-logo" src="icons/icon.png" alt="X Launcher">
             <div class="header-title-group">
-              <h1 class="title">X Client</h1>
+              <h1 class="title">X Launcher</h1>
+              <span id="launcher-version" class="launcher-version-label" hidden></span>
             </div>
           </div>
         </div>
-        <div class="header-user">
-          <span id="admin-status" class="admin-status hidden" aria-label="XClient Owner">Owner</span>
-          <button id="username-display" class="username-button" type="button" aria-label="Accounts öffnen" title="Accounts öffnen">Player</button>
-          <button id="logout-btn" class="btn-logout">Abmelden</button>
+        <div class="header-trailing-controls">
+          <div class="header-leading-controls">
+            <div class="header-menu-anchor">
+              <button id="instances-menu-btn" class="header-menu-button instances-menu-button" type="button" aria-label="Open instances" title="Instances" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"></rect><rect x="3" y="14" width="18" height="6" rx="2"></rect><path d="M7 7h.01M7 17h.01"></path></svg>
+              </button>
+              <div id="instances-popover" class="header-popover hidden" role="dialog" aria-label="Instances">
+                <h3>Instances</h3>
+                <div id="minecraft-instances-list" class="header-popover-list"><p class="mods-empty">No active instances.</p></div>
+              </div>
+            </div>
+            <div class="header-menu-anchor account-menu-anchor">
+              <button id="username-display" class="username-button" type="button" aria-label="Open accounts" title="Open accounts" aria-expanded="false">Player</button>
+              <div id="accounts-popover" class="header-popover account-popover hidden" role="dialog" aria-label="Accounts">
+                <h3>Accounts</h3>
+                <div id="account-menu-list" class="header-popover-list"></div>
+                <button id="account-add-microsoft-btn" class="btn btn-primary account-add-button" type="button">Add Microsoft Account</button>
+              </div>
+            </div>
+          </div>
+          <div class="window-controls global-window-controls header-window-controls">
+            <button id="window-minimize-btn" class="window-btn" type="button" aria-label="Minimize" title="Minimize"><span class="window-icon window-icon-minimize" aria-hidden="true"></span></button>
+            <button id="window-maximize-btn" class="window-btn" type="button" aria-label="Maximize" title="Maximize"><span class="window-icon window-icon-maximize" aria-hidden="true"></span></button>
+            <button id="window-close-btn" class="window-btn window-btn-close" type="button" aria-label="Close" title="Close"><span class="window-icon window-icon-close" aria-hidden="true"></span></button>
+          </div>
         </div>
       </header>
 
-      <div class="header-social-links" aria-label="X Client Community">
-        <button class="header-social-link discord" type="button" data-open-url="https://discord.gg/9xTWsqeqY" aria-label="Discord öffnen" title="X Client Discord">
+      <div class="header-social-links" aria-label="X Launcher Community">
+        <button class="header-social-link discord" type="button" data-open-url="https://discord.gg/YRqm22RYxK" aria-label="Open Discord" title="X Launcher Discord">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 5.34A16.3 16.3 0 0 0 15.44 4l-.5 1.02a15.2 15.2 0 0 0-5.88 0L8.54 4A16.5 16.5 0 0 0 4.5 5.35C1.93 9.17 1.23 12.9 1.58 16.58a16.7 16.7 0 0 0 4.98 2.5l1.2-1.65a10.8 10.8 0 0 1-1.88-.9l.46-.36c3.63 1.69 7.57 1.69 11.15 0l.47.36c-.6.36-1.24.66-1.89.9l1.2 1.65a16.6 16.6 0 0 0 4.97-2.5c.42-4.27-.72-7.97-2.84-11.24ZM8.68 14.33c-1.09 0-1.98-1-1.98-2.23s.87-2.24 1.98-2.24 2 1.01 1.98 2.24c0 1.23-.88 2.23-1.98 2.23Zm6.64 0c-1.09 0-1.98-1-1.98-2.23s.87-2.24 1.98-2.24 2 1.01 1.98 2.24c0 1.23-.87 2.23-1.98 2.23Z"/></svg>
         </button>
-        <button class="header-social-link youtube" type="button" data-open-url="https://www.youtube.com/@x-client" aria-label="YouTube öffnen" title="X Client auf YouTube">
+        <button class="header-social-link youtube" type="button" data-open-url="https://www.youtube.com/@x-client" aria-label="Open YouTube" title="X Launcher on YouTube">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.12C19.55 3.58 12 3.58 12 3.58s-7.55 0-9.4.5A3 3 0 0 0 .5 6.2 31.2 31.2 0 0 0 0 12a31.2 31.2 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.12c1.85.5 9.4.5 9.4.5s7.55 0 9.4-.5a3 3 0 0 0 2.1-2.12A31.2 31.2 0 0 0 24 12a31.2 31.2 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.26 3.6-6.26 3.6Z"/></svg>
         </button>
       </div>
@@ -95,15 +118,14 @@
       <main class="main-content">
         <aside class="sidebar">
           <nav class="nav-menu">
-            <button class="nav-item active" data-section="dashboard" aria-label="Start" title="Start"><img src="assets/icons/nav-home.svg" alt=""></button>
+            <button class="nav-item active" data-section="dashboard" aria-label="Home" title="Home"><img src="assets/icons/nav-home.svg" alt=""></button>
             <button class="nav-item" data-section="mods" aria-label="Mods" title="Mods"><img src="assets/icons/nav-mods.svg" alt=""></button>
-            <button class="nav-item" data-section="modrinth" aria-label="Modrinth" title="Modrinth"><img src="assets/icons/nav-modrinth.svg" alt=""></button>
-            <button class="nav-item" data-section="packs" aria-label="Profile" title="Profile"><img src="assets/icons/nav-profiles.svg" alt=""></button>
-            <button class="nav-item" data-section="servers" aria-label="Server" title="Server"><img src="assets/icons/nav-servers.svg" alt=""></button>
+            <button class="nav-item" data-section="modrinth" aria-label="Download" title="Download"><img src="assets/icons/nav-download.svg" alt=""></button>
+            <button class="nav-item" data-section="packs" aria-label="Profiles" title="Profiles"><img src="assets/icons/nav-profiles.svg" alt=""></button>
+            <button class="nav-item" data-section="servers" aria-label="Servers" title="Servers"><img src="assets/icons/nav-servers.svg" alt=""></button>
             <button class="nav-item hidden" data-section="hosting" aria-label="Hosting" title="Hosting"><img src="assets/icons/nav-hosting.svg" alt=""></button>
-            <button id="admin-nav-item" class="nav-item hidden" data-section="admin" aria-label="Admin Panel" title="Admin Panel"><svg class="admin-nav-code-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 5-7 7 7 7M15.5 5l7 7-7 7M14 3l-4 18"/></svg></button>
             <button class="nav-item" data-section="skins" aria-label="Skins" title="Skins"><img src="assets/icons/nav-skins.svg" alt=""></button>
-            <button class="nav-item" data-section="settings" aria-label="Einstellungen" title="Einstellungen"><img src="assets/icons/nav-settings.svg" alt=""></button>
+            <button class="nav-item" data-section="settings" aria-label="Settings" title="Settings"><img src="assets/icons/nav-settings.svg" alt=""></button>
           </nav>
           <div class="sidebar-footer" aria-hidden="true">
             <span class="sidebar-footer-dot"></span>
@@ -114,28 +136,19 @@
         <section id="dashboard" class="content-section active">
           <div class="start-layout">
             <article class="start-hero-card">
-              <div class="start-hero-copy">
-                <span class="start-eyebrow">X CLIENT · FABRIC EDITION</span>
-                <p class="start-description">Schnell starten, Mods verwalten und direkt mit deinen Freunden spielen.</p>
-              </div>
               <div class="dashboard-skin-stage">
-                <div id="dashboard-skin-empty" class="dashboard-skin-empty" aria-label="Kein aktiver Skin"></div>
+                <div id="dashboard-skin-empty" class="dashboard-skin-empty" aria-label="No active skin"></div>
                 <canvas id="dashboard-skin-canvas" class="dashboard-skin-canvas hidden" aria-hidden="true"></canvas>
               </div>
-
-              <p id="minecraft-status" class="start-status" aria-live="polite">Status wird geladen...</p>
-              <select id="start-pack-select" class="input-field start-pack-select" aria-label="Profil auswählen"></select>
-              <button id="launch-btn" class="btn btn-primary start-launch-btn" type="button" aria-live="polite">
-                <span class="launch-progress-label">Play</span>
-                <span class="launch-progress-percent" aria-hidden="true"></span>
-              </button>
-              <div class="start-direct-server">
-                <div id="start-server-list" class="start-server-list" aria-label="Server-Favoriten"></div>
+              <p id="minecraft-status" class="start-status" aria-live="polite">Loading status...</p>
+              <div class="start-launch-control">
+                <button id="launch-btn" class="btn btn-primary start-launch-btn" type="button" aria-live="polite">
+                  <span class="launch-progress-label">Launch</span>
+                  <span class="launch-time-readout" aria-hidden="true"></span>
+                </button>
               </div>
-              <div class="start-meta-strip" aria-hidden="true">
-                <div><strong>FABRIC</strong><span>Optimiert</span></div>
-                <div><strong>MODRINTH</strong><span>Integriert</span></div>
-                <div><strong>X CLIENT</strong><span>Bereit</span></div>
+              <div class="start-direct-server">
+                <div id="start-server-list" class="start-server-list" aria-label="Server favorites"></div>
               </div>
             </article>
           </div>
@@ -143,16 +156,16 @@
 
         <section id="mods" class="content-section">
           <div class="section-header">
-            <h2>Mods verwalten</h2>
+            <h2>Manage mods</h2>
             <div class="section-actions">
-              <select id="mods-profile-version-select" class="input-field mods-profile-version-select" aria-label="Minecraft-Version dieses Profils ändern" title="Profil-Version ändern"></select>
-              <button id="update-all-btn" class="btn btn-primary mods-check-all-btn" type="button" data-launcher-action="update-all-mods">Check all</button>
-              <button id="load-mods-folder-btn" class="btn btn-secondary mods-folder-icon-btn" type="button" aria-label="Mods-Ordner öffnen" title="Mods-Ordner öffnen">
+              <button id="update-all-btn" class="btn btn-secondary" type="button" data-launcher-action="update-all-mods" title="Update all mods" hidden>Update all</button>
+              <select id="mods-profile-version-select" class="input-field mods-profile-version-select" aria-label="Change this profile’s Minecraft version" title="Change profile version"></select>
+              <button id="load-mods-folder-btn" class="btn btn-secondary mods-folder-icon-btn" type="button" aria-label="Open mods folder" title="Open mods folder">
                 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
                   <path d="M3 6.5h7l2 2h9v10H3zM3 6.5V5h7l2 2h9v1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
                 </svg>
               </button>
-              <button id="remove-incompatible-mods-btn" class="btn btn-danger mods-cleanup-icon-btn" type="button" data-launcher-action="remove-incompatible-mods" aria-label="Unpassende Mods löschen" title="Unpassende Mods löschen" disabled>
+              <button id="remove-incompatible-mods-btn" class="btn btn-danger mods-cleanup-icon-btn" type="button" data-launcher-action="remove-incompatible-mods" aria-label="Delete incompatible mods" title="Delete incompatible mods" disabled>
                 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
                   <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
@@ -163,19 +176,19 @@
           <div class="mods-tools mods-tools-single">
             <section class="installed-mods-panel">
               <div class="panel-header-inline">
-                <h3 id="mods-section-title" class="mods-subtitle">Mods für diese Version</h3>
-                <p id="mods-context-label" class="panel-context-text">Launcher-Standard ist aktiv.</p>
+                <h3 id="mods-section-title" class="mods-subtitle">Mods for this version</h3>
+                <p id="mods-context-label" class="panel-context-text">Launcher default is active.</p>
               </div>
               <div id="mods-view-tabs" class="modrinth-type-tabs mods-view-tabs" role="tablist" aria-label="Installierte Inhalte">
                 <button class="modrinth-type-tab active" type="button" data-mods-view="mod" aria-selected="true">Mods</button>
-                <button class="modrinth-type-tab" type="button" data-mods-view="resourcepack" aria-selected="false">Ressourcenpakete</button>
+                <button class="modrinth-type-tab" type="button" data-mods-view="resourcepack" aria-selected="false">Resource packs</button>
                 <button class="modrinth-type-tab" type="button" data-mods-view="shader" aria-selected="false">Shader</button>
                 <button class="modrinth-type-tab" type="button" data-mods-view="datapack" aria-selected="false">Datapacks</button>
-                <button class="modrinth-type-tab" type="button" data-mods-view="hidden" aria-selected="false">Ausgeblendet</button>
+                <button class="modrinth-type-tab" type="button" data-mods-view="hidden" aria-selected="false">Hidden</button>
               </div>
               <div id="mods-drop-zone" class="mods-drop-zone" role="button" tabindex="0">
-                <strong>Mods hier ablegen</strong>
-                <span>JAR-Dateien</span>
+                <strong>Drop mods here</strong>
+                <span>JAR files</span>
               </div>
               <div id="mods-list" class="mods-list"></div>
             </section>
@@ -184,53 +197,87 @@
 
         <section id="modrinth" class="content-section">
           <div class="section-header">
-            <h2>Modrinth</h2>
+            <h2>Download</h2>
+            <div class="download-provider-switch" role="group" aria-label="Download provider">
+              <button class="download-provider-btn active" type="button" data-download-provider="modrinth" aria-pressed="true" title="Modrinth">
+                <img src="assets/icons/logo-modrinth.svg" alt=""><span>Modrinth</span>
+              </button>
+              <button class="download-provider-btn" type="button" data-download-provider="curseforge" aria-pressed="false" title="CurseForge">
+                <img src="assets/icons/logo-curseforge.svg" alt=""><span>CurseForge</span>
+              </button>
+            </div>
           </div>
 
-          <section class="modrinth-panel">
+          <section class="modrinth-panel" data-download-provider-panel="shared">
             <div class="panel-header-inline">
-              <h3 class="mods-subtitle">Mods herunterladen</h3>
-              <p id="modrinth-context-label" class="panel-context-text">Installiert in den Launcher-Standard.</p>
+              <h3 class="mods-subtitle">Download mods</h3>
+              <p id="modrinth-context-label" class="panel-context-text">Installs into the launcher default.</p>
             </div>
-            <div id="modrinth-type-tabs" class="modrinth-type-tabs" role="tablist" aria-label="Modrinth Typen">
+            <div id="modrinth-type-tabs" class="modrinth-type-tabs" role="tablist" aria-label="Modrinth types">
               <button class="modrinth-type-tab active" type="button" data-modrinth-type="mod" aria-selected="true">Mods</button>
               <button class="modrinth-type-tab" type="button" data-modrinth-type="modpack" aria-selected="false">Modpacks</button>
               <button class="modrinth-type-tab" type="button" data-modrinth-type="shader" aria-selected="false">Shader</button>
-              <button class="modrinth-type-tab" type="button" data-modrinth-type="resourcepack" aria-selected="false">Ressourcenpakete</button>
+              <button class="modrinth-type-tab" type="button" data-modrinth-type="resourcepack" aria-selected="false">Resource packs</button>
               <button class="modrinth-type-tab" type="button" data-modrinth-type="datapack" aria-selected="false">Datapacks</button>
             </div>
             <div class="modrinth-search-row">
               <div class="modrinth-search-box">
-                <input id="modrinth-search-input" class="input-field" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Auf Modrinth nach Fabric-Mods suchen...">
+                <input id="modrinth-search-input" class="input-field" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search Modrinth for Fabric mods...">
               </div>
-              <select id="modrinth-version-filter" class="input-field modrinth-version-filter is-hidden" aria-label="Modpack-Version filtern"></select>
-              <button id="modrinth-search-btn" class="btn btn-primary">Suchen</button>
+              <select id="modrinth-version-filter" class="input-field modrinth-version-filter is-hidden" aria-label="Filter modpack version"></select>
             </div>
-            <p id="modrinth-search-status" class="modrinth-status">Suche Mods passend zu deiner ausgewählten Fabric-Version.</p>
+            <div id="curseforge-key-settings" class="curseforge-key-settings hidden">
+              <label class="curseforge-key-label" for="curseforge-api-key">CurseForge API key</label>
+              <div class="modrinth-search-row">
+                <div class="modrinth-search-box"><input id="curseforge-api-key" class="input-field" type="password" autocomplete="off" placeholder="Paste API key"></div>
+                <button id="curseforge-save-key-btn" class="btn btn-secondary" type="button">Save key</button>
+              </div>
+              <p id="curseforge-key-status" class="modrinth-status">An approved API key is required.</p>
+              <button class="inline-link-button" type="button" data-open-url="https://console.curseforge.com/">Request a CurseForge API key</button>
+            </div>
+            <p id="modrinth-search-status" class="modrinth-status">Searches mods matching your selected Fabric version.</p>
+            <p id="content-install-status" class="modrinth-status" role="status" aria-live="polite" hidden></p>
             <div id="modrinth-results" class="mods-list modrinth-results"></div>
           </section>
         </section>
         <section id="packs" class="content-section">
           <div class="section-header">
-            <h2>Profile</h2>
+            <h2>Profiles</h2>
+            <button id="toggle-profile-create-btn" class="btn btn-primary" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="profile-create-panel">Create</button>
           </div>
 
           <div class="packs-layout">
-            <section class="pack-creator-card">
-              <h3>Neues Profil</h3>
-              <p class="pack-helper-text">Jedes Profil hat genau eine Fabric-Version und einen eigenen Mods-Ordner.</p>
-              <div class="pack-form">
-                <input id="pack-name-input" class="input-field" type="text" maxlength="40" placeholder="Profil-Name eingeben...">
-                <select id="pack-version-select" class="input-field"></select>
-                <button id="create-pack-btn" class="btn btn-primary">Profil erstellen</button>
-              </div>
-            </section>
+            <dialog id="profile-create-panel" class="pack-create-dialog" aria-labelledby="profile-create-title">
+              <section class="pack-creator-card">
+                <div class="pack-create-heading">
+                  <h3 id="profile-create-title">Create profile</h3>
+                  <button id="close-profile-create-btn" class="pack-create-close" type="button" aria-label="Close">×</button>
+                </div>
+                <div class="pack-form">
+                  <input id="pack-name-input" class="input-field" type="text" maxlength="40" placeholder="Enter profile name...">
+                  <select id="pack-version-select" class="input-field"></select>
+                  <label class="pack-mod-choice" for="pack-install-standard-mods">
+                    <input id="pack-install-standard-mods" type="checkbox">
+                    <span class="pack-mod-checkbox" aria-hidden="true"></span>
+                    <span class="pack-mod-choice-copy">
+                      <strong>Install all default mods</strong>
+                      <small>When unchecked, only Fabric API is installed.</small>
+                    </span>
+                  </label>
+                  <label class="pack-mod-choice" for="pack-install-x-client">
+                    <input id="pack-install-x-client" type="checkbox">
+                    <span class="pack-mod-checkbox" aria-hidden="true"></span>
+                    <span class="pack-mod-choice-copy">
+                      <strong>Install X-Client Performance</strong>
+                      <small>Installs only the X-Client Performance mod.</small>
+                    </span>
+                  </label>
+                  <button id="create-pack-btn" class="btn btn-primary">Create profile</button>
+                </div>
+              </section>
+            </dialog>
 
             <section class="pack-list-panel">
-              <div class="panel-header-inline">
-                <h3 class="mods-subtitle">Deine Profile</h3>
-                <p id="packs-status" class="panel-context-text">Launcher-Standard ist aktiv.</p>
-              </div>
               <div id="packs-list" class="packs-list"></div>
             </section>
           </div>
@@ -238,23 +285,23 @@
 
         <section id="servers" class="content-section">
           <div class="section-header">
-            <h2>Server</h2>
+            <h2>Servers</h2>
           </div>
 
           <div class="servers-layout">
             <section class="server-card">
-              <h3>Server speichern</h3>
+              <h3>Save servers</h3>
               <div class="server-form">
                 <input id="server-name-input" class="input-field" type="text" maxlength="42" placeholder="Name">
-                <input id="server-host-input" class="input-field" type="text" maxlength="253" placeholder="Adresse oder IP">
-                <button id="add-server-btn" class="btn btn-primary" type="button">Speichern</button>
+                <input id="server-host-input" class="input-field" type="text" maxlength="253" placeholder="Address or IP">
+                <button id="add-server-btn" class="btn btn-primary" type="button">Save</button>
               </div>
             </section>
 
             <section class="server-list-panel">
               <div class="panel-header-inline">
-                <h3 class="mods-subtitle">Favoriten</h3>
-                <p id="servers-status" class="panel-context-text">Noch keine Server geladen.</p>
+                <h3 class="mods-subtitle">Favorites</h3>
+                <p id="servers-status" class="panel-context-text">No servers loaded yet.</p>
               </div>
               <div id="servers-list" class="servers-list"></div>
             </section>
@@ -265,13 +312,13 @@
         <section id="hosting" class="content-section hosting-dashboard-section oracle-hosting-section local-hosting-section">
           <div class="hosting-hero">
             <div>
-              <span class="hosting-kicker">Lokaler Minecraft Java Server · direkte Verbindung</span>
-              <h2>Minecraft Hosting</h2>
-              <p id="hosted-server-status" class="panel-context-text">Serverstatus wird geladen...</p>
+              <span class="hosting-kicker">Local Minecraft Java server · direct connection</span>
+              <h2>Minecraft hosting</h2>
+              <p id="hosted-server-status" class="panel-context-text">Loading server status...</p>
             </div>
             <div class="section-actions hosting-hero-actions">
-              <button id="oracle-hosting-refresh-btn" class="btn btn-secondary btn-large" type="button">Aktualisieren</button>
-              <button id="hosted-server-create-btn" class="btn btn-primary btn-large" type="button">Server erstellen</button>
+              <button id="oracle-hosting-refresh-btn" class="btn btn-secondary btn-large" type="button">Refresh</button>
+              <button id="hosted-server-create-btn" class="btn btn-primary btn-large" type="button">Create server</button>
             </div>
           </div>
 
@@ -279,8 +326,8 @@
             <aside class="hosting-card hosting-server-sidebar" aria-label="Serverliste">
                 <div class="hosting-card-header">
                   <div>
-                    <h3>Deine Server</h3>
-                    <p id="hosted-server-list-status" class="panel-context-text">Noch keine Server geladen.</p>
+                    <h3>Your servers</h3>
+                    <p id="hosted-server-list-status" class="panel-context-text">No servers loaded yet.</p>
                   </div>
                 </div>
               <div id="hosted-server-list" class="hosting-server-list"></div>
@@ -293,10 +340,10 @@
                     <div>
                       <span id="hosting-status-pill" class="hosting-status-pill offline">Offline</span>
                       <h3 id="hosted-server-editor-title">Dashboard</h3>
-                      <p id="hosting-server-subtitle" class="panel-context-text">Wähle einen lokalen Server oder erstelle einen neuen.</p>
+                      <p id="hosting-server-subtitle" class="panel-context-text">Select a local server or create a new one.</p>
                     </div>
                     <div class="server-actions hosting-power-actions">
-                      <button id="hosted-server-start-btn" class="btn btn-success btn-large" type="button">Starten &amp; Online</button>
+                      <button id="hosted-server-start-btn" class="btn btn-success btn-large" type="button">Start &amp; go online</button>
                       <button id="hosted-server-restart-btn" class="btn btn-secondary btn-large" type="button">Neustart</button>
                     </div>
                   </div>
@@ -305,9 +352,9 @@
                     <div class="address-display">
                       <label class="field-label">Adresse</label>
                       <div class="address-box">
-                        <strong id="hosted-server-address">Nicht gestartet</strong>
+                        <strong id="hosted-server-address">Not started</strong>
                         <span id="direct-connection-status" class="direct-connection-status offline">Offline</span>
-                        <button id="hosted-server-copy-address-btn" class="btn btn-compact" type="button" title="Adresse kopieren">Kopieren</button>
+                        <button id="hosted-server-copy-address-btn" class="btn btn-compact" type="button" title="Copy address">Copy</button>
                         <button id="hosted-server-router-btn" class="btn btn-compact hidden" type="button">Automatisch freigeben</button>
                       </div>
                       <p id="hosted-server-fallback-address" class="server-host-ip"></p>
@@ -322,12 +369,12 @@
                 <section class="hosting-card live-players-card">
                   <div class="hosting-card-header">
                     <div>
-                      <h3>Live-Spieler</h3>
-                      <p id="hosting-players-summary" class="panel-context-text">Spieler werden über die Konsole erkannt.</p>
+                      <h3>Live players</h3>
+                      <p id="hosting-players-summary" class="panel-context-text">Players are detected through the console.</p>
                     </div>
                     <div class="hosting-toolbar">
-                      <input id="hosting-player-search" class="input-field" type="search" placeholder="Spieler suchen">
-                      <select id="hosting-player-sort" class="input-field" aria-label="Spieler sortieren">
+                      <input id="hosting-player-search" class="input-field" type="search" placeholder="Search players">
+                      <select id="hosting-player-sort" class="input-field" aria-label="Sort players">
                         <option value="name">Name</option>
                         <option value="ping">Ping</option>
                         <option value="time">Spielzeit</option>
@@ -340,18 +387,18 @@
                 <section class="hosting-card moderation-card">
                   <div class="hosting-card-header">
                     <div>
-                      <h3>Dateien und Backups</h3>
-                      <p class="panel-context-text">Plugins, Welten und Sicherungen im Serverordner.</p>
+                      <h3>Files and backups</h3>
+                      <p class="panel-context-text">Plugins, worlds, and backups in the server folder.</p>
                     </div>
                     <div class="server-actions">
-                      <button id="hosting-open-folder-btn" class="btn btn-secondary" type="button">Ordner öffnen</button>
-                      <button id="hosting-create-backup-btn" class="btn btn-secondary" type="button">Backup erstellen</button>
+                      <button id="hosting-open-folder-btn" class="btn btn-secondary" type="button">Open folder</button>
+                      <button id="hosting-create-backup-btn" class="btn btn-secondary" type="button">Create backup</button>
                     </div>
                   </div>
                   <div class="hosting-ban-tools">
                     <input id="hosting-plugin-upload-input" class="input-field" type="file" multiple accept=".jar">
                     <input id="hosting-backup-restore-input" class="input-field" type="text" placeholder="Backup-Dateiname wiederherstellen">
-                    <button id="hosting-restore-backup-btn" class="btn btn-secondary" type="button">Wiederherstellen</button>
+                    <button id="hosting-restore-backup-btn" class="btn btn-secondary" type="button">Restore</button>
                   </div>
                   <div id="hosting-file-list" class="hosting-history-list"></div>
                 </section>
@@ -361,11 +408,11 @@
                 <div class="hosting-card-header">
                   <div>
                     <h3>Live-Konsole</h3>
-                    <p class="panel-context-text">systemd-Logs, Paper-Konsole und RCON-Befehle.</p>
+                    <p class="panel-context-text">systemd logs, Paper console, and RCON commands.</p>
                   </div>
                   <input id="hosting-console-search" class="input-field" type="search" placeholder="Konsole durchsuchen">
                 </div>
-                <pre id="hosted-server-console" class="server-host-console">Noch keine Konsolen-Ausgabe.</pre>
+                <pre id="hosted-server-console" class="server-host-console">No console output yet.</pre>
                 <div class="server-command-row">
                   <input id="hosted-server-command-input" class="input-field" type="text" maxlength="160" placeholder="Befehl senden, z.B. list">
                   <button id="hosted-server-command-send-btn" class="btn btn-primary" type="button">Senden</button>
@@ -375,14 +422,14 @@
               <section class="hosting-card hosting-settings-card">
                 <div class="hosting-card-header">
                   <div>
-                    <h3 id="hosted-server-settings-title">Server erstellen und konfigurieren</h3>
-                    <p class="panel-context-text">Paper wird automatisch heruntergeladen, EULA wird akzeptiert.</p>
+                    <h3 id="hosted-server-settings-title">Create and configure server</h3>
+                    <p class="panel-context-text">Paper is downloaded automatically and the EULA is accepted.</p>
                   </div>
                   <div class="server-actions">
-                    <button id="hosted-server-final-create-btn" class="btn btn-primary" type="button">Server erstellen</button>
-                    <button id="hosted-server-cancel-create-btn" class="btn btn-secondary" type="button">Abbrechen</button>
-                    <button id="hosted-server-save-btn" class="btn btn-primary" type="button">Speichern</button>
-                    <button id="hosted-server-delete-btn" class="btn btn-danger" type="button">Löschen</button>
+                    <button id="hosted-server-final-create-btn" class="btn btn-primary" type="button">Create server</button>
+                    <button id="hosted-server-cancel-create-btn" class="btn btn-secondary" type="button">Cancel</button>
+                    <button id="hosted-server-save-btn" class="btn btn-primary" type="button">Save</button>
+                    <button id="hosted-server-delete-btn" class="btn btn-danger" type="button">Delete</button>
                   </div>
                 </div>
 
@@ -407,7 +454,7 @@
                   </div>
 
                   <details class="hosting-server-advanced">
-                    <summary>Server-Einstellungen</summary>
+                    <summary>Server settings</summary>
                     <div class="form-row">
                       <div class="form-group hidden">
                         <label class="field-label" for="hosted-server-edition-select">Edition</label>
@@ -422,14 +469,14 @@
                         </select>
                       </div>
                       <div class="form-group">
-                        <label class="field-label" for="hosted-server-java-input">Java-Version</label>
+                        <label class="field-label" for="hosted-server-java-input">Java version</label>
                         <select id="hosted-server-java-input" class="input-field">
                           <option value="21" selected>Java 21</option>
                           <option value="17">Java 17</option>
                         </select>
                       </div>
                       <div class="form-group">
-                        <label class="field-label" for="hosted-server-max-players-input">Max. Spieler</label>
+                        <label class="field-label" for="hosted-server-max-players-input">Max. players</label>
                         <input id="hosted-server-max-players-input" class="input-field" type="number" min="1" max="100" step="1" value="20">
                       </div>
                       <div class="form-group">
@@ -476,7 +523,7 @@
                   <div class="server-host-toggles">
                     <label class="checkbox-row" for="hosted-server-pvp-checkbox">
                       <input id="hosted-server-pvp-checkbox" type="checkbox" checked>
-                      <span>PVP aktiviert</span>
+                      <span>PVP enabled</span>
                     </label>
                     <label class="checkbox-row" for="hosted-server-whitelist-checkbox">
                       <input id="hosted-server-whitelist-checkbox" type="checkbox">
@@ -496,11 +543,11 @@
                     </label>
                     <label class="checkbox-row" for="hosted-server-nether-checkbox">
                       <input id="hosted-server-nether-checkbox" type="checkbox" checked>
-                      <span>Nether aktiviert</span>
+                      <span>Nether enabled</span>
                     </label>
                     <label class="checkbox-row" for="hosted-server-end-checkbox">
                       <input id="hosted-server-end-checkbox" type="checkbox" checked>
-                      <span>End aktiviert</span>
+                      <span>End enabled</span>
                     </label>
                     <label class="checkbox-row server-host-eula" for="hosted-server-eula-checkbox">
                       <input id="hosted-server-eula-checkbox" type="checkbox" checked>
@@ -514,69 +561,39 @@
           </div>
         </section>
 
-        <section id="admin" class="content-section admin-panel-section" aria-label="Admin Panel">
-          <div class="section-header admin-panel-header">
-            <div><span class="admin-panel-kicker">OWNER ONLY</span><h2>Admin Panel</h2><p class="panel-context-text">X Client Spieler und freigegebene Owner-Funktionen.</p></div>
-            <button id="admin-refresh-btn" class="btn btn-secondary" type="button">Aktualisieren</button>
-          </div>
-          <div class="admin-toolbar">
-            <input id="admin-player-search" class="input-field" type="search" placeholder="Spieler suchen..." autocomplete="off">
-            <span id="admin-player-count" class="admin-player-count">0 Spieler</span>
-          </div>
-          <div id="admin-player-list" class="admin-player-list"><p class="admin-empty-state">Spieler werden geladen...</p></div>
-        </section>
-
-        <section id="accounts" class="content-section">
-          <div class="section-header">
-            <h2>Accounts</h2>
-            <div class="section-actions">
-              <button id="add-microsoft-account-btn" class="btn btn-primary" type="button">Microsoft hinzufügen</button>
-            </div>
-          </div>
-
-          <div class="accounts-layout">
-            <section class="account-card">
-              <h3>Offline-Account</h3>
-              <div class="account-form">
-                <input id="offline-account-name-input" class="input-field" type="text" maxlength="16" placeholder="Spielername">
-                <button id="add-offline-account-btn" class="btn btn-secondary" type="button">Offline hinzufügen</button>
-              </div>
-            </section>
-
-            <section class="account-list-panel">
-              <div class="panel-header-inline">
-                <h3 class="mods-subtitle">Gespeicherte Accounts</h3>
-                <p id="accounts-status" class="panel-context-text">Noch keine Accounts geladen.</p>
-              </div>
-              <div id="accounts-list" class="accounts-list"></div>
-            </section>
-          </div>
-        </section>
-
         <section id="skins" class="content-section">
           <div class="section-header">
-            <h2>Skin Auswahl</h2>
-            <div class="section-actions">
-              <button id="choose-skin-btn" class="btn btn-primary">Skin importieren</button>
+            <div>
+              <h2>Skin selection</h2>
+              <p class="skins-section-subtitle">Select and manage skins.</p>
             </div>
           </div>
 
           <div class="skin-layout">
             <div class="skin-card skin-preview-card">
-              <div class="skin-preview-head-wrap">
-                <canvas id="skin-preview-canvas" class="skin-front-preview hidden" aria-hidden="true"></canvas>
-                <div id="skin-preview-empty" class="skin-preview-empty">Kein aktiver Skin</div>
-              </div>
+              <div class="skin-simple-grid">
+                <section class="skin-current-panel">
+                  <div class="skin-panel-heading">
+                    <h3>Current skin</h3>
+                  </div>
 
-              <p id="skin-status" class="skin-status">Noch kein Skin ausgewählt.</p>
+                  <div class="skin-preview-head-wrap">
+                    <canvas id="skin-preview-canvas" class="skin-front-preview hidden" aria-hidden="true"></canvas>
+                    <div id="skin-preview-empty" class="skin-preview-empty">No active skin</div>
+                  </div>
 
-              <div class="skin-actions">
-                <button id="clear-skin-btn" class="btn btn-secondary" disabled>Aktiven Skin entfernen</button>
-              </div>
+                  <div class="skin-actions">
+                    <button id="choose-skin-btn" class="btn btn-primary">Import skin</button>
+                  </div>
+                </section>
 
-              <div class="saved-skins-panel">
-                <h4>Gespeicherte Skins</h4>
-                <div id="skins-list" class="skins-list"></div>
+                <section class="saved-skins-panel">
+                  <div class="saved-skins-heading">
+                    <h4>My skins</h4>
+                    <span class="saved-skins-count"><strong id="saved-skins-count">0</strong> Skins</span>
+                  </div>
+                  <div id="skins-list" class="skins-list"></div>
+                </section>
               </div>
             </div>
 
@@ -610,16 +627,16 @@
         <section id="settings" class="content-section">
           <div class="section-header settings-section-header">
             <div>
-              <h2>Einstellungen</h2>
-              <p class="settings-section-subtitle">Design, Verhalten, Wartung und Speicherorte auf einen Blick.</p>
+              <h2>Settings</h2>
+              <p class="settings-section-subtitle">Theme, behavior, maintenance, and folders at a glance.</p>
             </div>
           </div>
 
           <nav class="settings-overview" aria-label="Einstellungsbereiche">
-            <a href="#settings-appearance">Darstellung</a>
-            <a href="#settings-automation">Verhalten &amp; Updates</a>
-            <a href="#settings-maintenance">Hilfe &amp; Wartung</a>
-            <a href="#settings-storage">Speicherorte</a>
+            <a href="#settings-appearance">Appearance</a>
+            <a href="#settings-automation">Behavior &amp; updates</a>
+            <a href="#settings-maintenance">Help &amp; maintenance</a>
+            <a href="#settings-storage">Folders</a>
             <a href="#settings-extras">Extras</a>
             <a href="#settings-cleanup">Cleanup</a>
           </nav>
@@ -629,53 +646,60 @@
               <div class="settings-group-header">
                 <span class="settings-group-index">01</span>
                 <div>
-                  <h3>Darstellung</h3>
-                  <p>Optik und Sound des Launchers.</p>
+                  <h3>Appearance</h3>
+                  <p>Launcher visuals and sound.</p>
                 </div>
               </div>
 
               <div class="settings-grid">
-                <article class="setting-item setting-item-wide">
+                <article class="setting-item setting-item-wide" id="background-mode-settings">
                   <div class="setting-heading">
-                    <h4>Design-Farbe</h4>
-                    <p>Primärfarbe für Akzente, Buttons und Markierungen.</p>
+                    <h4>Background</h4>
                   </div>
+                  <div class="background-mode-options" role="group" aria-label="Launcher background">
+                    <button class="setting-option-button" type="button" data-background-animation="minecraft">Minecraft</button>
+                  </div>
+                  <div id="theme-picker" class="seasonal-theme-picker" role="group" aria-label="Background styles">
+                    <div class="setting-heading">
+                      <h4>Backgrounds</h4>
+                    </div>
+                    <label class="setting-toggle" for="seasonal-auto-toggle">
+                      <input type="checkbox" id="seasonal-auto-toggle">
+                      <span class="setting-toggle-copy"><strong>Choose automatically</strong><small>Use the current season and Christmas in December.</small></span>
+                      <span class="setting-switch" aria-hidden="true"></span>
+                    </label>
+                    <div id="theme-options" class="theme-options" role="group" aria-label="Background options"></div>
+                  </div>
+                </article>
 
-                  <label class="setting-toggle appearance-mode-toggle">
-                    <input type="checkbox" id="appearance-mode-toggle">
-                    <span class="setting-toggle-copy">
-                      <strong>Hellmodus</strong>
-                      <small id="appearance-mode-status">Dunkelmodus aktiv</small>
-                    </span>
-                    <span class="theme-mode-icon" aria-hidden="true">
-                      <span class="theme-mode-icon-sun"></span>
-                      <span class="theme-mode-icon-moon"></span>
-                    </span>
-                    <span class="setting-switch" aria-hidden="true"></span>
-                  </label>
+                <article class="setting-item setting-item-wide" id="theme-color-settings">
+                  <div class="setting-heading">
+                    <h4>Theme color</h4>
+                    <p>Primary color for accents, buttons, and highlights.</p>
+                  </div>
 
                   <label class="setting-toggle rgb-mode-toggle">
                     <input type="checkbox" id="rgb-mode-toggle">
                     <span class="setting-toggle-copy">
-                      <strong>RGB-Modus</strong>
-                      <small>Farben wechseln automatisch durch das Spektrum.</small>
+                      <strong>RGB mode</strong>
+                      <small>Colors cycle automatically through the spectrum.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
 
                   <div class="rgb-sliders">
                     <div class="slider-group">
-                      <label for="red-slider">Rot: <span id="red-value">0</span></label>
+                      <label for="red-slider">Red: <span id="red-value">0</span></label>
                       <input type="range" id="red-slider" class="rgb-slider" min="0" max="255" value="0">
                     </div>
 
                     <div class="slider-group">
-                      <label for="green-slider">Grün: <span id="green-value">255</span></label>
+                      <label for="green-slider">Green: <span id="green-value">217</span></label>
                       <input type="range" id="green-slider" class="rgb-slider" min="0" max="255" value="217">
                     </div>
 
                     <div class="slider-group">
-                      <label for="blue-slider">Blau: <span id="blue-value">255</span></label>
+                      <label for="blue-slider">Blue: <span id="blue-value">255</span></label>
                       <input type="range" id="blue-slider" class="rgb-slider" min="0" max="255" value="255">
                     </div>
 
@@ -685,51 +709,14 @@
                   <label class="setting-toggle skin-color-toggle">
                     <input type="checkbox" id="skin-color-sync-toggle">
                     <span class="setting-toggle-copy">
-                      <strong>Farbe vom aktiven Skin übernehmen</strong>
-                      <small>Der Launcher nutzt automatisch eine passende Skin-Farbe.</small>
+                      <strong>Use color from active skin</strong>
+                      <small>The launcher automatically uses a matching skin color.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
 
                 </article>
 
-                <article class="setting-item">
-                  <div class="setting-heading">
-                    <h4>Sound</h4>
-                    <p>Feedback beim Klicken und Bedienen.</p>
-                  </div>
-                  <div class="sound-controls">
-                    <label class="setting-toggle-row" for="click-sound-enabled">
-                      <span>Klicksounds aktiv</span>
-                      <input id="click-sound-enabled" type="checkbox" checked>
-                    </label>
-                    <div class="slider-group">
-                      <label for="sound-volume-slider">Lautstärke: <span id="sound-volume-value">4%</span></label>
-                      <input type="range" id="sound-volume-slider" class="rgb-slider" min="0" max="100" value="4">
-                    </div>
-
-                    <div class="sound-select-row">
-                      <label class="sound-select-label" for="click-sound-select">
-                        Klick Sound
-                        <select id="click-sound-select" class="input-field">
-                          <option value="alpaca">Alpaca Switch</option>
-                          <option value="blackink">Gateron Black Ink</option>
-                          <option value="bluealps">Blue Alps</option>
-                          <option value="boxnavy">Box Navy</option>
-                          <option value="cream">NK Cream</option>
-                          <option value="holypanda">Holy Panda</option>
-                          <option value="mxblack">Cherry MX Black</option>
-                          <option value="mxblue">Cherry MX Blue</option>
-                          <option value="mxbrown">Cherry MX Brown</option>
-                          <option value="redink">Gateron Red Ink</option>
-                          <option value="topre">Topre</option>
-                          <option value="turquoise">Turquoise Tealios</option>
-                        </select>
-                      </label>
-                      <button id="sound-preview-btn" class="btn btn-secondary" type="button" data-skip-click-sound="true">Anhören</button>
-                    </div>
-                  </div>
-                </article>
               </div>
             </section>
 
@@ -737,18 +724,29 @@
               <div class="settings-group-header">
                 <span class="settings-group-index">02</span>
                 <div>
-                  <h3>Verhalten &amp; Updates</h3>
-                  <p>Automatische Abläufe an einem Ort.</p>
+                  <h3>Behavior &amp; updates</h3>
+                  <p>Automatic behavior in one place.</p>
                 </div>
               </div>
 
               <div class="settings-grid settings-grid-compact">
                 <article class="setting-item setting-toggle-card">
                   <label class="setting-toggle">
+                    <input type="checkbox" id="minimize-launcher-on-minecraft-start" checked>
+                    <span class="setting-toggle-copy">
+                      <strong>Minimize launcher after Minecraft starts</strong>
+                      <small>Minimizes the launcher once Minecraft has started successfully.</small>
+                    </span>
+                    <span class="setting-switch" aria-hidden="true"></span>
+                  </label>
+                </article>
+
+                <article class="setting-item setting-toggle-card">
+                  <label class="setting-toggle">
                     <input type="checkbox" id="auto-update-mods" checked>
                     <span class="setting-toggle-copy">
-                      <strong>Mods automatisch updaten</strong>
-                      <small>Verwaltete Mods werden beim Prüfen aktuell gehalten.</small>
+                      <strong>Update mods automatically</strong>
+                      <small>Managed mods stay current when checked.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
@@ -758,8 +756,8 @@
                   <label class="setting-toggle">
                     <input type="checkbox" id="require-dropped-mod-approval" checked>
                     <span class="setting-toggle-copy">
-                      <strong>Eigene Mods einzeln akzeptieren</strong>
-                      <small>Unbekannte Drag-and-drop-JARs landen zuerst ausgeschaltet in der Modliste.</small>
+                      <strong>Approve custom mods one by one</strong>
+                      <small>Unknown drag-and-drop JARs are added disabled first.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
@@ -769,89 +767,106 @@
                   <label class="setting-toggle">
                     <input type="checkbox" id="automatic-updates-toggle" checked>
                     <span class="setting-toggle-copy">
-                      <strong>Launcher automatisch aktualisieren</strong>
-                      <small>Prüft und lädt Updates im Hintergrund. Die Installation startet erst nach deiner Bestätigung.</small>
+                      <strong>Update launcher automatically</strong>
+                      <small>Checks and installs updates before the launcher starts.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
-                  <p id="launcher-update-status">Automatische Updates sind aktiv.</p>
+                  <p id="launcher-update-status">Automatic updates are enabled.</p>
                   <div class="settings-actions">
-                    <button id="check-launcher-update-btn" class="btn btn-secondary" type="button">Jetzt prüfen</button>
-                    <button id="install-launcher-update-btn" class="btn btn-primary hidden" type="button">Neu starten &amp; installieren</button>
+                    <button id="install-launcher-update-btn" class="btn btn-primary hidden" type="button">Restart &amp; install</button>
                   </div>
+                </article>
+              </div>
+            </section>
+
+            <section id="settings-performance" class="settings-group">
+              <div class="settings-group-header">
+                <span class="settings-group-index">03</span>
+                <div>
+                  <h3>Performance</h3>
+                  <p>Reduces startup load and uses 2D skin previews.</p>
+                </div>
+              </div>
+
+              <div class="settings-grid settings-grid-compact">
+                <article class="setting-item setting-item-wide">
+                  <label class="setting-toggle">
+                    <input type="checkbox" id="low-performance-mode-toggle">
+                    <span class="setting-toggle-copy">
+                      <strong>Low Performance Mode</strong>
+                      <small>Uses 2D skin previews and loads mods and profiles when you open their tab.</small>
+                    </span>
+                    <span class="setting-switch" aria-hidden="true"></span>
+                  </label>
+                  <p id="low-performance-mode-status" class="panel-context-text">3D previews and full loading are enabled.</p>
                 </article>
               </div>
             </section>
 
             <section id="settings-maintenance" class="settings-group">
               <div class="settings-group-header">
-                <span class="settings-group-index">03</span>
+                <span class="settings-group-index">04</span>
                 <div>
-                  <h3>Hilfe &amp; Wartung</h3>
-                  <p>Probleme prüfen oder die Einführung erneut ansehen.</p>
+                  <h3>Help &amp; maintenance</h3>
+                  <p>Check problems or replay the introduction.</p>
                 </div>
               </div>
 
               <div class="settings-grid">
                 <article class="setting-item">
                   <div class="setting-heading">
-                    <h4>Diagnose</h4>
-                    <p id="diagnostics-status">Logs und Integritätsprüfung bereit.</p>
+                    <h4>Diagnostics</h4>
+                    <p id="diagnostics-status">Logs and integrity check ready.</p>
                   </div>
                   <label class="setting-toggle setting-toggle-inline">
                     <input type="checkbox" id="debug-mode-toggle">
                     <span class="setting-toggle-copy">
-                      <strong>Debug-Modus</strong>
-                      <small>Schreibt ausführlichere Logs.</small>
+                      <strong>Debug mode</strong>
+                      <small>Writes more detailed logs.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
                   <div class="settings-actions">
-                    <button id="run-diagnostics-btn" class="btn btn-secondary" type="button">Diagnose ausführen</button>
-                    <button id="open-diagnostics-folder-btn" class="btn btn-secondary" type="button">Logs öffnen</button>
+                    <button id="run-diagnostics-btn" class="btn btn-secondary" type="button">Run diagnostics</button>
+                    <button id="open-diagnostics-folder-btn" class="btn btn-secondary" type="button">Open logs</button>
                   </div>
                 </article>
 
-                <article class="setting-item">
-                  <div class="setting-heading">
-                    <h4>Tutorial</h4>
-                    <p>Starte die geführte Erklärung des Launchers erneut.</p>
-                  </div>
-                  <button id="replay-tutorial-btn" class="btn btn-secondary" type="button">Tutorial nochmal spielen</button>
-                </article>
+
 
               </div>
             </section>
 
             <section id="settings-storage" class="settings-group">
               <div class="settings-group-header">
-                <span class="settings-group-index">04</span>
+                <span class="settings-group-index">05</span>
                 <div>
-                  <h3>Speicherorte</h3>
-                  <p>Ordner und Pfade, die der Launcher verwendet.</p>
+                  <h3>Folders</h3>
+                  <p>Folders and paths used by the launcher.</p>
                 </div>
               </div>
 
               <div class="settings-grid">
                 <article class="setting-item">
                   <div class="setting-heading">
-                    <h4>Windows Name</h4>
-                    <p id="minecraft-path" class="setting-path">Wird geladen...</p>
+                    <h4>Windows name</h4>
+                    <p id="minecraft-path" class="setting-path">Loading...</p>
                   </div>
                   <div class="setting-field-row">
-                    <input id="minecraft-windows-user-input" class="input-field" type="text" maxlength="80" placeholder="Windows Benutzername">
-                    <button id="change-path-btn" class="btn btn-secondary" disabled>Namen speichern</button>
+                    <input id="minecraft-windows-user-input" class="input-field" type="text" maxlength="80" placeholder="Windows user name">
+                    <button id="change-path-btn" class="btn btn-secondary" disabled>Save name</button>
                   </div>
                 </article>
 
                 <article class="setting-item">
                   <div class="setting-heading">
-                    <h4>Standard Mods-Ordner</h4>
-                    <p id="standard-mods-path" class="setting-path">Wird geladen...</p>
+                    <h4>Default mods folder</h4>
+                    <p id="standard-mods-path" class="setting-path">Loading...</p>
                   </div>
                   <div class="settings-actions">
-                    <button id="choose-standard-mods-path-btn" class="btn btn-secondary" type="button">Ordner wählen</button>
-                    <button id="reset-standard-mods-path-btn" class="btn btn-secondary" type="button">Zurücksetzen</button>
+                    <button id="choose-standard-mods-path-btn" class="btn btn-secondary" type="button">Choose folder</button>
+                    <button id="reset-standard-mods-path-btn" class="btn btn-secondary" type="button">Reset</button>
                   </div>
                 </article>
               </div>
@@ -859,7 +874,7 @@
 
             <section id="settings-extras" class="settings-group">
               <div class="settings-group-header">
-                <span class="settings-group-index">05</span>
+                <span class="settings-group-index">06</span>
                 <div>
                   <h3>Extras</h3>
                   <p>Optional launcher features.</p>
@@ -867,16 +882,30 @@
               </div>
 
               <div class="settings-grid settings-grid-compact">
+                <article id="curseforge-beta-setting" class="setting-item setting-item-wide">
+                  <div class="setting-heading">
+                    <h4>CurseForge <span class="beta-badge">BETA</span></h4>
+                    <p id="curseforge-beta-status">CurseForge is disabled.</p>
+                  </div>
+                  <label class="setting-toggle setting-toggle-inline">
+                    <input type="checkbox" id="curseforge-beta-toggle">
+                    <span class="setting-toggle-copy">
+                      <strong>CurseForge aktivieren</strong>
+                      <small>Enables CurseForge search and installation in Downloads.</small>
+                    </span>
+                    <span class="setting-switch" aria-hidden="true"></span>
+                  </label>
+                </article>
                 <article id="hosting-beta-setting" class="setting-item setting-item-wide hidden">
                   <div class="setting-heading">
                     <h4>Hosting Tab</h4>
-                    <p id="hosting-beta-status">Hosting ist ausgeschaltet.</p>
+                    <p id="hosting-beta-status">Hosting is disabled.</p>
                   </div>
                   <label id="hosting-beta-toggle-row" class="setting-toggle setting-toggle-inline">
                     <input type="checkbox" id="hosting-beta-toggle">
                     <span class="setting-toggle-copy">
                       <strong>Hosting anzeigen</strong>
-                      <small>Blendet den Hosting-Tab in der Seitenleiste ein oder aus.</small>
+                      <small>Shows or hides the Hosting tab in the sidebar.</small>
                     </span>
                     <span class="setting-switch" aria-hidden="true"></span>
                   </label>
@@ -884,12 +913,12 @@
 
                 <article class="setting-item setting-item-wide">
                   <div class="setting-heading">
-                    <h4>Minecraft Copyright &amp; Danksagungen</h4>
-                    <p>X Client ist ein unabhängiger, inoffizieller Client und steht in keiner Verbindung zu Mojang oder Microsoft.</p>
+                    <h4>Minecraft copyright &amp; attribution</h4>
+                    <p>X Launcher is an independent, unofficial client and is not affiliated with Mojang or Microsoft.</p>
                   </div>
                   <div class="settings-actions">
-                    <button class="btn btn-secondary" type="button" data-open-url="https://www.minecraft.net/de-de/attribution">Minecraft Danksagungen</button>
-                    <button class="btn btn-secondary" type="button" data-open-url="https://www.minecraft.net/de-de/attribution/third-party-notices">Hinweise zu Drittanbietern</button>
+                    <button class="btn btn-secondary" type="button" data-open-url="https://www.minecraft.net/de-de/attribution">Minecraft attribution</button>
+                    <button class="btn btn-secondary" type="button" data-open-url="https://www.minecraft.net/de-de/attribution/third-party-notices">Third-party notices</button>
                   </div>
                 </article>
 
@@ -898,7 +927,7 @@
 
             <section id="settings-cleanup" class="settings-group settings-group-danger">
               <div class="settings-group-header">
-                <span class="settings-group-index">06</span>
+                <span class="settings-group-index">07</span>
                 <div>
                   <h3>Cleanup</h3>
                   <p>Dangerous cleanup actions for mod files.</p>
@@ -919,14 +948,14 @@
     </div>
   </div>
 
-  <div id="loading-overlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-label="Aktion läuft" aria-hidden="true">
-    <button id="loading-dismiss-btn" class="loading-dismiss-btn" type="button" aria-label="Ladebildschirm schließen" title="Ladebildschirm schließen">&times;</button>
+  <div id="loading-overlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-label="Wird geladen" aria-hidden="true">
+    <button id="loading-dismiss-btn" class="loading-dismiss-btn" type="button" aria-label="Close loading screen" title="Close loading screen">&times;</button>
     <div class="loader-shell">
       <svg class="action-spinner" width="65" height="65" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle class="action-spinner-path" fill="none" stroke-width="6" stroke-linecap="round" cx="33" cy="33" r="30"></circle>
       </svg>
       <div class="loader-brand-stack" aria-hidden="true">
-        <div class="loader-brand">X Client</div>
+        <div class="loader-brand">X Launcher</div>
       </div>
       <div class="loader-welcome-line" aria-live="polite">
         <span class="loader-welcome" hidden>Welcome back</span>
@@ -934,7 +963,7 @@
       </div>
       <div class="loader-work" aria-live="polite">
         <div class="loader-status-row">
-          <span id="loading-text">Launcher wird vorbereitet...</span>
+          <span id="loading-text">Preparing launcher...</span>
           <span id="loading-percent">0%</span>
         </div>
         <div class="loader-progress-track" aria-hidden="true">
@@ -944,12 +973,12 @@
     </div>
   </div>
 
-  <div id="update-overlay" class="update-overlay hidden" role="status" aria-live="assertive" aria-label="Launcher Update läuft" aria-hidden="true">
+  <div id="update-overlay" class="update-overlay hidden" role="status" aria-live="assertive" aria-label="Launcher update in progress" aria-hidden="true">
     <div class="update-shell">
       <div class="update-heading">
-        <span id="update-version-label" class="update-version-label">Launcher-Update</span>
-        <h2 id="update-title">Update wird vorbereitet</h2>
-        <p id="update-message">Bitte den Launcher geöffnet lassen. Die neue Version wird automatisch installiert.</p>
+        <span id="update-version-label" class="update-version-label">Launcher update</span>
+        <h2 id="update-title">Preparing update</h2>
+        <p id="update-message">Please keep the launcher open. The new version will be installed automatically.</p>
       </div>
       <div class="update-progress-row">
         <div class="update-progress-track" aria-hidden="true">
@@ -960,16 +989,43 @@
     </div>
   </div>
 
+  <div id="offline-account-modal" class="confirm-modal offline-account-modal hidden" role="dialog" aria-modal="true" aria-labelledby="offline-account-modal-title" aria-describedby="offline-account-modal-description">
+    <form class="offline-account-dialog" onsubmit="return false">
+      <h2 id="offline-account-modal-title">Offline-Spieler festlegen</h2>
+      <p id="offline-account-modal-description">Choose a name for your offline player.</p>
+      <label for="offline-login-name-input">Offline player name</label>
+      <input id="offline-login-name-input" class="input-field" type="text" maxlength="16" minlength="3" autocomplete="off" placeholder="Player name">
+      <div class="offline-account-actions">
+        <button id="offline-account-modal-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="offline-account-modal-confirm-btn" class="btn btn-primary" type="button">Offline-Account erstellen</button>
+      </div>
+    </form>
+  </div>
+
   <div id="confirm-modal" class="confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <div class="confirm-box">
       <div class="confirm-icon" aria-hidden="true">!</div>
       <div class="confirm-content">
-        <h3 id="confirm-title">Aktion bestätigen</h3>
-        <p id="confirm-message">Bist du sicher?</p>
+        <h3 id="confirm-title">Confirm action</h3>
+        <p id="confirm-message">Are you sure?</p>
       </div>
       <div class="confirm-actions">
-        <button id="confirm-cancel-btn" class="btn btn-secondary" type="button">Abbrechen</button>
-        <button id="confirm-ok-btn" class="btn btn-danger" type="button">Bestätigen</button>
+        <button id="confirm-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="confirm-ok-btn" class="btn btn-danger" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="xclient-install-modal" class="confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="xclient-install-title" aria-describedby="xclient-install-description">
+    <div class="confirm-box xclient-install-box">
+      <div class="confirm-icon" aria-hidden="true">X</div>
+      <div class="confirm-content">
+        <h3 id="xclient-install-title">X-Client mod available</h3>
+        <p id="xclient-install-description">A compatible X-Client Performance build is available for this profile. Install it now?</p>
+      </div>
+      <div class="confirm-actions">
+        <button id="xclient-install-later-btn" class="btn btn-secondary" type="button">Install later</button>
+        <button id="xclient-install-now-btn" class="btn btn-primary" type="button">Install now</button>
       </div>
     </div>
   </div>
@@ -1043,11 +1099,11 @@
       <div class="confirm-icon" aria-hidden="true">R</div>
       <div class="confirm-content">
         <h3 id="router-password-title">Swisscom Internet-Box verbinden</h3>
-        <p>Gib das Admin-Passwort deiner Internet-Box ein. Es wird nicht gespeichert.</p>
+        <p>Enter the administrator password for your router. It will not be saved.</p>
         <input id="router-password-input" class="input-field" type="password" autocomplete="current-password" placeholder="Router-Admin-Passwort">
       </div>
       <div class="confirm-actions">
-        <button id="router-password-cancel-btn" class="btn btn-secondary" type="button">Abbrechen</button>
+        <button id="router-password-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
         <button id="router-password-ok-btn" class="btn btn-primary" type="button">Automatisch freigeben</button>
       </div>
     </div>
@@ -1057,69 +1113,67 @@
     <div class="confirm-box skin-variant-box">
       <div class="confirm-icon" aria-hidden="true">S</div>
       <div class="confirm-content">
-        <h3 id="skin-variant-title">Skin-Modell wählen</h3>
-        <p id="skin-variant-message">Wähle zuerst, ob dein Skin Slim oder Wide verwenden soll.</p>
+        <h3 id="skin-variant-title">Choose skin model</h3>
+        <p id="skin-variant-message">Choose whether your skin should use Slim or Wide first.</p>
       </div>
       <div class="skin-variant-actions">
         <button id="skin-variant-slim-btn" class="btn btn-primary" type="button">Slim</button>
         <button id="skin-variant-wide-btn" class="btn btn-secondary" type="button">Wide</button>
       </div>
-      <button id="skin-variant-cancel-btn" class="btn btn-secondary skin-variant-cancel" type="button">Abbrechen</button>
+      <button id="skin-variant-cancel-btn" class="btn btn-secondary skin-variant-cancel" type="button">Cancel</button>
     </div>
   </div>
 
-  <div id="tutorial-overlay" class="tutorial-overlay hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-message">
-    <div class="tutorial-blur-pane tutorial-blur-top" aria-hidden="true"></div>
-    <div class="tutorial-blur-pane tutorial-blur-right" aria-hidden="true"></div>
-    <div class="tutorial-blur-pane tutorial-blur-bottom" aria-hidden="true"></div>
-    <div class="tutorial-blur-pane tutorial-blur-left" aria-hidden="true"></div>
-    <div class="tutorial-blur-corner tutorial-blur-corner-top-left" aria-hidden="true"></div>
-    <div class="tutorial-blur-corner tutorial-blur-corner-top-right" aria-hidden="true"></div>
-    <div class="tutorial-blur-corner tutorial-blur-corner-bottom-left" aria-hidden="true"></div>
-    <div class="tutorial-blur-corner tutorial-blur-corner-bottom-right" aria-hidden="true"></div>
-    <div id="tutorial-highlight" class="tutorial-highlight" aria-hidden="true"></div>
-    <div id="tutorial-arrow" class="tutorial-arrow" aria-hidden="true"></div>
-
-    <div id="tutorial-card" class="tutorial-card" role="document">
-      <div class="tutorial-progress-row">
-        <span id="tutorial-step-label" class="tutorial-step-label">Schritt 1</span>
-        <button id="tutorial-skip-btn" class="tutorial-skip-btn" type="button">Tutorial überspringen</button>
+  <div id="skin-rename-modal" class="confirm-modal skin-rename-modal hidden" role="dialog" aria-modal="true" aria-labelledby="skin-rename-title">
+    <form id="skin-rename-form" class="confirm-box skin-rename-box">
+      <div class="confirm-content">
+        <h3 id="skin-rename-title">Rename skin</h3>
+        <label for="skin-rename-input">New skin name</label>
+        <input id="skin-rename-input" class="input-field" type="text" maxlength="40" autocomplete="off" required>
       </div>
-
-      <div class="tutorial-progress-track" aria-hidden="true">
-        <div id="tutorial-progress-bar" class="tutorial-progress-bar"></div>
+      <div class="skin-rename-actions">
+        <button id="skin-rename-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Save</button>
       </div>
-
-      <h3 id="tutorial-title">Tutorial</h3>
-      <p id="tutorial-message"></p>
-
-      <div id="tutorial-color-controls" class="tutorial-color-controls hidden">
-        <div class="slider-group">
-          <label for="tutorial-red-slider">Rot: <span id="tutorial-red-value">0</span></label>
-          <input type="range" id="tutorial-red-slider" class="rgb-slider" min="0" max="255" value="0">
-        </div>
-        <div class="slider-group">
-          <label for="tutorial-green-slider">Grün: <span id="tutorial-green-value">217</span></label>
-          <input type="range" id="tutorial-green-slider" class="rgb-slider" min="0" max="255" value="217">
-        </div>
-        <div class="slider-group">
-          <label for="tutorial-blue-slider">Blau: <span id="tutorial-blue-value">255</span></label>
-          <input type="range" id="tutorial-blue-slider" class="rgb-slider" min="0" max="255" value="255">
-        </div>
-        <div id="tutorial-color-preview" class="tutorial-color-preview"></div>
-        <p id="tutorial-color-required" class="tutorial-color-required">Du kannst die eingestellte Startfarbe behalten oder mit den Reglern ändern.</p>
-      </div>
-
-      <div class="tutorial-actions">
-        <button id="tutorial-prev-btn" class="btn btn-secondary" type="button">Zurück</button>
-        <button id="tutorial-next-btn" class="btn btn-primary" type="button">Weiter</button>
-      </div>
-    </div>
+    </form>
   </div>
+
+  <section id="background-tasks" class="background-tasks" aria-label="Background tasks" hidden></section>
+
+  <dialog id="profile-rename-dialog" class="confirm-box profile-rename-dialog" aria-labelledby="profile-rename-title">
+    <form id="profile-rename-form">
+      <div class="confirm-content">
+        <h3 id="profile-rename-title">Rename profile</h3>
+        <label for="profile-rename-input">New profile name</label>
+        <input id="profile-rename-input" class="input-field" type="text" maxlength="48" autocomplete="off" required>
+      </div>
+      <div class="skin-rename-actions">
+        <button id="profile-rename-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="profile-rename-save-btn" class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="community-welcome" class="community-welcome" aria-labelledby="community-welcome-title" aria-describedby="community-welcome-description">
+    <div class="community-welcome-content">
+      <h2 id="community-welcome-title">Join the community.</h2>
+      <p id="community-welcome-description">Join Discord. Subscribe on YouTube.</p>
+      <div class="community-welcome-links">
+        <button class="community-welcome-card community-welcome-discord" type="button" data-open-url="https://discord.gg/YRqm22RYxK" aria-label="Join Discord">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 5.34A16.3 16.3 0 0 0 15.44 4l-.5 1.02a15.2 15.2 0 0 0-5.88 0L8.54 4A16.5 16.5 0 0 0 4.5 5.35C1.93 9.17 1.23 12.9 1.58 16.58a16.7 16.7 0 0 0 4.98 2.5l1.2-1.65a10.8 10.8 0 0 1-1.88-.9l.46-.36c3.63 1.69 7.57 1.69 11.15 0l.47.36c-.6.36-1.24.66-1.89.9l1.2 1.65a16.6 16.6 0 0 0 4.97-2.5c.42-4.27-.72-7.97-2.84-11.24ZM8.68 14.33c-1.09 0-1.98-1-1.98-2.23s.87-2.24 1.98-2.24 2 1.01 1.98 2.24c0 1.23-.88 2.23-1.98 2.23Zm6.64 0c-1.09 0-1.98-1-1.98-2.23s.87-2.24 1.98-2.24 2 1.01 1.98 2.24c0 1.23-.87 2.23-1.98 2.23Z"/></svg>
+          <strong>Discord</strong>
+        </button>
+        <button class="community-welcome-card community-welcome-youtube" type="button" data-open-url="https://www.youtube.com/@x-client" aria-label="Subscribe on YouTube">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.12C19.55 3.58 12 3.58 12 3.58s-7.55 0-9.4.5A3 3 0 0 0 .5 6.2 31.2 31.2 0 0 0 0 12a31.2 31.2 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.12c1.85.5 9.4.5 9.4.5s7.55 0 9.4-.5a3 3 0 0 0 2.1-2.12A31.2 31.2 0 0 0 24 12a31.2 31.2 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.26 3.6-6.26 3.6Z"/></svg>
+          <strong>YouTube</strong>
+        </button>
+      </div>
+      <button id="community-welcome-dismiss" class="community-welcome-dismiss" type="button" autofocus>Continue</button>
+    </div>
+  </dialog>
 
   <!-- Notification Toast -->
 
-  <script src="node_modules/skinview3d/bundles/skinview3d.bundle.js"></script>
-  <script src="app.js"></script>
+  <script defer src="app.js"></script>
 </body>
 </html>

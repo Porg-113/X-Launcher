@@ -130,9 +130,10 @@
   }
 
   private void drawButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String label, boolean active) {
-    graphics.fill(x, y, x + w, y + h, active ? LauncherTheme.accentArgb(100) : LauncherTheme.argb(66, 0xFFFFFF));
-    border(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(220) : LauncherTheme.argb(130, 0xFFFFFF));
-    graphics.centeredText(font, fit(label, w - 4), x + (w / 2), y + 5, active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor());
+    graphics.fill(x, y, x + w, y + h, active ? 0xFF34353D : 0xFF24252C);
+    boolean hovered = currentMouseX >= x && currentMouseX < x + w && currentMouseY >= y && currentMouseY < y + h;
+    border(graphics, x, y, w, h, hovered ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991));
+    graphics.centeredText(font, fit(label, w - 4), x + (w / 2), y + 5, 0xFFE0E0E0);
   }
 
   private String fit(String value, int width) {
@@ -248,12 +249,173 @@ final class TextBridge {
   }
 }
 `,
-  'dev/xlauncher/client/XLauncherMenuScreen.java': String.raw`
+  'dev/xlauncher/client/XAdminMenuScreen.java': String.raw`
 package dev.xlauncher.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+
+/** Permission-gated admin menu using the same panel and module-card proportions as the main menu. */
+public final class XAdminMenuScreen extends Screen {
+  private static final int TILE_HEIGHT = 28;
+  private static final int GAP = 4;
+  private static final int PANEL_HEADER_HEIGHT = 10;
+  private static final int PANEL_MAX_WIDTH = 292;
+  private static final int PANEL_MAX_HEIGHT = 148;
+  private boolean closing;
+  private String pendingEditorId;
+
+  XAdminMenuScreen() {
+    super(TextBridge.literal("X Launcher Admin"));
+  }
+
+  @Override
+  public boolean shouldCloseOnEsc() { return true; }
+
+  @Override
+  public boolean isPauseScreen() { return XLauncherMenuClient.shouldPauseInOwnWorld(); }
+
+  @Override
+  public void onClose() { closeMenu(); }
+
+  @Override
+  public void tick() {
+    if (pendingEditorId == null) return;
+    String moduleId = pendingEditorId;
+    pendingEditorId = null;
+    // Do not replace a Screen from inside its mouse callback. Minecraft 26.3
+    // may continue dispatching to the old Screen and overwrite that change.
+    // The next client tick is the first safe hand-off point.
+    Minecraft client = Minecraft.getInstance();
+    if (client != null && client.gui != null && OwnerAccess.canOpenAdminMenu() && MenuModules.isOwnerOnly(moduleId)) {
+      client.gui.setScreen(new XLauncherMenuScreen(moduleId));
+    } else {
+      closing = false;
+    }
+  }
+
+  @Override
+  public void removed() {
+    pendingEditorId = null;
+    super.removed();
+  }
+
+  @Override
+  public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tickDelta) {
+    Font font = Minecraft.getInstance().font;
+    graphics.fill(0, 0, width, height, 0x24000000);
+    if (!OwnerAccess.canOpenAdminMenu()) {
+      graphics.text(font, "Access denied", Math.max(8, (width / 2) - 38), height / 2, 0xFFFF6060);
+      return;
+    }
+    int[] panel = panel();
+    roundedFill(graphics, panel[0], panel[1], panel[2], panel[3], 0xE0101010);
+    roundedFill(graphics, panel[0] + 1, panel[1] + 1, panel[2] - 2, PANEL_HEADER_HEIGHT - 1, 0xE0101010);
+    border(graphics, panel[0], panel[1], panel[2], panel[3], 0xE6555555);
+    MenuModules.Module[] modules = MenuModules.adminModules();
+    int columns = panel[2] >= 220 ? 2 : 1;
+    int contentW = panel[2] - 20;
+    int tileW = (contentW - ((columns - 1) * GAP)) / columns;
+    int startX = panel[0] + 10;
+    int startY = panel[1] + PANEL_HEADER_HEIGHT + 4;
+    for (int index = 0; index < modules.length; index++) {
+      int column = index % columns, row = index / columns;
+      int x = startX + column * (tileW + GAP), y = startY + row * (TILE_HEIGHT + GAP);
+      drawModuleCard(graphics, font, modules[index], x, y, tileW, inside(mouseX, mouseY, x, y, tileW, TILE_HEIGHT));
+    }
+  }
+
+  private void drawModuleCard(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int x, int y, int w, boolean hovered) {
+    roundedFill(graphics, x + 1, y + 2, w, TILE_HEIGHT, 0x1E000000);
+    roundedFill(graphics, x, y, w, TILE_HEIGHT, module.enabled ? LauncherTheme.accentArgb(128) : 0xE824252C);
+    border(graphics, x, y, w, TILE_HEIGHT, hovered ? LauncherTheme.accentArgb(255) : (module.enabled ? LauncherTheme.accentArgb(128) : 0xFF858991));
+    int title = 0xFFE0E0E0;
+    graphics.text(font, module.title, x + 8, y + 10, title);
+    int bx = x + w - 22, by = y + 6;
+    roundedFill(graphics, bx, by, 16, 16, 0xA824252C);
+    border(graphics, bx, by, 16, 16, hovered ? LauncherTheme.accentArgb(255) : 0xFF858991);
+    graphics.fill(bx + 4, by + 7, bx + 6, by + 9, 0xFFE0E0E0);
+    graphics.fill(bx + 7, by + 7, bx + 9, by + 9, 0xFFE0E0E0);
+    graphics.fill(bx + 10, by + 7, bx + 12, by + 9, 0xFFE0E0E0);
+  }
+
+  @Override
+  public boolean keyPressed(KeyEvent event) {
+    int keyCode = event.key();
+    if (!OwnerAccess.canOpenAdminMenu()) { closeMenu(); return true; }
+    if (keyCode == InputConstants.KEY_ESCAPE) {
+      closeMenu();
+      return true;
+    }
+    return true;
+  }
+
+  @Override
+  public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+    if (!OwnerAccess.canOpenAdminMenu() || event.button() != 0 || pendingEditorId != null) return false;
+    double mouseX = event.x(), mouseY = event.y();
+    int[] panel = panel();
+    MenuModules.Module[] modules = MenuModules.adminModules();
+    int columns = panel[2] >= 220 ? 2 : 1;
+    int contentW = panel[2] - 20;
+    int tileW = (contentW - ((columns - 1) * GAP)) / columns;
+    int startX = panel[0] + 10, startY = panel[1] + PANEL_HEADER_HEIGHT + 4;
+    for (int index = 0; index < modules.length; index++) {
+      MenuModules.Module module = modules[index];
+      int x = startX + (index % columns) * (tileW + GAP);
+      int y = startY + (index / columns) * (TILE_HEIGHT + GAP);
+      if (!inside(mouseX, mouseY, x, y, tileW, TILE_HEIGHT)) continue;
+      XLauncherMenuClient.playMenuClickSound();
+      boolean settingsClick = inside(mouseX, mouseY, x + tileW - 22, y + 6, 16, 16);
+      if (module.toggleable && !settingsClick && !doubleClick) {
+        XLauncherMenuClient.setAdminModuleEnabled(module.id, !module.enabled);
+        return true;
+      }
+      // Double-clicking a module opens its settings editor.
+      pendingEditorId = module.id;
+      return true;
+    }
+    return true;
+  }
+
+  private int[] panel() {
+    int w = Math.min(PANEL_MAX_WIDTH, Math.max(160, width - 20));
+    int h = Math.min(PANEL_MAX_HEIGHT, Math.max(120, height - 20));
+    return new int[] { (width - w) / 2, Math.max(10, (height - h) / 2), w, h };
+  }
+
+  private void closeMenu() {
+    if (closing) return;
+    closing = true;
+    Minecraft client = Minecraft.getInstance();
+    if (client != null) client.execute(() -> {
+      if (!XLauncherMenuClient.closeAdminMenuScreen(this)) closing = false;
+    });
+  }
+
+  private static boolean inside(double mx, double my, int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+  private static void roundedFill(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {
+    graphics.fill(x, y, x + w, y + h, color);
+  }
+  private static void border(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {
+    graphics.fill(x, y, x + w, y + 1, color); graphics.fill(x, y + h - 1, x + w, y + h, color);
+    graphics.fill(x, y, x + 1, y + h, color); graphics.fill(x + w - 1, y, x + w, y + h, color);
+  }
+}
+`,
+  'dev/xlauncher/client/XLauncherMenuScreen.java': String.raw`
+package dev.xlauncher.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -275,8 +437,6 @@ public final class XLauncherMenuScreen extends Screen {
   private static final int PANEL_HEADER_HEIGHT = 44;
   private static final int PANEL_FOOTER_HEIGHT = 10;
   private static final int DETAIL_EDITOR_TOP = 74;
-  private static final int XRAY_ORE_BUTTON_SIZE = 14;
-  private static final int XRAY_ORE_BUTTON_GAP = 4;
   private static final int HEADER_ICON_SIZE = 18;
   private static final int HEADER_FILTER_WIDTH = 38;
   private static final int HEADER_BUTTON_GAP = 3;
@@ -288,13 +448,14 @@ public final class XLauncherMenuScreen extends Screen {
   private static final int SIDE_TAB_BUTTON_GAP = 6;
   private static final int PANEL_MAX_WIDTH = 292;
   private static final int PANEL_MAX_HEIGHT = 186;
-  private static final int MOD_SHIFT = 1;
-  private static final int MOD_CONTROL = 2;
-  private static final int MOD_ALT = 4;
-  private static final int MOD_SUPER = 8;
+  private static final int MOD_SHIFT = InputConstants.MOD_SHIFT;
+  private static final int MOD_CONTROL = InputConstants.MOD_CONTROL;
+  private static final int MOD_ALT = InputConstants.MOD_ALT;
+  private static final int MOD_SUPER = InputConstants.MOD_SUPER;
   private String searchQuery = "";
   private String activeTab = "all";
   private boolean uiEditorMode;
+  private boolean uiEditorWasActive;
   private boolean galleryMode;
   private String draggingOverlay;
   private String selectedOverlay;
@@ -303,43 +464,118 @@ public final class XLauncherMenuScreen extends Screen {
   private int dragOffsetY;
   private int dragStartX;
   private int dragStartY;
+  private int resizeAnchorX;
+  private int resizeAnchorY;
+  private int resizeBaseWidth;
+  private int resizeBaseHeight;
+  private float resizeStartScale = 1.0F;
+  private static final int RESIZE_HANDLE_SIZE = 6;
   private int selectedIndex = -1;
   private boolean capturingKey;
   private boolean searchFocused;
+  private EditBox searchInputBox;
   private String codeInput = "";
   private String codeStatus = "Code eingeben.";
   private boolean codeFocused;
+  private String fakeNameInput = "";
+  private String fakeNameStatus = "Bereit";
+  private boolean fakeNameFocused;
+  private EditBox fakeNameInputBox;
   private boolean draggingEffectLevel;
-  private boolean draggingFlightSpeed;
-  private boolean draggingKeyboardVolume;
+  private boolean draggingFreecamSpeed;
+  private boolean draggingClientWorldTime;
   private boolean draggingZoomStrength;
   private boolean draggingZoomSmoothness;
   private boolean draggingCrosshairSize;
   private boolean draggingHitboxThickness;
   private boolean draggingXrayRange;
+  private int xrayScroll;
+  private String xrayScrollModule = "";
+  private EditBox seedInputBox;
+  private boolean seedFocused;
+  private String seedStatus = "";
   private boolean draggingBlockOutlineThickness;
   private char lastSearchFallbackChar;
   private long lastSearchFallbackMs;
+  private char lastFakeNameFallbackChar;
+  private long lastFakeNameFallbackMs;
   private java.util.UUID pendingRemoveFriendUuid;
   private String pendingRemoveFriendName = "";
   private int scrollOffset;
+  private float displayScrollOffset;
   private int galleryScrollOffset;
+  private int currentMouseX = -1;
+  private int currentMouseY = -1;
+  private int previousGalleryIndex = -1;
+  private int gallerySlideDirection;
+  private long gallerySlideStartedMs;
+  private long viewTransitionStartedMs = System.currentTimeMillis();
   private ScreenshotGallery.Entry enlargedGalleryEntry;
   private final long openedMs = System.currentTimeMillis();
   private boolean renderCrashLogged;
   private boolean closing;
+  private final boolean adminEditorMode;
 
   XLauncherMenuScreen() {
-    super(TextBridge.literal("X Client"));
+    this(false);
+  }
+
+  XLauncherMenuScreen(boolean adminMenuMode) {
+    super(TextBridge.literal("X Launcher"));
+    adminEditorMode = adminMenuMode && OwnerAccess.canOpenAdminMenu();
+  }
+
+  XLauncherMenuScreen(String adminModuleId) {
+    this(true);
+    if (adminEditorMode && MenuModules.isOwnerOnly(adminModuleId)) selectedIndex = moduleIndex(adminModuleId);
+  }
+
+  boolean isAdminMenuMode() {
+    return adminEditorMode;
+  }
+
+  @Override
+  protected void init() {
+    String seedDraft = seedInputBox == null ? SeedXraySettings.seed() : seedInputBox.getValue();
+    seedInputBox = new EditBox(Minecraft.getInstance().font, 0, 0, 120, 17, TextBridge.literal("Seed"));
+    seedInputBox.setMaxLength(128);
+    seedInputBox.setBordered(false);
+    seedInputBox.setHint(TextBridge.literal("Seed"));
+    seedInputBox.setValue(seedDraft);
+    seedInputBox.setResponder(value -> seedStatus = "");
+    searchInputBox = new EditBox(Minecraft.getInstance().font, 0, 0, SEARCH_WIDTH - 22, SEARCH_HEIGHT - 2, TextBridge.literal("Suche"));
+    searchInputBox.setMaxLength(32);
+    searchInputBox.setBordered(false);
+    searchInputBox.setCentered(false);
+    searchInputBox.setTextColor(LauncherTheme.textColor());
+    searchInputBox.setHint(TextBridge.literal("Suchen"));
+    searchInputBox.setValue(searchQuery);
+    searchInputBox.setResponder(value -> {
+      searchQuery = value;
+      scrollOffset = 0;
+    });
+
+    fakeNameInputBox = new EditBox(Minecraft.getInstance().font, 0, 0, 120, 18, TextBridge.literal("Fake Name"));
+    fakeNameInputBox.setMaxLength(16);
+    fakeNameInputBox.setBordered(false);
+    fakeNameInputBox.setTextColor(LauncherTheme.textColor());
+    fakeNameInputBox.setHint(TextBridge.literal("Name eingeben"));
+    fakeNameInputBox.setValue(fakeNameInput);
+    fakeNameInputBox.setResponder(value -> {
+      fakeNameInput = value;
+      fakeNameStatus = "Name eingeben und speichern.";
+    });
   }
 
   void openUiEditorShortcut() {
+    viewTransitionStartedMs = System.currentTimeMillis();
     uiEditorMode = true;
     galleryMode = false;
     selectedIndex = -1;
     capturingKey = false;
     searchFocused = false;
     codeFocused = false;
+    fakeNameFocused = false;
     draggingOverlay = null;
     selectedOverlay = null;
     resizingOverlay = false;
@@ -347,6 +583,7 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   void openModuleShortcut(String moduleId) {
+    viewTransitionStartedMs = System.currentTimeMillis();
     uiEditorMode = false;
     galleryMode = false;
     searchQuery = "";
@@ -355,11 +592,21 @@ public final class XLauncherMenuScreen extends Screen {
     capturingKey = false;
     searchFocused = false;
     codeFocused = "fakefps".equals(moduleId);
+    fakeNameFocused = "fakename".equals(moduleId);
     pendingRemoveFriendUuid = null;
     scrollOffset = 0;
     if (codeFocused) {
       codeInput = String.valueOf(MenuModules.fakeFps());
       codeStatus = "Wert wird zu den echten FPS addiert.";
+    }
+    if (fakeNameFocused) {
+      fakeNameInput = MenuModules.fakeName();
+      fakeNameStatus = "Bereit";
+      if (fakeNameInputBox != null) {
+        fakeNameInputBox.setValue(fakeNameInput);
+        fakeNameInputBox.setFocused(true);
+        fakeNameInputBox.setCursorPosition(fakeNameInputBox.getValue().length());
+      }
     }
   }
 
@@ -380,8 +627,15 @@ public final class XLauncherMenuScreen extends Screen {
 
   @Override
   public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tickDelta) {
+    if (adminEditorMode && !OwnerAccess.canOpenAdminMenu()) {
+      closeMenu();
+      return;
+    }
     try {
       draw(graphics, mouseX, mouseY);
+      if (isUiEditing() && draggingOverlay != null) {
+        drawOverlayPreview(graphics, Minecraft.getInstance().font, draggingOverlay, overlayText(draggingOverlay), mouseX, mouseY);
+      }
     } catch (Throwable error) {
       drawCrashSafeFallback(graphics, Minecraft.getInstance().font, error);
     }
@@ -389,11 +643,25 @@ public final class XLauncherMenuScreen extends Screen {
 
   @Override
   public boolean keyPressed(KeyEvent event) {
-    if (event.key() == 256) {
+    if (adminEditorMode && !OwnerAccess.canOpenAdminMenu()) {
+      closeMenu();
+      return true;
+    }
+    if (!galleryMode && !uiEditorMode && event.key() == InputConstants.KEY_F && (keyModifiers(event) & MOD_CONTROL) != 0) {
+      selectedIndex = -1;
+      capturingKey = false;
+      codeFocused = false;
+      fakeNameFocused = false;
+      searchFocused = true;
+      if (searchInputBox != null) searchInputBox.setFocused(true);
+      if (fakeNameInputBox != null) fakeNameInputBox.setFocused(false);
+      return true;
+    }
+    if (event.key() == InputConstants.KEY_ESCAPE) {
       if (capturingKey) {
-        if (selectedIndex >= 0 && selectedIndex < MenuModules.modules().length
-            && MenuModules.modules()[selectedIndex].keyCode > 0) {
-          XLauncherMenuClient.setModuleKey(selectedIndex, -1, 0);
+        if (selectedIndex >= 0 && selectedIndex < editorModules().length
+            && editorModules()[selectedIndex].keyCode > 0) {
+          setSelectedModuleKey(-1, 0);
         }
         capturingKey = false;
         return true;
@@ -402,35 +670,59 @@ public final class XLauncherMenuScreen extends Screen {
     }
     if (galleryMode) {
       int key = event.key();
-      if (key == 263) {
+      if (key == InputConstants.KEY_LEFT) {
         scrollGallery(-1);
         return true;
       }
-      if (key == 262) {
+      if (key == InputConstants.KEY_RIGHT) {
         scrollGallery(1);
         return true;
       }
       return true;
     }
-    if (capturingKey && selectedIndex >= 0 && MenuModules.modules()[selectedIndex].keyBindable) {
+    if (capturingKey && selectedIndex >= 0 && editorModules()[selectedIndex].keyBindable) {
       int key = event.key();
       if (isClearKey(key)) {
-        XLauncherMenuClient.setModuleKey(selectedIndex, -1, 0);
+        setSelectedModuleKey(-1, 0);
         capturingKey = false;
         return true;
       }
       if (isModifierKey(key)) {
         return true;
       }
-      XLauncherMenuClient.setModuleKey(selectedIndex, key, keyModifiers(event));
+      setSelectedModuleKey(key, keyModifiers(event));
       capturingKey = false;
       return true;
+    }
+    if (seedEditor() && seedFocused && seedInputBox != null) {
+      if (event.key() == InputConstants.KEY_RETURN) { applySeed(); return true; }
+      return seedInputBox.keyPressed(event);
     }
     if (isCodeModuleSelected() && handleCodeKey(event.key())) {
       return true;
     }
-    if (searchFocused && handleSearchKey(event.key())) {
-      return true;
+    if (isFakeNameModuleSelected() && fakeNameFocused) {
+      if ((keyModifiers(event) & MOD_CONTROL) != 0 && event.key() == InputConstants.KEY_V) {
+        return appendFakeNameText(Minecraft.getInstance().keyboardHandler.getClipboard());
+      }
+      if (fakeNameInputBox != null && fakeNameInputBox.keyPressed(event)) {
+        fakeNameInput = fakeNameInputBox.getValue();
+        return true;
+      }
+      if (handleFakeNameKey(event.key())) return true;
+      if (appendFakeNameKey(event.key(), keyModifiers(event))) return true;
+    }
+    if (searchFocused) {
+      if (searchInputBox != null && searchInputBox.keyPressed(event)) {
+        searchQuery = searchInputBox.getValue();
+        scrollOffset = 0;
+        return true;
+      }
+      if ((keyModifiers(event) & MOD_CONTROL) != 0 && event.key() == InputConstants.KEY_V) {
+        return appendSearchText(Minecraft.getInstance().keyboardHandler.getClipboard());
+      }
+      if (handleSearchKey(event.key())) return true;
+      if (appendSearchKey(event.key())) return true;
     }
     // Text is inserted exclusively by CharacterEvent. Using the physical GLFW
     // key here as well breaks Swiss QWERTZ (Y/Z) and inserts both characters.
@@ -453,10 +745,16 @@ public final class XLauncherMenuScreen extends Screen {
     }
     if (searchFocused) {
       searchFocused = false;
+      if (searchInputBox != null) searchInputBox.setFocused(false);
       return true;
     }
     if (codeFocused) {
       codeFocused = false;
+      return true;
+    }
+    if (fakeNameFocused) {
+      fakeNameFocused = false;
+      if (fakeNameInputBox != null) fakeNameInputBox.setFocused(false);
       return true;
     }
     if (uiEditorMode && selectedOverlay != null) {
@@ -474,12 +772,18 @@ public final class XLauncherMenuScreen extends Screen {
     if (galleryMode) {
       galleryMode = false;
       galleryScrollOffset = 0;
+      viewTransitionStartedMs = System.currentTimeMillis();
       return true;
     }
     if (selectedIndex >= 0) {
+      if (adminEditorMode) {
+        returnToAdminMenu();
+        return true;
+      }
       selectedIndex = -1;
       capturingKey = false;
       codeFocused = false;
+      fakeNameFocused = false;
       pendingRemoveFriendUuid = null;
       pendingRemoveFriendName = "";
       return true;
@@ -492,6 +796,8 @@ public final class XLauncherMenuScreen extends Screen {
     if (closing) {
       return;
     }
+    finishUiDrag();
+    OverlaySettings.flush();
     Minecraft client = Minecraft.getInstance();
     if (client == null) {
       return;
@@ -506,18 +812,44 @@ public final class XLauncherMenuScreen extends Screen {
 
   @Override
   public boolean charTyped(CharacterEvent event) {
+    if (seedEditor() && seedFocused && seedInputBox != null) return seedInputBox.charTyped(event);
+
+
+    if (isFakeNameModuleSelected() && fakeNameFocused && event.isAllowedChatCharacter()) {
+      String typed = event.codepointAsString();
+      if (!typed.matches("[A-Za-z0-9_]")) return true;
+      if (typed.length() == 1 && Character.toLowerCase(typed.charAt(0)) == Character.toLowerCase(lastFakeNameFallbackChar)
+          && System.currentTimeMillis() - lastFakeNameFallbackMs < 120L) return true;
+      if (fakeNameInputBox != null && fakeNameInputBox.charTyped(event)) {
+        fakeNameInput = fakeNameInputBox.getValue();
+        return true;
+      }
+      return appendFakeNameText(event.codepointAsString());
+    }
     if (isCodeModuleSelected() && event.isAllowedChatCharacter()) {
       return appendCodeText(event.codepointAsString());
     }
     if (searchFocused && event.isAllowedChatCharacter()) {
+      String typed = event.codepointAsString();
+      if (typed.length() == 1 && Character.toLowerCase(typed.charAt(0)) == lastSearchFallbackChar
+          && System.currentTimeMillis() - lastSearchFallbackMs < 120L) return true;
+      if (searchInputBox != null && searchInputBox.charTyped(event)) {
+        searchQuery = searchInputBox.getValue();
+        scrollOffset = 0;
+        return true;
+      }
       return appendSearchText(event.codepointAsString());
     }
-    return false;
+    return super.charTyped(event);
   }
 
   @Override
   public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-    if (event.button() == 0) {
+    if (adminEditorMode && !OwnerAccess.canOpenAdminMenu()) {
+      closeMenu();
+      return true;
+    }
+    if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
       if (galleryMode) {
         boolean handled = handleGalleryClick(event.x(), event.y());
         if (handled) {
@@ -525,7 +857,8 @@ public final class XLauncherMenuScreen extends Screen {
         }
         return handled;
       }
-      if (uiEditorMode) {
+      if (isUiEditing() && !isOverMenu(event.x(), event.y())) {
+        keepOverlaysOutsideMenu();
         boolean handled = handleUiEditorClick(event.x(), event.y());
         if (handled) {
           XLauncherMenuClient.playMenuClickSound();
@@ -533,17 +866,23 @@ public final class XLauncherMenuScreen extends Screen {
         return handled;
       }
       int[] layout = layout();
-      if (handleHeaderClick(event.x(), event.y(), layout)) {
+      if (!adminEditorMode && handleHeaderClick(event.x(), event.y(), layout)) {
         XLauncherMenuClient.playMenuClickSound();
         return true;
       }
-      if (isInside(event.x(), event.y(), searchX(layout), searchY(layout), searchWidth(layout), SEARCH_HEIGHT)) {
+      if (!adminEditorMode && isInside(event.x(), event.y(), searchX(layout), searchY(layout), searchWidth(layout), SEARCH_HEIGHT)) {
         XLauncherMenuClient.playMenuClickSound();
         selectedIndex = -1;
         capturingKey = false;
         uiEditorMode = false;
         searchFocused = true;
+        if (searchInputBox != null) {
+          searchInputBox.setFocused(true);
+          searchInputBox.setCursorPosition(searchInputBox.getValue().length());
+        }
+        if (fakeNameInputBox != null) fakeNameInputBox.setFocused(false);
         codeFocused = false;
+        fakeNameFocused = false;
         pendingRemoveFriendUuid = null;
         return true;
       }
@@ -557,8 +896,16 @@ public final class XLauncherMenuScreen extends Screen {
       int index = hitModule(event.x(), event.y());
       if (index >= 0) {
         XLauncherMenuClient.playMenuClickSound();
-        String moduleId = MenuModules.modules()[index].id;
+        MenuModules.Module clickedModule = editorModules()[index];
+        String moduleId = clickedModule.id;
+        boolean settingsClick = isModuleSettingsClick(event.x(), event.y(), index);
+        if (!settingsClick && !doubleClick && clickedModule.toggleable) {
+          if (adminEditorMode) XLauncherMenuClient.setAdminModuleEnabled(moduleId, !clickedModule.enabled);
+          else XLauncherMenuClient.setModuleEnabled(index, !clickedModule.enabled);
+          return true;
+        }
         if ("ui".equals(moduleId)) {
+          viewTransitionStartedMs = System.currentTimeMillis();
           uiEditorMode = true;
           galleryMode = false;
           selectedIndex = -1;
@@ -569,14 +916,26 @@ public final class XLauncherMenuScreen extends Screen {
           pendingRemoveFriendUuid = null;
           return true;
         }
+        viewTransitionStartedMs = System.currentTimeMillis();
         selectedIndex = index;
         searchFocused = false;
         codeFocused = "fakefps".equals(moduleId);
+        fakeNameFocused = "fakename".equals(moduleId);
         capturingKey = false;
         pendingRemoveFriendUuid = null;
         if ("fakefps".equals(moduleId)) {
           codeInput = String.valueOf(MenuModules.fakeFps());
           codeStatus = "Wert wird zu den echten FPS addiert.";
+        }
+        if ("fakename".equals(moduleId)) {
+          fakeNameInput = MenuModules.fakeName();
+          fakeNameStatus = "Bereit";
+          if (fakeNameInputBox != null) {
+            fakeNameInputBox.setValue(fakeNameInput);
+            fakeNameInputBox.setFocused(true);
+            fakeNameInputBox.setCursorPosition(fakeNameInputBox.getValue().length());
+          }
+          if (searchInputBox != null) searchInputBox.setFocused(false);
         }
         return true;
       }
@@ -586,7 +945,7 @@ public final class XLauncherMenuScreen extends Screen {
 
   @Override
   public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-    if (uiEditorMode && draggingOverlay != null) {
+    if (draggingOverlay != null) {
       updateUiDrag(event.x(), event.y());
       return true;
     }
@@ -595,16 +954,19 @@ public final class XLauncherMenuScreen extends Screen {
       updateEffectLevelFromMouse(event.x(), layout[4], layout[5], layout[6]);
       return true;
     }
-    if (draggingFlightSpeed && selectedIndex >= 0) {
+
+    if (draggingFreecamSpeed && selectedIndex >= 0) {
       int[] layout = layout();
-      updateFlightSpeedFromMouse(event.x(), layout[4], layout[5], layout[6]);
+      updateFreecamSpeedFromMouse(event.x(), layout[4], layout[5], layout[6]);
       return true;
     }
-    if (draggingKeyboardVolume && selectedIndex >= 0) {
+
+    if (draggingClientWorldTime && selectedIndex >= 0) {
       int[] layout = layout();
-      updateKeyboardVolumeFromMouse(event.x(), layout[4], layout[5], layout[6]);
+      updateClientWorldTimeFromMouse(event.x(), layout[4], layout[5], layout[6]);
       return true;
     }
+
     if ((draggingZoomStrength || draggingZoomSmoothness) && selectedIndex >= 0) {
       int[] layout = layout();
       updateZoomSettingsFromMouse(event.x(), layout[4], layout[5], layout[6]);
@@ -639,14 +1001,10 @@ public final class XLauncherMenuScreen extends Screen {
       draggingEffectLevel = false;
       return true;
     }
-    if (draggingFlightSpeed) {
-      draggingFlightSpeed = false;
-      return true;
-    }
-    if (draggingKeyboardVolume) {
-      draggingKeyboardVolume = false;
-      return true;
-    }
+
+    if (draggingFreecamSpeed) { draggingFreecamSpeed = false; return true; }
+    if (draggingClientWorldTime) { draggingClientWorldTime = false; return true; }
+
     if (draggingZoomStrength || draggingZoomSmoothness) {
       draggingZoomStrength = false;
       draggingZoomSmoothness = false;
@@ -668,7 +1026,8 @@ public final class XLauncherMenuScreen extends Screen {
       draggingBlockOutlineThickness = false;
       return true;
     }
-    if (uiEditorMode) {
+    if (draggingOverlay != null) {
+      updateUiDrag(event.x(), event.y());
       finishUiDrag();
       draggingOverlay = null;
       resizingOverlay = false;
@@ -684,21 +1043,37 @@ public final class XLauncherMenuScreen extends Screen {
       scrollGallery(verticalAmount < 0.0D ? 1 : -1);
       return true;
     }
-    if (!uiEditorMode && selectedIndex < 0 && isInside(mouseX, mouseY, layout()[4], layout()[5], layout()[6], layout()[7])) {
+    if (xrayEditorSelected()) {
+      int[] view = xrayViewport();
+      if (isInside(mouseX, mouseY, view[0], view[1], view[2], view[3])) {
+        xrayScroll += verticalAmount < 0 ? 18 : verticalAmount > 0 ? -18 : 0;
+        clampXrayScroll();
+        return true;
+      }
+    }
+    if (selectedIndex < 0 && isInside(mouseX, mouseY, layout()[4], layout()[5], layout()[6], layout()[7])) {
       scrollBy(verticalAmount < 0.0D ? 1 : -1, layout());
       return true;
     }
-    return false;
+    return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
   }
 
   private void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    currentMouseX = mouseX;
+    currentMouseY = mouseY;
     Font font = Minecraft.getInstance().font;
-    if (uiEditorMode) {
-      drawUiEditor(graphics, font, mouseX, mouseY);
-      return;
+    boolean editing = isUiEditing();
+    if (!editing && uiEditorWasActive) {
+      finishUiDrag();
+      draggingOverlay = null;
+      resizingOverlay = false;
+      selectedOverlay = null;
+      OverlaySettings.flush();
     }
+    uiEditorWasActive = editing;
     if (galleryMode) {
       drawScreenshotGallery(graphics, font, mouseX, mouseY);
+      drawViewTransition(graphics);
       return;
     }
     int accent = LauncherTheme.accent();
@@ -715,66 +1090,65 @@ public final class XLauncherMenuScreen extends Screen {
     int tileWidth = layout[9];
     int visibleCount = visibleCount();
     int maxVisibleTiles = maxVisibleTiles(layout);
+    int headerHeight = panelHeaderHeight();
     clampScroll(layout);
     clampScroll(layout);
-    float open = openProgress();
-    int panelShift = Math.round((1.0F - open) * 9.0F);
-    if (panelShift > 0) {
-      startY += panelShift;
-      boxY += panelShift;
-      layout[1] = startY;
-      layout[5] = boxY;
-    }
-
+    float renderedScroll = advanceScrollAnimation();
+    int firstScrollRow = (int) Math.floor(renderedScroll);
+    float scrollFraction = renderedScroll - firstScrollRow;
     boolean lightMode = LauncherTheme.isLightMode();
     drawBlurBackdrop(graphics);
     graphics.fill(0, 0, width, height, 0x24000000);
+    if (editing) drawUiEditor(graphics, font, mouseX, mouseY);
     graphics.fill(0, 0, width, 18, 0x00000000);
     graphics.fill(0, height - 18, width, height, 0x00000000);
-    roundedFill(graphics, boxX + 3, boxY + 4, boxW, boxH, 0x52000000);
-    roundedFill(graphics, boxX, boxY, boxW, boxH, 0xD8000000);
-    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, boxH - 2, 0xB8000000);
-    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, PANEL_HEADER_HEIGHT - 1, 0xC8000000);
-    graphics.fill(boxX + 12, boxY + PANEL_HEADER_HEIGHT - 3, boxX + boxW - 12, boxY + PANEL_HEADER_HEIGHT - 2, 0x00000000);
-    graphics.fill(boxX + 12, boxY + PANEL_HEADER_HEIGHT - 1, boxX + boxW - 12, boxY + PANEL_HEADER_HEIGHT + 1, 0x00000000);
+    // Dark framed menu surface, matching the supplied X Client panel reference.
+    roundedFill(graphics, boxX + 2, boxY + 3, boxW, boxH, 0x88000000);
+    roundedFill(graphics, boxX, boxY, boxW, boxH, 0xF018191F);
+    roundedFill(graphics, boxX + 2, boxY + 2, boxW - 4, boxH - 4, 0xF0202128);
+    border(graphics, boxX, boxY, boxW, boxH, 0xFF555963);
+    border(graphics, boxX + 1, boxY + 1, boxW - 2, boxH - 2, 0xFFE4E7ED);
+    roundedFill(graphics, boxX + 3, boxY + 3, boxW - 6, headerHeight - 4, 0xB51A1B22);
+    graphics.fill(boxX + 12, boxY + headerHeight - 3, boxX + boxW - 12, boxY + headerHeight - 2, 0x00000000);
+    graphics.fill(boxX + 12, boxY + headerHeight - 1, boxX + boxW - 12, boxY + headerHeight + 1, 0x00000000);
     graphics.fill(boxX + 9, boxY + 9, boxX + 12, boxY + boxH - 9, 0x00000000);
-    border(graphics, boxX, boxY, boxW, boxH, lightMode ? 0x665B6D7B : 0x664A5562);
-    graphics.fill(boxX, boxY, boxX + 3, boxY + boxH, LauncherTheme.accentArgb(235));
-    drawSearchBar(graphics, font, layout);
-    drawHeaderActions(graphics, font, layout);
+    if (!adminEditorMode) {
+      drawSearchBar(graphics, font, layout);
+      drawHeaderActions(graphics, font, layout);
+    }
 
     if (selectedIndex >= 0) {
       drawDetail(graphics, font, layout);
+      drawViewTransition(graphics);
       return;
     }
 
-    MenuModules.Module[] modules = MenuModules.modules();
+    MenuModules.Module[] modules = editorModules();
     int visibleIndex = 0;
     int matchedIndex = 0;
-    int firstVisibleIndex = scrollOffset * columns;
+    int firstVisibleIndex = firstScrollRow * columns;
+    graphics.enableScissor(startX, startY, startX + totalWidth, boxY + boxH - PANEL_FOOTER_HEIGHT);
+    try {
     for (int index = 0; index < modules.length; index += 1) {
       if (!matchesModule(modules[index])) {
         continue;
       }
-      if (matchedIndex < firstVisibleIndex) {
-        matchedIndex += 1;
-        continue;
-      }
-      if (visibleIndex >= maxVisibleTiles) {
-        break;
-      }
-      int column = visibleIndex % columns;
-      int row = visibleIndex / columns;
+      int column = matchedIndex % columns;
+      int row = matchedIndex / columns;
       int x = startX + (column * (tileWidth + GAP));
-      int y = startY + (row * tileRowStep());
+      int y = startY + (row * tileRowStep()) - Math.round(renderedScroll * tileRowStep());
       drawTile(graphics, font, modules[index], x, y, tileWidth, TILE_HEIGHT, isInside(mouseX, mouseY, x, y, tileWidth, TILE_LABEL_HEIGHT + TILE_HEIGHT), accent);
       visibleIndex += 1;
       matchedIndex += 1;
     }
+    } finally {
+      graphics.disableScissor();
+    }
     if (visibleCount == 0) {
-      graphics.centeredText(font, "NO MODULES", width / 2, startY + 13, LauncherTheme.mutedTextColor());
+      graphics.centeredText(font, searchQuery.isBlank() ? "NO MODULES" : "KEINE TREFFER", width / 2, startY + 13, LauncherTheme.mutedTextColor());
     }
     drawScrollbar(graphics, layout, visibleCount, maxVisibleTiles);
+    if (uiEditorMode) drawViewTransition(graphics);
 
   }
 
@@ -859,7 +1233,7 @@ public final class XLauncherMenuScreen extends Screen {
   private void drawCrashSafeFallback(GuiGraphicsExtractor graphics, Font font, Throwable error) {
     if (!renderCrashLogged) {
       renderCrashLogged = true;
-      System.out.println("[X Client] Menu render recovered: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+      System.out.println("[X Launcher] Menu render recovered: " + error.getClass().getSimpleName() + ": " + error.getMessage());
     }
     graphics.fill(0, 0, width, height, 0xF0000000);
     int boxW = Math.min(260, Math.max(160, width - 30));
@@ -869,14 +1243,15 @@ public final class XLauncherMenuScreen extends Screen {
     roundedFill(graphics, boxX + 2, boxY + 2, boxW, boxH, 0x88000000);
     roundedFill(graphics, boxX, boxY, boxW, boxH, 0xFF000000);
     border(graphics, boxX, boxY, boxW, boxH, LauncherTheme.accentArgb(210));
-    graphics.centeredText(font, "X Client", width / 2, boxY + 14, LauncherTheme.textColor());
+    graphics.centeredText(font, "X Launcher", width / 2, boxY + 14, LauncherTheme.textColor());
     graphics.centeredText(font, "Menü wurde sicher geöffnet.", width / 2, boxY + 32, LauncherTheme.mutedTextColor());
     graphics.centeredText(font, "ESC schließt diesen Bildschirm.", width / 2, boxY + 46, LauncherTheme.mutedTextColor());
   }
 
   private float openProgress() {
-    float raw = Math.min(1.0F, (System.currentTimeMillis() - openedMs) / 170.0F);
-    return raw * raw * (3.0F - (2.0F * raw));
+    float elapsed = (System.currentTimeMillis() - openedMs) / 180.0F;
+    float t = Math.max(0.0F, Math.min(1.0F, elapsed));
+    return t * t * (3.0F - (2.0F * t));
   }
 
   private float animationPhase() {
@@ -884,8 +1259,7 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private int pulseAlpha(int amount) {
-    double wave = (Math.sin(System.currentTimeMillis() / 220.0D) + 1.0D) * 0.5D;
-    return (int) Math.round(wave * amount);
+    return 0;
   }
 
   private void drawFriendRequestPopup(GuiGraphicsExtractor graphics, Font font) {
@@ -938,23 +1312,12 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private void drawUiEditor(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+    keepOverlaysOutsideMenu();
     updateUiDrag(mouseX, mouseY);
-    drawBlurBackdrop(graphics);
-    graphics.fill(2, 2, width - 2, height - 2, LauncherTheme.argb(55, 0xFFFFFF));
-    graphics.fill(0, 0, width, height, LauncherTheme.argb(80, 0x05080D));
-    drawButton(graphics, font, (width - 42) / 2, Math.max(8, height - 24), 42, 16, "Home", true);
-    graphics.centeredText(font, "UI EDITOR", width / 2, 14, LauncherTheme.textColor());
-    graphics.centeredText(font, "Drag overlays.", width / 2, 26, LauncherTheme.mutedTextColor());
-    drawOverlayPreview(graphics, font, "fps", "FPS 144", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "coords", overlayText("coords"), mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "nethercoords", overlayText("nethercoords"), mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "keys", "", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "cps", "", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "clock", "TIME 12:00", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "uptimer", "00:00:00", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "armor", "ARMOR 100% 429", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "sounddisplay", "Footsteps", mouseX, mouseY);
-    drawOverlayPreview(graphics, font, "effects", "", mouseX, mouseY);
+    for (String id : OverlaySettings.editorIds()) {
+      if (id.equals(draggingOverlay)) continue;
+      drawOverlayPreview(graphics, font, id, overlayText(id), mouseX, mouseY);
+    }
   }
 
   private void drawScreenshotGallery(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
@@ -976,7 +1339,7 @@ public final class XLauncherMenuScreen extends Screen {
       ScreenshotGallery.textureId(entries.get(Math.floorMod(galleryScrollOffset - 1, entries.size())), Minecraft.getInstance());
       ScreenshotGallery.textureId(entries.get(Math.floorMod(galleryScrollOffset + 1, entries.size())), Minecraft.getInstance());
     }
-    boolean drawn = drawGalleryTexture(graphics, entry, 0, 0, width, height);
+    boolean drawn = drawGalleryTransition(graphics, entry);
     if (!drawn) {
       graphics.fill(0, 0, width, height, LauncherTheme.argb(128, 0x000000));
       graphics.centeredText(font, "Lade Screenshot...", width / 2, height / 2 - 6, LauncherTheme.textColor());
@@ -993,19 +1356,19 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private void drawGalleryArrow(GuiGraphicsExtractor graphics, Font font, int[] bounds, String label, boolean active, boolean hovered) {
-    int fill = active ? (hovered ? LauncherTheme.accentArgb(176) : LauncherTheme.argb(118, 0x000000)) : LauncherTheme.argb(62, 0x000000);
-    int stroke = active ? (hovered ? LauncherTheme.accentArgb(235) : LauncherTheme.argb(160, 0xFFFFFF)) : LauncherTheme.argb(78, 0xFFFFFF);
+    int fill = active ? (hovered ? 0xFF4B4C55 : 0xFF34353D) : 0xB824252C;
+    int stroke = hovered ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991);
     roundedFill(graphics, bounds[0] + 2, bounds[1] + 2, bounds[2], bounds[3], LauncherTheme.argb(88, 0x000000));
     roundedFill(graphics, bounds[0], bounds[1], bounds[2], bounds[3], fill);
     border(graphics, bounds[0], bounds[1], bounds[2], bounds[3], stroke);
-    graphics.centeredText(font, label, bounds[0] + (bounds[2] / 2), bounds[1] + (bounds[3] / 2) - 4, active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor());
+    graphics.centeredText(font, label, bounds[0] + (bounds[2] / 2), bounds[1] + (bounds[3] / 2) - 4, 0xFFE0E0E0);
   }
 
   private void drawGalleryCard(GuiGraphicsExtractor graphics, Font font, ScreenshotGallery.Entry entry, int x, int y, int w, int h, boolean hovered) {
     roundedFill(graphics, x + 1, y + 1, w, h, LauncherTheme.argb(70, 0x000000));
-    roundedFill(graphics, x, y, w, h, hovered ? LauncherTheme.argb(214, 0x202A33) : LauncherTheme.argb(184, 0x1A1A1A));
-    graphics.fill(x + 2, y, x + w - 2, y + 1, hovered ? LauncherTheme.accentArgb(220) : LauncherTheme.argb(95, 0x2A2A2A));
-    border(graphics, x, y, w, h, hovered ? LauncherTheme.accentArgb(225) : LauncherTheme.argb(145, 0x2A2A2A));
+    roundedFill(graphics, x, y, w, h, hovered ? 0xFF303139 : 0xE824252C);
+    graphics.fill(x + 2, y, x + w - 2, y + 1, hovered ? 0xFFC2C5CC : 0xFF858991);
+    border(graphics, x, y, w, h, hovered ? LauncherTheme.accentArgb(255) : 0xFF858991);
     int thumbX = x + 5;
     int thumbY = y + 5;
     int thumbW = Math.max(32, w - 10);
@@ -1026,11 +1389,10 @@ public final class XLauncherMenuScreen extends Screen {
     int boxW = Math.max(180, width - (boxX * 2));
     int boxH = Math.max(150, height - (boxY * 2));
     roundedFill(graphics, boxX + 4, boxY + 5, boxW, boxH, LauncherTheme.argb(118, 0x000000));
-    roundedFill(graphics, boxX, boxY, boxW, boxH, LauncherTheme.argb(238, 0x050505));
-    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, boxH - 2, LauncherTheme.argb(178, 0x101010));
-    graphics.fill(boxX + 2, boxY, boxX + boxW - 2, boxY + 2, LauncherTheme.accentArgb(232));
-    border(graphics, boxX, boxY, boxW, boxH, LauncherTheme.accentArgb(170));
-    drawButton(graphics, font, boxX + PANEL_SIDE_PADDING, boxY + 8, 54, 20, "Back", true);
+    roundedFill(graphics, boxX, boxY, boxW, boxH, 0xF018191F);
+    roundedFill(graphics, boxX + 1, boxY + 1, boxW - 2, boxH - 2, 0xF0202128);
+    border(graphics, boxX, boxY, boxW, boxH, 0xFFE4E7ED);
+    drawButton(graphics, font, boxX + PANEL_SIDE_PADDING, boxY + 8, 44, 16, "Back", true);
     int sourceW = entry.width > 0 ? entry.width : 16;
     int sourceH = entry.height > 0 ? entry.height : 9;
     int maxW = Math.max(80, boxW - 24);
@@ -1042,77 +1404,15 @@ public final class XLauncherMenuScreen extends Screen {
     int imageY = boxY + 34 + ((maxH - imageH) / 2);
     graphics.fill(imageX - 2, imageY - 2, imageX + imageW + 2, imageY + imageH + 2, LauncherTheme.argb(150, 0x000000));
     drawGalleryTexture(graphics, entry, imageX, imageY, imageW, imageH);
-    border(graphics, imageX - 2, imageY - 2, imageW + 4, imageH + 4, LauncherTheme.accentArgb(160));
+    border(graphics, imageX - 2, imageY - 2, imageW + 4, imageH + 4, 0xFF858991);
   }
 
   private boolean drawGalleryTexture(Object graphics, ScreenshotGallery.Entry entry, int x, int y, int w, int h) {
     Object texture = ScreenshotGallery.textureId(entry, Minecraft.getInstance());
-    if (texture == null) {
-      return false;
-    }
+    if (texture == null || entry == null) return false;
     int sourceW = Math.max(1, entry.width);
     int sourceH = Math.max(1, entry.height);
-    double sourceAspect = sourceW / (double) sourceH;
-    double frameAspect = Math.max(1, w) / (double) Math.max(1, h);
-    int srcX = 0;
-    int srcY = 0;
-    int srcW = sourceW;
-    int srcH = sourceH;
-    if (sourceAspect > frameAspect) {
-      srcW = Math.min(sourceW, Math.max(1, (int) Math.round(sourceH * frameAspect)));
-      srcX = Math.max(0, (sourceW - srcW) / 2);
-    } else if (sourceAspect < frameAspect) {
-      srcH = Math.min(sourceH, Math.max(1, (int) Math.round(sourceW / frameAspect)));
-      srcY = Math.max(0, (sourceH - srcH) / 2);
-    }
-    float u0 = srcX / (float) sourceW;
-    float u1 = (srcX + srcW) / (float) sourceW;
-    float v0 = srcY / (float) sourceH;
-    float v1 = (srcY + srcH) / (float) sourceH;
-    for (java.lang.reflect.Method method : graphics.getClass().getMethods()) {
-      Class<?>[] types = method.getParameterTypes();
-      if (types.length == 9 && types[0].isInstance(texture)
-          && types[1] == Integer.TYPE && types[2] == Integer.TYPE && types[3] == Integer.TYPE && types[4] == Integer.TYPE
-          && types[5] == Float.TYPE && types[6] == Float.TYPE && types[7] == Float.TYPE && types[8] == Float.TYPE) {
-        try {
-          method.invoke(graphics, texture, x, y, w, h, u0, u1, v0, v1);
-          return true;
-        } catch (Throwable ignored) {
-          // Try another compatible blit method.
-        }
-      }
-    }
-    Object pipeline = renderPipeline();
-    if (pipeline == null) {
-      return false;
-    }
-    for (java.lang.reflect.Method method : graphics.getClass().getMethods()) {
-      Class<?>[] types = method.getParameterTypes();
-      if (types.length < 10 || !types[0].isInstance(pipeline) || !types[1].isInstance(texture)) {
-        continue;
-      }
-      try {
-        if (types.length == 12) {
-          method.invoke(graphics, pipeline, texture, x, y, (float) srcX, (float) srcY, w, h, srcW, srcH, sourceW, sourceH);
-          return true;
-        }
-        if (types.length == 13) {
-          method.invoke(graphics, pipeline, texture, x, y, (float) srcX, (float) srcY, w, h, srcW, srcH, sourceW, sourceH, 0xFFFFFFFF);
-          return true;
-        }
-        if (types.length == 10) {
-          method.invoke(graphics, pipeline, texture, x, y, (float) srcX, (float) srcY, w, h, sourceW, sourceH);
-          return true;
-        }
-        if (types.length == 11) {
-          method.invoke(graphics, pipeline, texture, x, y, (float) srcX, (float) srcY, w, h, sourceW, sourceH, 0xFFFFFFFF);
-          return true;
-        }
-      } catch (Throwable ignored) {
-        // Try another compatible blit method.
-      }
-    }
-    return false;
+    return drawTexture(graphics, texture, x, y, w, h, sourceW, sourceH);
   }
 
   private Object renderPipeline() {
@@ -1124,6 +1424,10 @@ public final class XLauncherMenuScreen extends Screen {
     HudOverlay.drawEditorPreview(graphics, font, id, text, bounds[0], bounds[1]);
     if (id.equals(selectedOverlay) || id.equals(draggingOverlay)) {
       border(graphics, bounds[0] - 1, bounds[1] - 1, bounds[2] + 2, bounds[3] + 2, LauncherTheme.accentArgb(255));
+      int handleX = bounds[0] + bounds[2] - RESIZE_HANDLE_SIZE;
+      int handleY = bounds[1] + bounds[3] - RESIZE_HANDLE_SIZE;
+      graphics.fill(handleX, handleY, handleX + RESIZE_HANDLE_SIZE, handleY + RESIZE_HANDLE_SIZE, 0xFFB8B8B8);
+      border(graphics, handleX, handleY, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE, 0xFF202020);
     } else if (isInside(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3])) {
       border(graphics, bounds[0] - 1, bounds[1] - 1, bounds[2] + 2, bounds[3] + 2, LauncherTheme.argb(150, 0xDCE8F2));
     }
@@ -1191,18 +1495,26 @@ public final class XLauncherMenuScreen extends Screen {
     int searchY = searchY(layout);
     boolean lightMode = LauncherTheme.isLightMode();
     int textBase = lightMode ? 0xFF18222B : LauncherTheme.textColor();
-    int muted = lightMode ? 0xFF53616C : LauncherTheme.textColor();
-    roundedFill(graphics, searchX, searchY, searchWidth, SEARCH_HEIGHT, lightMode ? 0xE6CAD4DC : LauncherTheme.argb(230, 0x000000));
-    border(graphics, searchX, searchY, searchWidth, SEARCH_HEIGHT, searchFocused ? LauncherTheme.accentArgb(230) : (lightMode ? 0xD08798A4 : LauncherTheme.accentArgb(190)));
+    roundedFill(graphics, searchX, searchY, searchWidth, SEARCH_HEIGHT, lightMode ? 0xF0E4EAF0 : LauncherTheme.argb(235, 0x060B10));
+    roundedFill(graphics, searchX + 1, searchY + 1, searchWidth - 2, SEARCH_HEIGHT - 2, lightMode ? 0xD8F5F8FA : LauncherTheme.argb(180, 0x111A22));
+    border(graphics, searchX, searchY, searchWidth, SEARCH_HEIGHT, (searchFocused || isCurrentMouseInside(searchX, searchY, searchWidth, SEARCH_HEIGHT)) ? LauncherTheme.accentArgb(255) : 0xFF858991);
+    if (searchInputBox != null) {
+      searchInputBox.setX(searchX + 4);
+      searchInputBox.setY(searchY + 1);
+      searchInputBox.setWidth(Math.max(12, searchWidth - 8));
+      searchInputBox.setHeight(SEARCH_HEIGHT - 2);
+      searchInputBox.setTextColor(textBase);
+      searchInputBox.setFocused(searchFocused);
+      if (!searchQuery.equals(searchInputBox.getValue())) searchInputBox.setValue(searchQuery);
+    }
     String cursor = searchFocused && ((System.currentTimeMillis() / 500L) % 2L == 0L) ? "|" : "";
-    String text = searchQuery.isBlank() ? (searchFocused ? cursor : "Suchen") : searchQuery + cursor;
-    int textColor = searchQuery.isBlank() && !searchFocused ? muted : textBase;
-    graphics.text(font, fitLabel(text, searchWidth - 12), searchX + 7, searchY + 6, textColor);
+    String input = searchQuery.isBlank() ? (searchFocused ? cursor : "Search") : searchQuery + cursor;
+    int inputColor = searchQuery.isBlank() && !searchFocused ? LauncherTheme.mutedTextColor() : textBase;
+    graphics.text(font, fitLabel(input, searchWidth - 16), searchX + 8, searchY + 5, inputColor);
   }
 
   private void drawHeaderActions(GuiGraphicsExtractor graphics, Font font, int[] layout) {
-    drawHeaderButton(graphics, font, headerButtonBounds(layout, 0), "UI", false);
-    drawHeaderButton(graphics, font, headerButtonBounds(layout, 1), "▣", false);
+    drawHeaderButton(graphics, font, headerButtonBounds(layout, 0), "IMG", false);
   }
 
   private void drawSideTabs(GuiGraphicsExtractor graphics, Font font, int[] layout, int mouseX, int mouseY) {
@@ -1219,10 +1531,9 @@ public final class XLauncherMenuScreen extends Screen {
 
   private void drawSideTabButton(GuiGraphicsExtractor graphics, Font font, int[] bounds, String label, boolean active, int mouseX, int mouseY) {
     boolean hovered = isInside(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3]);
-    boolean lightMode = LauncherTheme.isLightMode();
-    int fill = active ? (lightMode ? 0xE0C6D1DA : LauncherTheme.argb(230, 0x000000)) : (hovered ? (lightMode ? 0xD8D5DEE5 : LauncherTheme.argb(205, 0x000000)) : (lightMode ? 0xB8CBD5DD : LauncherTheme.argb(180, 0x000000)));
-    int line = active ? LauncherTheme.accentArgb(lightMode ? 180 : 220) : (lightMode ? 0xB08495A0 : LauncherTheme.accentArgb(170));
-    int text = active ? (lightMode ? 0xFF16232C : 0xFFFFFFFF) : (lightMode ? 0xFF485661 : LauncherTheme.textColor());
+    int fill = active ? 0xFF34353D : (hovered ? 0xFF303139 : 0xE824252C);
+    int line = hovered ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991);
+    int text = 0xFFE0E0E0;
     roundedFill(graphics, bounds[0], bounds[1], bounds[2], bounds[3], fill);
     border(graphics, bounds[0], bounds[1], bounds[2], bounds[3], line);
     graphics.centeredText(font, fitLabel(label.toUpperCase(java.util.Locale.ROOT), bounds[2] - 6), bounds[0] + (bounds[2] / 2), bounds[1] + 5, text);
@@ -1233,11 +1544,10 @@ public final class XLauncherMenuScreen extends Screen {
     int y = bounds[1];
     int w = bounds[2];
     int h = bounds[3];
-    boolean lightMode = LauncherTheme.isLightMode();
-    int fill = active ? LauncherTheme.accentArgb(lightMode ? 105 : 95) : (lightMode ? 0xD8D3DDE5 : LauncherTheme.argb(215, 0x000000));
-    int line = active ? LauncherTheme.accentArgb(220) : (lightMode ? 0xC08495A0 : LauncherTheme.accentArgb(190));
-    int glyph = active ? (lightMode ? 0xFF111820 : 0xFFFFFFFF) : (lightMode ? 0xFF46545F : LauncherTheme.textColor());
-    roundedFill(graphics, x + 2, y + 2, w, h, lightMode ? 0x30000000 : 0x66000000);
+    int fill = active ? 0xFF34353D : 0xFF24252C;
+    int line = isCurrentMouseInside(x, y, w, h) ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991);
+    int glyph = 0xFFE0E0E0;
+    roundedFill(graphics, x + 2, y + 2, w, h, 0x66000000);
     roundedFill(graphics, x, y, w, h, fill);
     border(graphics, x, y, w, h, line);
     if ("▣".equals(label)) {
@@ -1248,15 +1558,14 @@ public final class XLauncherMenuScreen extends Screen {
       graphics.fill(iconX + 3, iconY + 3, iconX + iconSize - 3, iconY + iconSize - 3, glyph);
       return;
     }
-    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + 6, glyph);
+    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + (h / 2) - 4, glyph);
   }
 
   private void drawHeaderPixelIcon(GuiGraphicsExtractor graphics, int[] bounds, boolean star, boolean active) {
     int x = bounds[0], y = bounds[1], w = bounds[2], h = bounds[3];
-    boolean light = LauncherTheme.isLightMode();
-    roundedFill(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(95) : (light ? 0xD8D3DDE5 : LauncherTheme.argb(215, 0x000000)));
-    border(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(220) : LauncherTheme.accentArgb(175));
-    int cx = x + (w / 2), cy = y + (h / 2), color = active ? LauncherTheme.textOnAccentColor() : LauncherTheme.textColor();
+    roundedFill(graphics, x, y, w, h, active ? 0xFF34353D : 0xFF24252C);
+    border(graphics, x, y, w, h, isCurrentMouseInside(x, y, w, h) ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991));
+    int cx = x + (w / 2), cy = y + (h / 2), color = 0xFFE0E0E0;
     Object texture = star ? FAVORITE_STAR_TEXTURE : PICTURES_SQUARE_TEXTURE;
     int sourceSize = star ? 1200 : 800;
     if (drawTexture(graphics, texture, cx - 6, cy - 6, 12, 12, sourceSize, sourceSize)) {
@@ -1275,17 +1584,46 @@ public final class XLauncherMenuScreen extends Screen {
     }
   }
 
+  private boolean drawGalleryTransition(GuiGraphicsExtractor graphics, ScreenshotGallery.Entry current) {
+    float elapsed = (System.currentTimeMillis() - gallerySlideStartedMs) / 180.0F;
+    if (previousGalleryIndex < 0 || elapsed >= 1.0F || gallerySlideDirection == 0) {
+      previousGalleryIndex = -1;
+      return drawGalleryTexture(graphics, current, 0, 0, width, height);
+    }
+    float t = Math.max(0.0F, elapsed);
+    t = t * t * (3.0F - (2.0F * t));
+    java.util.List<ScreenshotGallery.Entry> entries = ScreenshotGallery.entries(Minecraft.getInstance());
+    if (previousGalleryIndex >= entries.size()) {
+      previousGalleryIndex = -1;
+      return drawGalleryTexture(graphics, current, 0, 0, width, height);
+    }
+    graphics.fill(0, 0, width, height, 0xFF08090D);
+    int oldX = Math.round(-gallerySlideDirection * t * width);
+    int newX = Math.round(gallerySlideDirection * (1.0F - t) * width);
+    drawGalleryTexture(graphics, entries.get(previousGalleryIndex), oldX, 0, width, height);
+    return drawGalleryTexture(graphics, current, newX, 0, width, height);
+  }
+
+  private void drawViewTransition(GuiGraphicsExtractor graphics) {
+    float elapsed = (System.currentTimeMillis() - viewTransitionStartedMs) / 170.0F;
+    if (elapsed >= 1.0F) return;
+    float t = Math.max(0.0F, elapsed);
+    t = t * t * (3.0F - (2.0F * t));
+    int alpha = Math.max(0, Math.round(66.0F * (1.0F - t)));
+    if (alpha > 0) graphics.fill(0, 0, width, height, (alpha << 24) | 0x0006090D);
+  }
+
   private void drawGalleryControlButton(GuiGraphicsExtractor graphics, Font font, int[] bounds, String label, boolean active) {
     int x = bounds[0];
     int y = bounds[1];
     int w = bounds[2];
     int h = bounds[3];
-    int fill = active ? LauncherTheme.accentArgb(105) : LauncherTheme.argb(130, 0x1A1A1A);
-    int glyph = active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor();
-    roundedFill(graphics, x + 2, y + 2, w, h, LauncherTheme.argb(65, 0x000000));
+    int fill = active ? 0xFF34353D : 0xFF24252C;
+    int glyph = 0xFFE0E0E0;
+    roundedFill(graphics, x + 2, y + 2, w, h, 0x66000000);
     roundedFill(graphics, x, y, w, h, fill);
-    border(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(215) : LauncherTheme.argb(145, 0x2A2A2A));
-    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + 6, glyph);
+    border(graphics, x, y, w, h, isCurrentMouseInside(x, y, w, h) ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991));
+    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + (h / 2) - 4, glyph);
   }
 
   private void drawMenuButtonIcon(GuiGraphicsExtractor graphics, String icon, int x, int y, int color, int accent) {
@@ -1396,13 +1734,13 @@ public final class XLauncherMenuScreen extends Screen {
 
   private void drawTabButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String label, boolean active) {
     roundedFill(graphics, x + 1, y + 1, w, h, LauncherTheme.argb(38, 0x000000));
-    roundedFill(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(70) : LauncherTheme.argb(90, 0x0B1218));
-    border(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(215) : LauncherTheme.argb(148, 0xFFFFFF));
-    graphics.centeredText(font, fitLabel(label, w - 8), x + (w / 2), y + 8, active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor());
+    roundedFill(graphics, x, y, w, h, active ? 0xFF34353D : 0xE824252C);
+    border(graphics, x, y, w, h, isCurrentMouseInside(x, y, w, h) ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991));
+    graphics.centeredText(font, fitLabel(label, w - 8), x + (w / 2), y + 8, 0xFFE0E0E0);
   }
 
   private void drawDetail(GuiGraphicsExtractor graphics, Font font, int[] layout) {
-    MenuModules.Module module = MenuModules.modules()[selectedIndex];
+    MenuModules.Module module = editorModules()[selectedIndex];
     int panelX = layout[4];
     int panelY = layout[5];
     int panelW = layout[6];
@@ -1416,16 +1754,20 @@ public final class XLauncherMenuScreen extends Screen {
       drawCodeEditor(graphics, font, module, panelX, panelY, panelW, panelH);
       return;
     }
+    if ("fakename".equals(module.id)) {
+      drawFakeNameEditor(graphics, font, module, panelX, panelY, panelW, panelH);
+      return;
+    }
+    if ("lock".equals(module.id)) {
+      int[] lockAll = lockAllButtonBounds(panelX, panelY, panelW);
+      drawButton(graphics, font, lockAll[0], lockAll[1], lockAll[2], lockAll[3], LockManager.lockAllEnabled() ? "Unlock All" : "Lock All", true);
+    }
 
     if (hasEffectLevelSlider(module)) {
       drawEffectLevelSlider(graphics, font, module, panelX, panelY, panelW);
     }
-    if ("flight".equals(module.id)) {
-      drawFlightSpeedSlider(graphics, font, panelX, panelY, panelW);
-    }
-    if ("keysounds".equals(module.id)) {
-      drawKeyboardSoundEditor(graphics, font, panelX, panelY, panelW);
-    }
+
+    if ("freecam".equals(module.id)) drawFreecamSpeedSlider(graphics, font, panelX, panelY, panelW);
     if ("crosshair".equals(module.id)) {
       drawCrosshairEditor(graphics, font, panelX, panelY, panelW);
     }
@@ -1435,49 +1777,125 @@ public final class XLauncherMenuScreen extends Screen {
     if ("uptimer".equals(module.id)) {
       drawUpTimerEditor(graphics, font, panelX, panelY, panelW);
     }
-    if ("xray".equals(module.id)) {
+    if ("xray".equals(module.id) || "seedxray".equals(module.id) || "soundxray".equals(module.id)) {
       drawXrayEditor(graphics, font, panelX, panelY, panelW);
+    }
+    if ("grow".equals(module.id)) {
+      drawGrowEditor(graphics, font, panelX, panelY, panelW);
     }
     if ("blockoutline".equals(module.id)) {
       drawBlockOutlineEditor(graphics, font, panelX, panelY, panelW);
     }
+    if ("hitcolor".equals(module.id)) {
+      int x = panelX + 14, y = panelY + DETAIL_EDITOR_TOP, w = Math.max(80, panelW - 28);
+      drawButton(graphics, font, x, y, w, 22, "Damage Color", true);
+      graphics.fill(x + 4, y + 4, x + 18, y + 18, 0xFF000000 | HitColorSettings.color());
+      graphics.text(font, "Player damage flash", x, y + 30, LauncherTheme.mutedTextColor());
+    }
     if ("armor".equals(module.id)) {
       drawArmorEditor(graphics, font, panelX, panelY, panelW);
     }
-    if (!hasSettingsEditor(module)) {
-      drawGenericEditor(graphics, font, module, panelX, panelY, panelW);
+    if ("timeweather".equals(module.id)) {
+      drawClientWorldVisualEditor(graphics, font, panelX, panelY, panelW);
     }
-
-    int buttonY = panelY + panelH - 22;
+    int buttonY = panelY + panelH - 19;
     boolean resizableUi = OverlaySettings.isOverlay(module.id);
     int[] controls = detailControlBounds(panelX, panelW, module.keyBindable, module.toggleable, resizableUi, module.id);
     drawEditorControlDock(graphics, panelX, panelY, panelW, panelH);
     if (module.keyBindable) {
-      drawButton(graphics, font, controls[0], buttonY, controls[1], 16, capturingKey ? "..." : keyComboLabel(module.keyCode, module.keyModifiers), module.keyCode > 0);
+      drawButton(graphics, font, controls[0], buttonY, controls[1], 14, capturingKey ? "..." : keyComboLabel(module.keyCode, module.keyModifiers), module.keyCode > 0);
     }
     if (module.toggleable) {
-      drawButton(graphics, font, controls[2], buttonY, controls[3], 16, module.enabled ? "ON" : "OFF", module.enabled);
+      drawButton(graphics, font, controls[2], buttonY, controls[3], 14, module.enabled ? "ON" : "OFF", module.enabled);
     }
     if (resizableUi) {
       drawScaleButton(graphics, font, controls[4], buttonY, controls[5], "-", OverlaySettings.canShrink(module.id));
       drawScaleButton(graphics, font, controls[6], buttonY, controls[7], "+", OverlaySettings.canGrow(module.id));
       if (OverlaySettings.hasText(module.id)) {
-        roundedFill(graphics, controls[8], buttonY, controls[9], 16, 0xFF000000 | OverlaySettings.textColor(module.id));
-        border(graphics, controls[8], buttonY, controls[9], 16, LauncherTheme.argb(210, 0xFFFFFF));
-        roundedFill(graphics, controls[10], buttonY, controls[11], 16, 0xFF000000 | OverlaySettings.restColor(module.id));
-        border(graphics, controls[10], buttonY, controls[11], 16, LauncherTheme.argb(210, 0xFFFFFF));
+        roundedFill(graphics, controls[8], buttonY, controls[9], 14, 0xFF000000 | OverlaySettings.textColor(module.id));
+        border(graphics, controls[8], buttonY, controls[9], 14, isCurrentMouseInside(controls[8], buttonY, controls[9], 14) ? LauncherTheme.accentArgb(255) : 0xFFE4E7ED);
+        roundedFill(graphics, controls[10], buttonY, controls[11], 14, 0xFF000000 | OverlaySettings.restColor(module.id));
+        border(graphics, controls[10], buttonY, controls[11], 14, isCurrentMouseInside(controls[10], buttonY, controls[11], 14) ? LauncherTheme.accentArgb(255) : 0xFFE4E7ED);
       } else {
-        roundedFill(graphics, controls[8], buttonY, controls[9], 16, 0xFF000000 | OverlaySettings.restColor(module.id));
-        border(graphics, controls[8], buttonY, controls[9], 16, LauncherTheme.argb(210, 0xFFFFFF));
+        roundedFill(graphics, controls[8], buttonY, controls[9], 14, 0xFF000000 | OverlaySettings.restColor(module.id));
+        border(graphics, controls[8], buttonY, controls[9], 14, isCurrentMouseInside(controls[8], buttonY, controls[9], 14) ? LauncherTheme.accentArgb(255) : 0xFFE4E7ED);
       }
-      drawButton(graphics, font, controls[12], buttonY, controls[13], 16, "CX", false);
-      drawButton(graphics, font, controls[14], buttonY, controls[15], 16, "CY", false);
+      drawButton(graphics, font, controls[12], buttonY, controls[13], 14, "CX", false);
+      drawButton(graphics, font, controls[14], buttonY, controls[15], 14, "CY", false);
+      drawButton(graphics, font, controls[16], buttonY, controls[17], 14, OverlaySettings.background(module.id) ? "FRAME" : "TEXT", OverlaySettings.background(module.id));
+      drawButton(graphics, font, controls[18], buttonY, controls[19], 14, "RESET", false);
     }
   }
 
   private boolean hasSettingsEditor(MenuModules.Module module) {
-    return module != null && ("crosshair".equals(module.id) || "timer".equals(module.id) || "uptimer".equals(module.id) || "xray".equals(module.id) || "flight".equals(module.id) || "armor".equals(module.id)
-        || "blockoutline".equals(module.id) || "keysounds".equals(module.id) || hasEffectLevelSlider(module));
+    return module != null && ("crosshair".equals(module.id) || "timer".equals(module.id) || "uptimer".equals(module.id) || "xray".equals(module.id) || "seedxray".equals(module.id) || "grow".equals(module.id) || "freecam".equals(module.id) || "armor".equals(module.id) || "timeweather".equals(module.id)
+        || "blockoutline".equals(module.id) || "hitcolor".equals(module.id) || hasEffectLevelSlider(module));
+  }
+
+  private void drawClientWorldVisualEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
+    int x = panelX + 14;
+    int y = panelY + DETAIL_EDITOR_TOP;
+    int w = Math.max(80, panelW - 28);
+    int ticks = MenuModules.clientWorldTimeTicks();
+    int trackW = Math.max(1, w - 20);
+    int filled = Math.round((ticks / (float)MenuModules.MAX_CLIENT_WORLD_TIME) * trackW);
+    drawEditorCard(graphics, x, y, w, 38, true);
+    graphics.text(font, "TIME", x + 9, y + 6, LauncherTheme.textColor());
+    graphics.text(font, clientWorldTimeLabel(ticks), x + w - 48, y + 6, LauncherTheme.textColor());
+    drawEditorSliderTrack(graphics, x + 10, y + 27, trackW, filled);
+    graphics.text(font, "WEATHER", x + 2, y + 43, LauncherTheme.mutedTextColor());
+    String[] labels = { "Clear", "Rain", "Thunder" };
+    int gap = 4;
+    int buttonW = (w - (gap * 2)) / 3;
+    for (int index = 0; index < labels.length; index++) {
+      drawButton(graphics, font, x + index * (buttonW + gap), y + 57, buttonW, 18, labels[index], MenuModules.clientWorldWeather() == index);
+    }
+  }
+
+  private String clientWorldTimeLabel(int ticks) {
+    int clockMinutes = ((ticks + 6000) % 24000) * 1440 / 24000;
+    return String.format(java.util.Locale.ROOT, "%02d:%02d", clockMinutes / 60, clockMinutes % 60);
+  }
+
+  private void updateClientWorldTimeFromMouse(double mouseX, int panelX, int panelY, int panelW) {
+    int x = panelX + 14;
+    int w = Math.max(80, panelW - 28);
+    int trackX = x + 10;
+    int trackW = Math.max(1, w - 20);
+    double ratio = Math.max(0.0D, Math.min(1.0D, (mouseX - trackX) / (double)trackW));
+    MenuModules.setClientWorldTimeTicks((int)Math.round(ratio * MenuModules.MAX_CLIENT_WORLD_TIME));
+  }
+
+  private boolean handleClientWorldVisualEditorClick(double mouseX, double mouseY, int panelX, int panelY, int panelW) {
+    int x = panelX + 14;
+    int y = panelY + DETAIL_EDITOR_TOP;
+    int w = Math.max(80, panelW - 28);
+    if (isInside(mouseX, mouseY, x, y, w, 38)) {
+      draggingClientWorldTime = true;
+      updateClientWorldTimeFromMouse(mouseX, panelX, panelY, panelW);
+      return true;
+    }
+    int gap = 4;
+    int buttonW = (w - (gap * 2)) / 3;
+    for (int weather = MenuModules.WEATHER_CLEAR; weather <= MenuModules.WEATHER_THUNDER; weather++) {
+      int buttonX = x + weather * (buttonW + gap);
+      if (!isInside(mouseX, mouseY, buttonX, y + 57, buttonW, 18)) continue;
+      MenuModules.setClientWorldWeather(weather);
+      return true;
+    }
+    return false;
+  }
+
+  private void drawGrowEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
+    String[] labels = { "Large Amethyst", "Chunk Outline" };
+    boolean[] values = { GrowSettings.largeAmethyst(), GrowSettings.chunkOutline() };
+    int x = panelX + 14, y = panelY + DETAIL_EDITOR_TOP, w = Math.max(80, panelW - 28);
+    drawEditorCard(graphics, x, y, w, 42, true);
+    for (int index = 0; index < labels.length; index++) {
+      int rowY = y + 5 + (index * 17);
+      graphics.text(font, fitLabel(labels[index], Math.max(20, w - 60)), x + 8, rowY + 4, LauncherTheme.textColor());
+      drawButton(graphics, font, x + w - 47, rowY, 39, 15, values[index] ? "ON" : "OFF", values[index]);
+    }
   }
 
   private void drawArmorEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
@@ -1514,14 +1932,10 @@ public final class XLauncherMenuScreen extends Screen {
     int x = panelX + 12;
     int y = panelY + 47;
     int w = Math.max(80, panelW - 24);
-    graphics.text(font, fitLabel(module.title, w), x, y + 7, LauncherTheme.textColor());
-  }
-
-  private void drawGenericEditor(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int panelX, int panelY, int panelW) {
-    int x = panelX + 14;
-    int y = panelY + DETAIL_EDITOR_TOP;
-    int w = Math.max(80, panelW - 28);
-    drawDescription(graphics, font, String.valueOf(module.description == null ? "" : module.description), x, y + 5, w, 5);
+    graphics.text(font, fitLabel(module.title, w), x, y + 2, LauncherTheme.textColor());
+    if (!hasSettingsEditor(module) && !"fakename".equals(module.id)) {
+      drawDescription(graphics, font, module.description, x, y + 13, w, adminEditorMode ? 5 : 3);
+    }
   }
 
   private void drawEditorBadge(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, String label, boolean active) {
@@ -1531,23 +1945,25 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private void drawEditorControlDock(GuiGraphicsExtractor graphics, int panelX, int panelY, int panelW, int panelH) {
-    int x = panelX + 10;
-    int y = panelY + panelH - 25;
-    int w = Math.max(100, panelW - 20);
-    roundedFill(graphics, x, y, w, 22, LauncherTheme.secondArgb(58));
-    border(graphics, x, y, w, 22, LauncherTheme.accentArgb(150));
+    // The settings controls sit directly on the menu surface without a second box.
+  }
+
+  private int[] lockAllButtonBounds(int panelX, int panelY, int panelW) {
+    return new int[] { panelX + 14, panelY + DETAIL_EDITOR_TOP, Math.max(80, panelW - 28), 20 };
   }
 
   private int[] detailControlBounds(int panelX, int panelW, boolean keyBindable, boolean toggleable, boolean resizable, String overlayId) {
     int available = Math.max(64, panelW - 28);
     int colorCount = resizable ? (OverlaySettings.hasText(overlayId) ? 2 : 1) : 0;
-    int count = (keyBindable ? 1 : 0) + (toggleable ? 1 : 0) + (resizable ? 4 + colorCount : 0);
-    int gap = count > 1 ? 4 : 0;
-    int scaleW = resizable ? 18 : 0;
-    int toggleW = toggleable ? 38 : 0;
-    int colorW = resizable ? 16 : 0;
-    int centerW = resizable ? 24 : 0;
-    int reserved = toggleW + (scaleW * 2) + (colorW * colorCount) + (centerW * 2) + (Math.max(0, count - 1) * gap);
+    int count = (keyBindable ? 1 : 0) + (toggleable ? 1 : 0) + (resizable ? 6 + colorCount : 0);
+    int gap = count > 1 ? 3 : 0;
+    int scaleW = resizable ? 16 : 0;
+    int toggleW = toggleable ? 34 : 0;
+    int colorW = resizable ? 14 : 0;
+    int centerW = resizable ? 20 : 0;
+    int actionW = resizable ? 42 : 0;
+    int frameW = resizable ? 48 : 0;
+    int reserved = toggleW + (scaleW * 2) + (colorW * colorCount) + (centerW * 2) + actionW + frameW + (Math.max(0, count - 1) * gap);
     int keyW = keyBindable ? Math.max(30, Math.min(76, available - reserved)) : 0;
     int total = keyW + reserved;
     int startX = panelX + Math.max(8, (panelW - total) / 2);
@@ -1567,7 +1983,11 @@ public final class XLauncherMenuScreen extends Screen {
     int centerX = cursor;
     if (resizable) cursor += centerW + gap;
     int centerY = cursor;
-    return new int[] { keyX, keyW, toggleX, toggleW, minusX, scaleW, plusX, scaleW, colorX, colorW, restColorX, colorW, centerX, centerW, centerY, centerW };
+    if (resizable) cursor += centerW + gap;
+    int frameX = cursor;
+    if (resizable) cursor += frameW + gap;
+    int resetX = cursor;
+    return new int[] { keyX, keyW, toggleX, toggleW, minusX, scaleW, plusX, scaleW, colorX, colorW, restColorX, colorW, centerX, centerW, centerY, centerW, frameX, frameW, resetX, actionW };
   }
 
   private void drawScaleButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, String label, boolean enabled) {
@@ -1576,7 +1996,7 @@ public final class XLauncherMenuScreen extends Screen {
       return;
     }
     roundedFill(graphics, x, y, w, 16, LauncherTheme.argb(105, 0x5A6268));
-    border(graphics, x, y, w, 16, LauncherTheme.argb(80, 0xFFFFFF));
+    border(graphics, x, y, w, 16, isCurrentMouseInside(x, y, w, 16) ? LauncherTheme.accentArgb(255) : LauncherTheme.argb(80, 0xFFFFFF));
     graphics.centeredText(font, label, x + (w / 2), y + 4, LauncherTheme.argb(125, 0xD0D4D7));
   }
 
@@ -1587,14 +2007,15 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private void drawDescription(GuiGraphicsExtractor graphics, Font font, String text, int x, int y, int maxWidth, int maxLines) {
+    if (text == null || text.isBlank() || maxWidth <= 0 || maxLines <= 0) return;
     String[] words = text.split(" ");
     String line = "";
     int drawY = y;
     int lines = 0;
     for (String word : words) {
       String next = line.isEmpty() ? word : line + " " + word;
-      if (next.length() > Math.max(18, maxWidth / 6) && !line.isEmpty()) {
-        graphics.text(font, fitLabel(line, maxWidth), x, drawY, LauncherTheme.mutedTextColor());
+      if (font.width(next) > maxWidth && !line.isEmpty()) {
+        graphics.text(font, fitDescriptionLine(font, line, maxWidth), x, drawY, LauncherTheme.mutedTextColor());
         lines += 1;
         if (lines >= maxLines) {
           return;
@@ -1606,15 +2027,31 @@ public final class XLauncherMenuScreen extends Screen {
       }
     }
     if (!line.isEmpty()) {
-      graphics.text(font, fitLabel(line, maxWidth), x, drawY, LauncherTheme.mutedTextColor());
+      graphics.text(font, fitDescriptionLine(font, line, maxWidth), x, drawY, LauncherTheme.mutedTextColor());
     }
+  }
+
+  private String fitDescriptionLine(Font font, String value, int maxWidth) {
+    String line = value == null ? "" : value;
+    while (!line.isEmpty() && font.width(line) > maxWidth) {
+      line = line.substring(0, line.length() - 1);
+    }
+    return line;
   }
 
   private void drawEffectLevelSlider(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int panelX, int panelY, int panelW) {
     int x = effectSliderX(panelX);
     int y = effectSliderY(panelY);
     int w = effectSliderW(panelW);
-    int level = MenuModules.effectLevel(module.id);
+    boolean itemScale = "itemscale".equals(module.id);
+    int level = itemScale ? ItemScaleSettings.value() : MenuModules.effectLevel(module.id);
+    if (itemScale) {
+      drawEditorCard(graphics, x, y, w, 38, true);
+      graphics.text(font, "MAIN HAND + OFF HAND", x + 9, y + 5, LauncherTheme.textColor());
+      graphics.text(font, "-10    " + (level > 0 ? "+" : "") + level + "    +5", x + 9, y + 15, LauncherTheme.textColor());
+      drawEditorSliderTrack(graphics, x + 10, y + 27, Math.max(1, w - 20), Math.round(((level + 10) / 15.0F) * Math.max(1, w - 20)));
+      return;
+    }
     drawEditorCard(graphics, x, y, w, 38, true);
     if (w >= 150) {
       graphics.text(font, "MAUS-SENSITIVITAET", x + 9, y + 5, LauncherTheme.textColor());
@@ -1646,48 +2083,23 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private boolean hasEffectLevelSlider(MenuModules.Module module) {
-    return module != null && "mobtrack".equals(module.id);
+    return module != null && ("mobtrack".equals(module.id) || "itemscale".equals(module.id));
   }
 
-  private void drawKeyboardSoundEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
-    int x = panelX + 14;
-    int y = panelY + DETAIL_EDITOR_TOP;
-    int w = Math.max(80, panelW - 28);
-    int gap = 4;
-    int square = Math.max(14, Math.min(20, (w - (gap * 5)) / 6));
-    int gridW = (square * 6) + (gap * 5);
-    int gridX = x + Math.max(0, (w - gridW) / 2);
-    int selected = MenuModules.keyboardSound();
-    for (int index = 0; index < 12; index += 1) {
-      int sx = gridX + ((index % 6) * (square + gap));
-      int sy = y + ((index / 6) * (square + gap));
-      boolean active = selected == index + 1;
-      graphics.fill(sx, sy, sx + square, sy + square, active ? LauncherTheme.accentArgb(255) : LauncherTheme.secondArgb(155));
-      border(graphics, sx, sy, square, square, active ? LauncherTheme.accentArgb(255) : LauncherTheme.argb(150, 0xFFFFFF));
-      if (active) graphics.fill(sx + 3, sy + 3, sx + square - 3, sy + square - 3, 0xFF000000);
-      graphics.centeredText(font, String.valueOf(index + 1), sx + (square / 2), sy + Math.max(3, (square - 8) / 2), active ? 0xFFFFFFFF : LauncherTheme.textColor());
-    }
-    int volumeY = y + ((square + gap) * 2) + 3;
-    int volume = MenuModules.keyboardVolumePercent();
-    graphics.text(font, "VOLUME " + volume + "%", x + 2, volumeY, LauncherTheme.textColor());
-    int trackX = x + 68;
-    int trackW = Math.max(20, w - 72);
-    int filled = Math.round(((volume - MenuModules.MIN_KEYBOARD_VOLUME) / (float) (MenuModules.MAX_KEYBOARD_VOLUME - MenuModules.MIN_KEYBOARD_VOLUME)) * trackW);
-    drawEditorSliderTrack(graphics, trackX, volumeY + 2, trackW, filled);
-  }
 
-  private void drawFlightSpeedSlider(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
-    int x = panelX + 14;
-    int y = panelY + DETAIL_EDITOR_TOP;
-    int w = Math.max(80, panelW - 28);
-    int value = MenuModules.flightSpeedPercent();
+
+  private void drawFreecamSpeedSlider(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
+    int x = panelX + 14, y = panelY + DETAIL_EDITOR_TOP, w = Math.max(80, panelW - 28);
+    int value = MenuModules.freecamSpeedPercent();
     drawEditorCard(graphics, x, y, w, 38, true);
-    graphics.text(font, fitLabel("FLIGHT SPEED", w - 70), x + 9, y + 6, LauncherTheme.textColor());
+    graphics.text(font, fitLabel("FREE CAM SPEED", w - 70), x + 9, y + 6, LauncherTheme.textColor());
     graphics.text(font, value + "%", x + w - 48, y + 6, LauncherTheme.textColor());
     int trackW = Math.max(1, w - 20);
-    int filled = Math.round(((value - MenuModules.MIN_FLIGHT_SPEED) / (float) (MenuModules.MAX_FLIGHT_SPEED - MenuModules.MIN_FLIGHT_SPEED)) * trackW);
+    int filled = Math.round(((value - MenuModules.MIN_FREECAM_SPEED) / (float)(MenuModules.MAX_FREECAM_SPEED - MenuModules.MIN_FREECAM_SPEED)) * trackW);
     drawEditorSliderTrack(graphics, x + 10, y + 27, trackW, filled);
   }
+
+
 
   private void drawBreakSpeedSlider(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
     int x = breakSpeedSliderX(panelX);
@@ -1855,18 +2267,16 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private void drawButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String label, boolean active) {
-    boolean lightMode = LauncherTheme.isLightMode();
-    int color = active ? (lightMode ? 0xE6C6D4DE : LauncherTheme.argb(205, 0x111820)) : (lightMode ? 0xD8E8F0F4 : LauncherTheme.argb(176, 0x101B25));
-    roundedFill(graphics, x, y, w, h, color);
-    border(graphics, x, y, w, h, active ? LauncherTheme.accentArgb(235) : (lightMode ? 0xAD7E939E : LauncherTheme.argb(138, 0x50606E)));
-    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + Math.max(2, (h - 8) / 2), active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor());
+    roundedFill(graphics, x, y, w, h, active ? 0xFF34353D : 0xFF24252C);
+    border(graphics, x, y, w, h, isCurrentMouseInside(x, y, w, h) ? LauncherTheme.accentArgb(255) : (active ? 0xFFE4E7ED : 0xFF858991));
+    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + Math.max(2, (h - 8) / 2), 0xFFE0E0E0);
   }
 
   private void drawDangerButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String label) {
-    roundedFill(graphics, x + 1, y + 1, w, h, LauncherTheme.argb(60, 0x000000));
-    roundedFill(graphics, x, y, w, h, LauncherTheme.argb(205, 0x000000));
-    border(graphics, x, y, w, h, LauncherTheme.argb(245, 0xFFFFFF));
-    graphics.centeredText(font, fitLabel(label, w - 4), x + (w / 2), y + Math.max(2, (h - 8) / 2), 0xFFFFFFFF);
+    roundedFill(graphics, x + 1, y + 1, w, h, 0x66000000);
+    roundedFill(graphics, x, y, w, h, 0xFF24252C);
+    border(graphics, x, y, w, h, isCurrentMouseInside(x, y, w, h) ? LauncherTheme.accentArgb(255) : 0xFFE4E7ED);
+    graphics.centeredText(font, fitLabel(label, w - 4), x + (w / 2), y + Math.max(2, (h - 8) / 2), 0xFFE0E0E0);
   }
 
   private void drawCodeEditor(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int panelX, int panelY, int panelW, int panelH) {
@@ -1876,8 +2286,8 @@ public final class XLauncherMenuScreen extends Screen {
     int inputY = contentY + 24;
     int buttonY = inputY + 22;
     drawEditorCard(graphics, contentX, contentY, contentW, buttonY + 18 - contentY, true);
-    graphics.centeredText(font, "FPS-BONUS", contentX + (contentW / 2), contentY + 7, LauncherTheme.textColor());
-    graphics.centeredText(font, fitLabel(codeStatus, contentW - 20), contentX + (contentW / 2), contentY + 16, LauncherTheme.mutedTextColor());
+    graphics.centeredText(font, "FPS-BONUS", contentX + (contentW / 2), contentY + 4, LauncherTheme.textColor());
+    graphics.centeredText(font, fitLabel(codeStatus, contentW - 20), contentX + (contentW / 2), contentY + 13, LauncherTheme.mutedTextColor());
     String cursor = codeFocused && ((System.currentTimeMillis() / 500L) % 2L == 0L) ? "|" : "";
     String input = codeInput.isBlank() ? (codeFocused ? cursor : "0") : codeInput + cursor;
     roundedFill(graphics, contentX + 8, inputY, contentW - 16, 18, LauncherTheme.argb(205, 0x071018));
@@ -1893,18 +2303,125 @@ public final class XLauncherMenuScreen extends Screen {
     drawButton(graphics, font, controls[2], controlsY, controls[3], 16, module.enabled ? "EIN" : "AUS", module.enabled);
   }
 
+  private void drawFakeNameEditor(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int panelX, int panelY, int panelW, int panelH) {
+    int contentX = panelX + 14;
+    int contentY = panelY + DETAIL_EDITOR_TOP;
+    int contentW = panelW - 28;
+    int inputY = contentY + 27;
+    int buttonY = contentY + 51;
+    int cardH = Math.min(92, panelY + panelH - 28 - contentY);
+    drawEditorCard(graphics, contentX, contentY, contentW, cardH, true);
+    graphics.text(font, "NAME PREVIEW", contentX + 10, contentY + 7, LauncherTheme.mutedTextColor());
+    graphics.text(font, fitLabel(fakeNameInput.isBlank() ? "Player" : fakeNameInput, contentW - 75), contentX + 10, contentY + 18, module.enabled ? LauncherTheme.accentArgb(255) : LauncherTheme.textColor());
+    roundedFill(graphics, contentX + 8, inputY, contentW - 16, 19, LauncherTheme.argb(235, 0x050A0F));
+    border(graphics, contentX + 8, inputY, contentW - 16, 19, fakeNameFocused ? LauncherTheme.accentArgb(240) : LauncherTheme.argb(135, 0xFFFFFF));
+    if (fakeNameInputBox != null) {
+      fakeNameInputBox.setX(contentX + 17);
+      fakeNameInputBox.setY(inputY + 1);
+      fakeNameInputBox.setWidth(Math.max(20, contentW - 32));
+      fakeNameInputBox.setHeight(17);
+      fakeNameInputBox.setTextColor(LauncherTheme.textColor());
+      fakeNameInputBox.setFocused(fakeNameFocused);
+      if (!fakeNameInput.equals(fakeNameInputBox.getValue())) fakeNameInputBox.setValue(fakeNameInput);
+    }
+    String cursor = fakeNameFocused && ((System.currentTimeMillis() / 500L) % 2L == 0L) ? "|" : "";
+    String input = fakeNameInput.isBlank() ? (fakeNameFocused ? cursor : "Enter name") : fakeNameInput + cursor;
+    int inputColor = fakeNameInput.isBlank() && !fakeNameFocused ? LauncherTheme.mutedTextColor() : LauncherTheme.textColor();
+    graphics.text(font, fitLabel(input, contentW - 32), contentX + 16, inputY + 5, inputColor);
+    int toggleW = 58;
+    drawButton(graphics, font, contentX + 8, buttonY, contentW - 28 - toggleW, 16, "SAVE NAME", true);
+    drawButton(graphics, font, contentX + contentW - 12 - toggleW, buttonY, toggleW, 16, module.enabled ? "ACTIVE" : "OFF", module.enabled);
+    graphics.centeredText(font, fitLabel(fakeNameStatus, contentW - 20), contentX + (contentW / 2), contentY + cardH - 12, module.enabled ? LauncherTheme.accentArgb(255) : LauncherTheme.mutedTextColor());
+  }
+
   private void drawOverlayEditor(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int panelX, int panelY, int panelW) {
   }
 
+  private boolean xrayEditorSelected() {
+    return selectedIndex >= 0 && selectedIndex < editorModules().length && ("xray".equals(editorModules()[selectedIndex].id) || "seedxray".equals(editorModules()[selectedIndex].id) || "soundxray".equals(editorModules()[selectedIndex].id));
+  }
+
+  private boolean soundXrayEditor() { return selectedIndex >= 0 && selectedIndex < editorModules().length && "soundxray".equals(editorModules()[selectedIndex].id); }
+
+  private boolean seedEditor() {
+    return selectedIndex >= 0 && selectedIndex < editorModules().length && "seedxray".equals(editorModules()[selectedIndex].id);
+  }
+
+  private int[] xrayViewport() {
+    int[] box = layout();
+    return new int[] { box[4] + 8, box[5] + DETAIL_EDITOR_TOP - 3, box[6] - 16, Math.max(8, box[7] - DETAIL_EDITOR_TOP - 25) };
+  }
+
+  private int xrayContentY(int panelY) { return panelY + DETAIL_EDITOR_TOP - xrayScroll + (seedEditor() ? 68 : 0); }
+
+  private int xrayOreColumns(int panelW) { return Math.max(1, Math.min(10, (Math.max(80, panelW - 28) + 4) / 18)); }
+
+  private int xrayOreGridHeight(int panelW) {
+    int columns = xrayOreColumns(panelW);
+    return ((XraySettings.ORE_LABELS.length + columns - 1) / columns) * 18;
+  }
+
+  private int xrayToggleTop(int panelW) { return 30 + xrayOreGridHeight(panelW) + 4; }
+
+  private int xrayContentHeight(int panelW) {
+    if (soundXrayEditor()) return 30 + (5 * 19);
+    int columns = Math.max(80, panelW - 28) >= 190 ? 2 : 1;
+    return (seedEditor() ? 68 : 0) + xrayToggleTop(panelW) + (seedEditor() ? 0 : ((6 + columns - 1) / columns) * 18);
+  }
+
+  private void clampXrayScroll() {
+    String id = soundXrayEditor() ? "soundxray" : seedEditor() ? "seedxray" : "xray";
+    if (!id.equals(xrayScrollModule)) { xrayScroll = 0; seedFocused = false; xrayScrollModule = id; }
+    int[] view = xrayViewport();
+    xrayScroll = clampInt(xrayScroll, 0, Math.max(0, xrayContentHeight(layout()[6]) - view[3] + 4));
+  }
+
+  private void applySeed() {
+    if (seedInputBox == null) return;
+    seedStatus = SeedXraySettings.setSeed(seedInputBox.getValue()) ? "" : "Invalid seed";
+    seedFocused = false;
+    seedInputBox.setFocused(false);
+  }
+
+  private int[] seedInputBounds(int panelX, int panelY, int panelW) {
+    return new int[] { panelX + 14, xrayContentY(panelY) - 68, Math.max(80, panelW - 28), 24 };
+  }
+
+  private int[] seedApplyBounds(int panelX, int panelY, int panelW) {
+    int[] input = seedInputBounds(panelX, panelY, panelW);
+    return new int[] { input[0], input[1] + 30, input[2], 18 };
+  }
+
   private void drawXrayEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
+    if (soundXrayEditor()) { drawSoundXrayEditor(graphics, font, panelX, panelY, panelW); return; }
+    clampXrayScroll();
+    int[] view = xrayViewport();
+    border(graphics, view[0], view[1], view[2], view[3], LauncherTheme.borderArgb(190));
+    graphics.enableScissor(view[0] + 1, view[1] + 1, view[0] + view[2] - 1, view[1] + view[3] - 1);
+    try {
     int x = panelX + 14;
-    int y = panelY + DETAIL_EDITOR_TOP;
+    int y = xrayContentY(panelY);
+    if (seedEditor()) {
+      int[] input = seedInputBounds(panelX, panelY, panelW);
+      roundedFill(graphics, input[0], input[1], input[2], input[3], LauncherTheme.argb(215, 0x050A0F));
+      border(graphics, input[0], input[1], input[2], input[3], seedFocused ? LauncherTheme.accentArgb(240) : LauncherTheme.borderArgb(190));
+      graphics.fill(input[0] + 1, input[1] + 5, input[0] + 3, input[1] + input[3] - 5, LauncherTheme.accentArgb(seedFocused ? 240 : 110));
+      seedInputBox.setX(input[0] + 9); seedInputBox.setY(input[1] + 4); seedInputBox.setWidth(input[2] - 18);
+      seedInputBox.setEditable(true);
+      seedInputBox.setTextColor(LauncherTheme.textColor());
+      seedInputBox.setFocused(seedFocused);
+      seedInputBox.extractRenderState(graphics, -1, -1, 0.0F);
+      int[] apply = seedApplyBounds(panelX, panelY, panelW);
+      drawButton(graphics, font, apply[0], apply[1], apply[2], apply[3], "Apply", !seedInputBox.getValue().isBlank());
+      String status = seedStatus.isEmpty() ? SeedXrayController.status() : seedStatus;
+      graphics.text(font, fitLabel(status, panelW - 32), x + 2, y - 14, seedStatus.isEmpty() ? LauncherTheme.mutedTextColor() : 0xFFFF7070);
+    }
     int w = Math.max(80, panelW - 28);
-    int max = EspRenderPipeline26.maxRangeChunks();
-    int range = Math.min(XraySettings.rangeChunks(), max);
+    int max = seedEditor() ? 4 : EspRenderPipeline26.maxRangeChunks();
+    int range = Math.min(seedEditor() ? SeedXraySettings.rangeChunks() : XraySettings.rangeChunks(), max);
     drawEditorCard(graphics, x, y, w, 25, true);
     String rangeLabel = range + " / " + max + " Chunks";
-    if (w >= 150) {
+    if (w >= 190) {
       graphics.text(font, "REICHWEITE", x + 9, y + 4, LauncherTheme.textColor());
       int valueW = Math.min(82, Math.max(58, w - 116));
       int valueX = x + w - valueW - 8;
@@ -1919,17 +2436,63 @@ public final class XLauncherMenuScreen extends Screen {
     drawEditorSliderTrack(graphics, trackX, trackY, trackW, filled);
 
     for (int index = 0; index < XraySettings.ORE_LABELS.length; index++) {
-      int[] bounds = xrayOreButtonBounds(panelX, panelY, panelW, index);
-      drawXrayOreButton(graphics, bounds[0], bounds[1], bounds[2], XraySettings.ORE_COLORS[index], XraySettings.ore(index));
+      int[] bounds = xrayOptionBounds(panelX, panelY, panelW, index);
+      int color = XraySettings.ORE_COLORS[index];
+      graphics.fill(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3], (seedEditor() ? SeedXraySettings.ore(index) : XraySettings.ore(index)) ? 0xFF000000 : color);
+      if (XraySettings.deepslate(index)) {
+        border(graphics, bounds[0], bounds[1], bounds[2], bounds[3], 0xFF000000);
+        border(graphics, bounds[0] + 1, bounds[1] + 1, bounds[2] - 2, bounds[3] - 2, 0xFF000000);
+        border(graphics, bounds[0] + 2, bounds[1] + 2, bounds[2] - 4, bounds[3] - 4, color);
+      } else border(graphics, bounds[0], bounds[1], bounds[2], bounds[3], color);
     }
-    int dividerY = y + 52;
+    int dividerY = y + xrayToggleTop(panelW) - 4;
     graphics.fill(x + 8, dividerY, x + w - 8, dividerY + 1, LauncherTheme.argb(75, 0xFFFFFF));
-    int gap = 4;
-    int extraY = y + 58;
-    int extraW = Math.max(24, (w - (gap * 2)) / 3);
-    drawXrayTargetButton(graphics, font, x, extraY, extraW, 15, "Spieler", 0xFFFF3830, XraySettings.players());
-    drawXrayTargetButton(graphics, font, x + extraW + gap, extraY, extraW, 15, "Kisten", 0xFFFF9418, XraySettings.chests());
-    drawXrayTargetButton(graphics, font, x + ((extraW + gap) * 2), extraY, Math.max(24, w - ((extraW + gap) * 2)), 15, "Spawner", 0xFFB45CFF, XraySettings.spawners());
+    for (int index = 0; index < (seedEditor() ? 0 : 6); index++) {
+      int[] bounds = xrayToggleBounds(panelX, panelY, panelW, index);
+      boolean active = index == 0 ? XraySettings.storage() : index == 1 ? XraySettings.spawners() : index == 2 ? XraySettings.players() : index == 3 ? XraySettings.tracer() : index == 4 ? XraySettings.redstone() : XraySettings.enderChests();
+      String label = index == 0 ? "Storage" : index == 1 ? "Mob Spawners" : index == 2 ? "Players" : index == 3 ? "Tracer" : index == 4 ? "Redstone ESP" : "Enderchest ESP";
+      drawXrayToggleRow(graphics, font, bounds[0], bounds[1], bounds[2], bounds[3], label, active);
+    }
+    } finally { graphics.disableScissor(); }
+    int maxScroll = Math.max(0, xrayContentHeight(panelW) - view[3] + 4);
+    if (maxScroll > 0) {
+      int trackH = view[3] - 4, knobH = Math.max(8, trackH * view[3] / xrayContentHeight(panelW));
+      int knobY = view[1] + 2 + (trackH - knobH) * xrayScroll / maxScroll;
+      graphics.fill(view[0] + view[2] - 4, knobY, view[0] + view[2] - 2, knobY + knobH, 0xFFC4C7CE);
+    }
+  }
+
+  private void drawSoundXrayEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
+    clampXrayScroll();
+    int[] view = xrayViewport();
+    border(graphics, view[0], view[1], view[2], view[3], LauncherTheme.borderArgb(190));
+    graphics.enableScissor(view[0] + 1, view[1] + 1, view[0] + view[2] - 1, view[1] + view[3] - 1);
+    try {
+      int x = panelX + 14, y = xrayContentY(panelY), w = Math.max(80, panelW - 28);
+      int max = EspRenderPipeline26.maxRangeChunks();
+      int range = Math.min(SoundXraySettings.rangeChunks(), max);
+      drawEditorCard(graphics, x, y, w, 25, true);
+      graphics.text(font, "DISTANZ", x + 9, y + 4, LauncherTheme.textColor());
+      int valueW = Math.min(82, Math.max(58, w - 116));
+      int valueX = x + w - valueW - 8;
+      roundedFill(graphics, valueX, y + 3, valueW, 11, LauncherTheme.argb(112, 0x000000));
+      border(graphics, valueX, y + 3, valueW, 11, LauncherTheme.accentArgb(145));
+      graphics.centeredText(font, fitLabel(range + " / " + max + " Chunks", valueW - 6), valueX + (valueW / 2), y + 5, LauncherTheme.mutedTextColor());
+      int trackX = x + 10, trackY = y + 14, trackW = Math.max(1, w - 20);
+      int filled = max <= 1 ? trackW : Math.round(((range - 1) / (float)(max - 1)) * trackW);
+      drawEditorSliderTrack(graphics, trackX, trackY, trackW, filled);
+      String[] labels = { "Dispenser", "Dropper", "Pistons", "Behälter", "Tracer" };
+      for (int i = 0; i < labels.length; i++) {
+        int rowY = y + 30 + i * 19;
+        drawXrayToggleRow(graphics, font, x, rowY, w, 16, labels[i], SoundXraySettings.enabled(i));
+      }
+    } finally { graphics.disableScissor(); }
+    int maxScroll = Math.max(0, xrayContentHeight(panelW) - view[3] + 4);
+    if (maxScroll > 0) {
+      int trackH = view[3] - 4, knobH = Math.max(8, trackH * view[3] / xrayContentHeight(panelW));
+      int knobY = view[1] + 2 + (trackH - knobH) * xrayScroll / maxScroll;
+      graphics.fill(view[0] + view[2] - 4, knobY, view[0] + view[2] - 2, knobY + knobH, 0xFFC4C7CE);
+    }
   }
 
   private void drawBlockOutlineEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
@@ -1947,27 +2510,32 @@ public final class XLauncherMenuScreen extends Screen {
     drawEditorSliderTrack(graphics, trackX, trackY, trackW, filled);
   }
 
-  private int[] xrayOreButtonBounds(int panelX, int panelY, int panelW, int index) {
-    int x = panelX + 14;
-    int w = Math.max(80, panelW - 28);
-    int count = XraySettings.ORE_LABELS.length;
-    int gap = count <= 1 ? 0 : Math.max(0, Math.min(XRAY_ORE_BUTTON_GAP, (w - (count * 8)) / (count - 1)));
-    int size = Math.max(8, Math.min(XRAY_ORE_BUTTON_SIZE, (w - ((count - 1) * gap)) / count));
-    int totalW = (count * size) + ((count - 1) * gap);
-    int startX = x + Math.max(0, (w - totalW) / 2);
-    return new int[] { startX + (index * (size + gap)), panelY + DETAIL_EDITOR_TOP + 30, size, size };
+  private int[] xrayToggleBounds(int panelX, int panelY, int panelW, int index) {
+    int originX = panelX + 14, availableW = Math.max(80, panelW - 28);
+    int columns = availableW >= 190 ? 2 : 1;
+    int gap = 5;
+    int cellW = Math.max(1, (availableW - ((columns - 1) * gap)) / columns);
+    int column = index % columns, row = index / columns;
+    return new int[] { originX + column * (cellW + gap), xrayContentY(panelY) + xrayToggleTop(panelW) + row * 18, cellW, 16 };
   }
 
-  private void drawXrayOreButton(GuiGraphicsExtractor graphics, int x, int y, int size, int color, boolean active) {
-    graphics.fill(x, y, x + size, y + size, active ? 0xFF000000 : color);
-    if (!active) border(graphics, x, y, size, size, LauncherTheme.argb(125, 0xFFFFFF));
+  private int[] xrayOptionBounds(int panelX, int panelY, int panelW, int index) {
+    int originX = panelX + 14, availableW = Math.max(80, panelW - 28);
+    int columns = xrayOreColumns(panelW), gap = 4;
+    int size = Math.min(14, (availableW - (columns - 1) * gap) / columns);
+    int startX = originX + (availableW - (columns * size + (columns - 1) * gap)) / 2;
+    return new int[] { startX + (index % columns) * (size + gap), xrayContentY(panelY) + 30 + (index / columns) * 18, size, size };
   }
 
-  private void drawXrayTargetButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String label, int color, boolean active) {
-    int textColor = 0xFFFFFFFF;
-    graphics.fill(x, y, x + w, y + h, active ? 0xFF000000 : color);
-    if (!active) border(graphics, x, y, w, h, LauncherTheme.argb(125, 0xFFFFFF));
-    graphics.centeredText(font, fitLabel(label, w - 6), x + (w / 2), y + 4, textColor);
+  private void drawXrayToggleRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String label, boolean active) {
+    graphics.fill(x, y, x + w, y + h, LauncherTheme.buttonArgb(205));
+    border(graphics, x, y, w, h, LauncherTheme.borderArgb(190));
+    int switchW = 24, switchH = 10, switchX = x + w - switchW - 4, switchY = y + 3;
+    graphics.text(font, font.plainSubstrByWidth(label, Math.max(1, w - switchW - 12)), x + 5, y + 4, active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor());
+    graphics.fill(switchX, switchY, switchX + switchW, switchY + switchH, active ? LauncherTheme.hoverArgb(255) : LauncherTheme.secondArgb(255));
+    border(graphics, switchX, switchY, switchW, switchH, active ? LauncherTheme.highlightArgb(255) : LauncherTheme.borderArgb(220));
+    int knobX = active ? switchX + switchW - 9 : switchX + 2;
+    graphics.fill(knobX, switchY + 2, knobX + 7, switchY + switchH - 2, active ? LauncherTheme.textColor() : LauncherTheme.mutedTextColor());
   }
 
   private void drawCrosshairEditor(GuiGraphicsExtractor graphics, Font font, int panelX, int panelY, int panelW) {
@@ -2332,32 +2900,58 @@ public final class XLauncherMenuScreen extends Screen {
   private void drawTile(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int x, int y, int w, int h, boolean hovered, int accent) {
     boolean active = module.toggleable && module.enabled;
     int tileY = y + TILE_LABEL_HEIGHT + Math.round((1.0F - openProgress()) * 4.0F);
-    boolean lightMode = LauncherTheme.isLightMode();
-    int background = hovered ? LauncherTheme.hoverArgb(210) : LauncherTheme.secondArgb(205);
+    int background = active ? LauncherTheme.accentArgb(128) : 0xE824252C;
     roundedFill(graphics, x + 1, tileY + 2, w, h, LauncherTheme.rawArgb(30, 0x000000));
     roundedFill(graphics, x, tileY, w, h, background);
-    border(graphics, x, tileY, w, h, active ? LauncherTheme.highlightArgb(225) : (hovered ? LauncherTheme.accentArgb(205) : LauncherTheme.borderArgb(155)));
+    border(graphics, x, tileY, w, h, hovered ? LauncherTheme.accentArgb(255) : (active ? LauncherTheme.accentArgb(128) : 0xFF858991));
     drawModuleIcon(graphics, font, module, x, tileY, w, h, accent);
+    drawModuleOptions(graphics, font, x, tileY, w);
+  }
+
+  private void drawModuleOptions(GuiGraphicsExtractor graphics, Font font, int x, int y, int w) {
+    int bx = x + w - 22, by = y + 6;
+    roundedFill(graphics, bx, by, 16, 16, 0xA824252C);
+    border(graphics, bx, by, 16, 16, isCurrentMouseInside(bx, by, 16, 16) ? LauncherTheme.accentArgb(255) : 0xFF858991);
+    int dot = 0xFFE0E0E0;
+    graphics.fill(bx + 4, by + 7, bx + 6, by + 9, dot);
+    graphics.fill(bx + 7, by + 7, bx + 9, by + 9, dot);
+    graphics.fill(bx + 10, by + 7, bx + 12, by + 9, dot);
+  }
+
+  private boolean isModuleSettingsClick(double mouseX, double mouseY, int targetIndex) {
+    int[] layout = layout();
+    int columns = layout[8], tileWidth = layout[9], startX = layout[0], startY = layout[1];
+    int visibleIndex = 0, matchedIndex = 0;
+    int firstScrollRow = (int) Math.floor(displayScrollOffset);
+    int scrollPixels = Math.round((displayScrollOffset - firstScrollRow) * tileRowStep());
+    int firstVisibleIndex = firstScrollRow * columns;
+    for (int index = 0; index < editorModules().length; index++) {
+      if (!matchesModule(editorModules()[index])) continue;
+      if (matchedIndex < firstVisibleIndex) { matchedIndex++; continue; }
+      if (visibleIndex >= maxVisibleTiles(layout)) return false;
+      int x = startX + (visibleIndex % columns) * (tileWidth + GAP);
+      int y = startY + (visibleIndex / columns) * tileRowStep() - scrollPixels;
+      if (index == targetIndex) return isInside(mouseX, mouseY, x + tileWidth - 22, y + 6, 16, 16);
+      visibleIndex++;
+      matchedIndex++;
+    }
+    return false;
   }
 
   private void drawModuleIcon(GuiGraphicsExtractor graphics, Font font, MenuModules.Module module, int x, int y, int w, int h, int accent) {
     if (module != null) {
       boolean active = module.toggleable && module.enabled;
-      int title = LauncherTheme.textColor();
+      int title = 0xFFE0E0E0;
       int textX = x + 8;
-      int switchX = x + w - 24;
-      int switchY = y + 9;
       boolean ownerOnly = MenuModules.isOwnerOnly(module.id);
-      int textW = Math.max(24, w - (ownerOnly ? 52 : 40));
+      int textW = Math.max(24, w - (ownerOnly ? 48 : 16));
       graphics.text(font, fitLabel(module.title, textW), textX, y + 10, title);
       if (ownerOnly) {
-        int badgeX = Math.min(switchX - 15, textX + textW + 2);
+        int badgeX = Math.min(x + w - 16, textX + textW + 2);
         roundedFill(graphics, badgeX, y + 8, 12, 12, LauncherTheme.accentArgb(105));
         border(graphics, badgeX, y + 8, 12, 12, LauncherTheme.accentArgb(215));
         graphics.centeredText(font, "A", badgeX + 6, y + 10, LauncherTheme.textColor());
       }
-      roundedFill(graphics, switchX, switchY, 18, 10, active ? LauncherTheme.accentArgb(210) : LauncherTheme.argb(150, 0x000000));
-      roundedFill(graphics, switchX + (active ? 10 : 2), switchY + 2, 6, 6, active ? LauncherTheme.textOnAccentColor() : LauncherTheme.textColor());
       return;
     }
     int cx = x + (w / 2);
@@ -2471,7 +3065,7 @@ public final class XLauncherMenuScreen extends Screen {
       graphics.fill(x + 12, y + 12, x + 15, y + 15, white);
       return;
     }
-    if ("xray".equals(key)) {
+    if ("xray".equals(key) || "seedxray".equals(key)) {
       int diamond = 0xFF20E8FF;
       graphics.fill(x + 5, y + 2, x + 11, y + 4, diamond);
       graphics.fill(x + 3, y + 4, x + 13, y + 8, diamond);
@@ -2559,7 +3153,7 @@ public final class XLauncherMenuScreen extends Screen {
       border(graphics, x + 6, y + 6, 5, 5, white);
       return;
     }
-    if ("code".equals(key) || "fakefps".equals(key)) {
+    if ("code".equals(key) || "fakefps".equals(key) || "fakename".equals(key)) {
       graphics.fill(x + 3, y + 3, x + 13, y + 14, accent);
       graphics.fill(x + 5, y + 5, x + 12, y + 13, black);
       graphics.fill(x + 6, y + 6, x + 11, y + 7, white);
@@ -2577,19 +3171,26 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private boolean handleDetailClick(double mouseX, double mouseY, int[] layout) {
-    MenuModules.Module module = MenuModules.modules()[selectedIndex];
+    MenuModules.Module module = editorModules()[selectedIndex];
     int panelX = layout[4];
     int panelY = layout[5];
     int panelW = layout[6];
     int panelH = layout[7];
-    if ("keysounds".equals(module.id) && handleKeyboardSoundEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
-      return true;
-    }
     if ("friends".equals(module.id) && handleFriendsEditorClick(mouseX, mouseY, panelX, panelY, panelW, panelH)) {
       return true;
     }
     if ("fakefps".equals(module.id) && handleCodeEditorClick(mouseX, mouseY, panelX, panelY, panelW, panelH)) {
       return true;
+    }
+    if ("fakename".equals(module.id) && handleFakeNameEditorClick(mouseX, mouseY, panelX, panelY, panelW, panelH)) {
+      return true;
+    }
+    if ("lock".equals(module.id)) {
+      int[] lockAll = lockAllButtonBounds(panelX, panelY, panelW);
+      if (isInside(mouseX, mouseY, lockAll[0], lockAll[1], lockAll[2], lockAll[3])) {
+        LockManager.toggleAll(Minecraft.getInstance());
+        return true;
+      }
     }
     if ("crosshair".equals(module.id) && handleCrosshairEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
       return true;
@@ -2600,60 +3201,79 @@ public final class XLauncherMenuScreen extends Screen {
     if ("uptimer".equals(module.id) && handleUpTimerEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
       return true;
     }
-    if ("xray".equals(module.id) && handleXrayEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
+    if (("xray".equals(module.id) || "seedxray".equals(module.id) || "soundxray".equals(module.id)) && handleXrayEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
+      return true;
+    }
+    if ("grow".equals(module.id) && handleGrowEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
       return true;
     }
     if ("blockoutline".equals(module.id) && handleBlockOutlineClick(mouseX, mouseY, panelX, panelY, panelW)) {
       return true;
     }
+    if ("hitcolor".equals(module.id) && isInside(mouseX, mouseY, panelX + 14, panelY + DETAIL_EDITOR_TOP, Math.max(80, panelW - 28), 22)) {
+      openColorPicker("hitcolor", "Hit Color", HitColorSettings.DEFAULT_COLOR);
+      return true;
+    }
     if ("armor".equals(module.id) && handleArmorEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
+      return true;
+    }
+    if ("timeweather".equals(module.id) && handleClientWorldVisualEditorClick(mouseX, mouseY, panelX, panelY, panelW)) {
       return true;
     }
     if (hasEffectLevelSlider(module) && handleEffectLevelSliderClick(mouseX, mouseY, panelX, panelY, panelW)) {
       return true;
     }
-    if ("flight".equals(module.id) && isInside(mouseX, mouseY, panelX + 14, panelY + DETAIL_EDITOR_TOP, Math.max(80, panelW - 28), 38)) {
-      draggingFlightSpeed = true;
-      updateFlightSpeedFromMouse(mouseX, panelX, panelY, panelW);
+
+    if ("freecam".equals(module.id) && isInside(mouseX, mouseY, panelX + 14, panelY + DETAIL_EDITOR_TOP, Math.max(80, panelW - 28), 38)) {
+      draggingFreecamSpeed = true;
+      updateFreecamSpeedFromMouse(mouseX, panelX, panelY, panelW);
       return true;
     }
     boolean resizableUi = OverlaySettings.isOverlay(module.id);
     int[] controls = detailControlBounds(panelX, panelW, module.keyBindable, module.toggleable, resizableUi, module.id);
-    int buttonY = panelY + panelH - 22;
-    if (module.keyBindable && isInside(mouseX, mouseY, controls[0], buttonY, controls[1], 16)) {
+    int buttonY = panelY + panelH - 19;
+    if (module.keyBindable && isInside(mouseX, mouseY, controls[0], buttonY, controls[1], 14)) {
       capturingKey = true;
       return true;
     }
-    if (module.toggleable && isInside(mouseX, mouseY, controls[2], buttonY, controls[3], 16)) {
-      XLauncherMenuClient.setModuleEnabled(selectedIndex, !module.enabled);
+    if (module.toggleable && isInside(mouseX, mouseY, controls[2], buttonY, controls[3], 14)) {
+      setSelectedModuleEnabled(!module.enabled);
       return true;
     }
     if (resizableUi && OverlaySettings.canShrink(module.id)
-        && isInside(mouseX, mouseY, controls[4], buttonY, controls[5], 16)) {
+        && isInside(mouseX, mouseY, controls[4], buttonY, controls[5], 14)) {
       OverlaySettings.resize(module.id, -1);
       return true;
     }
     if (resizableUi && OverlaySettings.canGrow(module.id)
-        && isInside(mouseX, mouseY, controls[6], buttonY, controls[7], 16)) {
+        && isInside(mouseX, mouseY, controls[6], buttonY, controls[7], 14)) {
       OverlaySettings.resize(module.id, 1);
       return true;
     }
-    if (resizableUi && isInside(mouseX, mouseY, controls[8], buttonY, controls[9], 16)) {
+    if (resizableUi && isInside(mouseX, mouseY, controls[8], buttonY, controls[9], 14)) {
       String target = OverlaySettings.hasText(module.id) ? "overlay." + module.id + ".text" : "overlay." + module.id + ".rest";
       int color = OverlaySettings.hasText(module.id) ? OverlaySettings.textColor(module.id) : OverlaySettings.restColor(module.id);
       openColorPicker(target, OverlaySettings.hasText(module.id) ? module.title + " Text" : module.title + " Color", color);
       return true;
     }
-    if (resizableUi && OverlaySettings.hasText(module.id) && isInside(mouseX, mouseY, controls[10], buttonY, controls[11], 16)) {
+    if (resizableUi && OverlaySettings.hasText(module.id) && isInside(mouseX, mouseY, controls[10], buttonY, controls[11], 14)) {
       openColorPicker("overlay." + module.id + ".rest", module.title + " Elements", OverlaySettings.restColor(module.id));
       return true;
     }
-    if (resizableUi && isInside(mouseX, mouseY, controls[12], buttonY, controls[13], 16)) {
+    if (resizableUi && isInside(mouseX, mouseY, controls[12], buttonY, controls[13], 14)) {
       centerOverlayOnScreen(module.id, true);
       return true;
     }
-    if (resizableUi && isInside(mouseX, mouseY, controls[14], buttonY, controls[15], 16)) {
+    if (resizableUi && isInside(mouseX, mouseY, controls[14], buttonY, controls[15], 14)) {
       centerOverlayOnScreen(module.id, false);
+      return true;
+    }
+    if (resizableUi && isInside(mouseX, mouseY, controls[16], buttonY, controls[17], 14)) {
+      OverlaySettings.toggleBackground(module.id);
+      return true;
+    }
+    if (resizableUi && isInside(mouseX, mouseY, controls[18], buttonY, controls[19], 14)) {
+      OverlaySettings.reset(module.id);
       return true;
     }
     return true;
@@ -2666,74 +3286,78 @@ public final class XLauncherMenuScreen extends Screen {
     OverlaySettings.setPosition(id, nextX, nextY);
   }
 
-  private boolean handleKeyboardSoundEditorClick(double mouseX, double mouseY, int panelX, int panelY, int panelW) {
-    int x = panelX + 14;
-    int y = panelY + DETAIL_EDITOR_TOP;
-    int w = Math.max(80, panelW - 28);
-    int gap = 4;
-    int square = Math.max(14, Math.min(20, (w - (gap * 5)) / 6));
-    int gridW = (square * 6) + (gap * 5);
-    int gridX = x + Math.max(0, (w - gridW) / 2);
-    for (int index = 0; index < 12; index += 1) {
-      int sx = gridX + ((index % 6) * (square + gap));
-      int sy = y + ((index / 6) * (square + gap));
-      if (isInside(mouseX, mouseY, sx, sy, square, square)) {
-        MenuModules.setKeyboardSound(index + 1);
-        KeyboardSoundPlayer.preview();
+  private boolean handleXrayEditorClick(double mouseX, double mouseY, int panelX, int panelY, int panelW) {
+    if (soundXrayEditor()) {
+      int x = panelX + 14, y = xrayContentY(panelY), w = Math.max(80, panelW - 28);
+      if (isInside(mouseX, mouseY, x, y, w, 25)) {
+        draggingXrayRange = true;
+        updateXrayRangeFromMouse(mouseX, panelX, panelY, panelW);
         return true;
       }
+      for (int i = 0; i < 5; i++) {
+        int rowY = y + 30 + i * 19;
+        if (isInside(mouseX, mouseY, x, rowY, w, 16)) { SoundXraySettings.toggle(i); return true; }
+      }
+      return false;
     }
-    int volumeY = y + ((square + gap) * 2) + 3;
-    if (isInside(mouseX, mouseY, x + 64, volumeY - 3, Math.max(24, w - 64), 14)) {
-      draggingKeyboardVolume = true;
-      updateKeyboardVolumeFromMouse(mouseX, panelX, panelY, panelW);
-      return true;
+    clampXrayScroll();
+    int[] view = xrayViewport();
+    if (!isInside(mouseX, mouseY, view[0] + 1, view[1] + 1, view[2] - 2, view[3] - 2)) { seedFocused = false; return false; }
+    int x = panelX + 14, y = xrayContentY(panelY), w = Math.max(80, panelW - 28);
+    if (seedEditor()) {
+      int[] input = seedInputBounds(panelX, panelY, panelW);
+      seedFocused = isInside(mouseX, mouseY, input[0], input[1], input[2], input[3]);
+      seedInputBox.setFocused(seedFocused);
+      if (seedFocused) { seedInputBox.setCursorPosition(seedInputBox.getValue().length()); return true; }
+      int[] apply = seedApplyBounds(panelX, panelY, panelW);
+      if (isInside(mouseX, mouseY, apply[0], apply[1], apply[2], apply[3])) { applySeed(); return true; }
     }
-    return false;
-  }
-
-  private void updateKeyboardVolumeFromMouse(double mouseX, int panelX, int panelY, int panelW) {
-    int x = panelX + 14;
-    int w = Math.max(80, panelW - 28);
-    int trackX = x + 68;
-    int trackW = Math.max(20, w - 72);
-    double ratio = Math.max(0.0D, Math.min(1.0D, (mouseX - trackX) / (double) trackW));
-    int range = MenuModules.MAX_KEYBOARD_VOLUME - MenuModules.MIN_KEYBOARD_VOLUME;
-    MenuModules.setKeyboardVolumePercent(MenuModules.MIN_KEYBOARD_VOLUME + (int) Math.round(ratio * range));
-  }
-
-  private boolean handleXrayEditorClick(double mouseX, double mouseY, int panelX, int panelY, int panelW) {
-    int x = panelX + 14;
-    int y = panelY + DETAIL_EDITOR_TOP;
-    int w = Math.max(80, panelW - 28);
     if (isInside(mouseX, mouseY, x, y, w, 24)) {
       draggingXrayRange = true;
       updateXrayRangeFromMouse(mouseX, panelX, panelY, panelW);
       return true;
     }
     for (int index = 0; index < XraySettings.ORE_LABELS.length; index++) {
-      int[] bounds = xrayOreButtonBounds(panelX, panelY, panelW, index);
-      if (isInside(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3])) {
-        XraySettings.toggleOre(index);
-        return true;
-      }
+      int[] bounds = xrayOptionBounds(panelX, panelY, panelW, index);
+      if (!isInside(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3])) continue;
+      if (seedEditor()) SeedXraySettings.toggleOre(index); else XraySettings.toggleOre(index);
+      return true;
     }
-    int gap = 4;
-    int extraY = y + 58;
-    int extraW = Math.max(24, (w - (gap * 2)) / 3);
-    if (isInside(mouseX, mouseY, x, extraY, extraW, 15)) { XraySettings.togglePlayers(); return true; }
-    if (isInside(mouseX, mouseY, x + extraW + gap, extraY, extraW, 15)) { XraySettings.toggleChests(); return true; }
-    if (isInside(mouseX, mouseY, x + ((extraW + gap) * 2), extraY, Math.max(24, w - ((extraW + gap) * 2)), 15)) { XraySettings.toggleSpawners(); return true; }
+    for (int index = 0; index < (seedEditor() ? 0 : 6); index++) {
+      int[] bounds = xrayToggleBounds(panelX, panelY, panelW, index);
+      if (!isInside(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3])) continue;
+      if (index == 0) XraySettings.toggleStorage();
+      else if (index == 1) XraySettings.toggleSpawners();
+      else if (index == 2) XraySettings.togglePlayers();
+      else if (index == 3) XraySettings.toggleTracer();
+      else if (index == 4) XraySettings.toggleRedstone();
+      else XraySettings.toggleEnderChests();
+      return true;
+    }
     return false;
   }
 
-  private void updateFlightSpeedFromMouse(double mouseX, int panelX, int panelY, int panelW) {
-    int trackX = panelX + 24;
-    int trackW = Math.max(1, panelW - 48);
-    double ratio = Math.max(0.0D, Math.min(1.0D, (mouseX - trackX) / (double) trackW));
-    int range = MenuModules.MAX_FLIGHT_SPEED - MenuModules.MIN_FLIGHT_SPEED;
-    MenuModules.setFlightSpeedPercent(MenuModules.MIN_FLIGHT_SPEED + (int) Math.round(ratio * range));
+  private boolean handleGrowEditorClick(double mouseX, double mouseY, int panelX, int panelY, int panelW) {
+    int x = panelX + 14, y = panelY + DETAIL_EDITOR_TOP, w = Math.max(80, panelW - 28);
+    int[] types = { GrowSettings.LARGE_AMETHYST, GrowSettings.CHUNK_OUTLINE };
+    for (int index = 0; index < types.length; index++) {
+      if (!isInside(mouseX, mouseY, x + 4, y + 5 + (index * 17), w - 8, 15)) continue;
+      XLauncherMenuClient.toggleGrowSetting(types[index]);
+      return true;
+    }
+    return false;
   }
+
+
+
+  private void updateFreecamSpeedFromMouse(double mouseX, int panelX, int panelY, int panelW) {
+    int trackX = panelX + 24, trackW = Math.max(1, Math.max(80, panelW - 28) - 20);
+    double ratio = Math.max(0.0D, Math.min(1.0D, (mouseX - trackX) / (double)trackW));
+    int range = MenuModules.MAX_FREECAM_SPEED - MenuModules.MIN_FREECAM_SPEED;
+    MenuModules.setFreecamSpeedPercent(MenuModules.MIN_FREECAM_SPEED + (int)Math.round(ratio * range));
+  }
+
+
 
   private void openColorPicker(String target, String label, int initialColor) {
     Minecraft.getInstance().gui.setScreen(new XClientColorPickerScreen(this, target, label, initialColor));
@@ -2792,9 +3416,12 @@ public final class XLauncherMenuScreen extends Screen {
     int w = Math.max(80, panelW - 28);
     int trackX = x + 10;
     int trackW = Math.max(1, w - 20);
-    int max = EspRenderPipeline26.maxRangeChunks();
+    int max = seedEditor() ? 4 : EspRenderPipeline26.maxRangeChunks();
     double ratio = Math.max(0.0D, Math.min(1.0D, (mouseX - trackX) / (double)trackW));
-    XraySettings.setRangeChunks(max <= 1 ? 1 : 1 + (int)Math.round(ratio * (max - 1)));
+    int value = max <= 1 ? 1 : 1 + (int)Math.round(ratio * (max - 1));
+    if (soundXrayEditor()) SoundXraySettings.setRangeChunks(value);
+    else if (seedEditor()) SeedXraySettings.setRangeChunks(value);
+    else XraySettings.setRangeChunks(value);
   }
 
   private boolean handleEffectLevelSliderClick(double mouseX, double mouseY, int panelX, int panelY, int panelW) {
@@ -2879,23 +3506,23 @@ public final class XLauncherMenuScreen extends Screen {
     if (selectedIndex < 0) {
       return;
     }
-    MenuModules.Module module = MenuModules.modules()[selectedIndex];
+    MenuModules.Module module = editorModules()[selectedIndex];
     if (!hasEffectLevelSlider(module)) {
       return;
     }
     int trackX = effectSliderX(panelX) + 10;
     int trackW = Math.max(1, effectSliderW(panelW) - 20);
     double ratio = Math.max(0.0D, Math.min(1.0D, (mouseX - trackX) / (double) trackW));
-    int level = 30 + (int) Math.round(ratio * 70.0D);
-    MenuModules.setEffectLevel(module.id, level);
-    XLauncherMenuClient.refreshModule(selectedIndex);
+    if ("itemscale".equals(module.id)) ItemScaleSettings.setValue(-10 + (int) Math.round(ratio * 15.0D));
+    else MenuModules.setEffectLevel(module.id, 30 + (int) Math.round(ratio * 70.0D));
+    refreshSelectedModule();
   }
 
   private void updateZoomSettingsFromMouse(double mouseX, int panelX, int panelY, int panelW) {
     if (selectedIndex < 0) {
       return;
     }
-    MenuModules.Module module = MenuModules.modules()[selectedIndex];
+    MenuModules.Module module = editorModules()[selectedIndex];
     if (!"zoom".equals(module.id)) {
       return;
     }
@@ -2909,7 +3536,7 @@ public final class XLauncherMenuScreen extends Screen {
       int range = MenuModules.MAX_ZOOM_SMOOTHNESS - MenuModules.MIN_ZOOM_SMOOTHNESS;
       MenuModules.setZoomSmoothnessPercent(MenuModules.MIN_ZOOM_SMOOTHNESS + (int) Math.round(ratio * range));
     }
-    XLauncherMenuClient.refreshModule(selectedIndex);
+    refreshSelectedModule();
   }
 
 
@@ -2927,7 +3554,7 @@ public final class XLauncherMenuScreen extends Screen {
       return true;
     }
     if (isInside(mouseX, mouseY, controls[2], controlsY, controls[3], 16)) {
-      XLauncherMenuClient.setModuleEnabled(selectedIndex, !MenuModules.modules()[selectedIndex].enabled);
+      setSelectedModuleEnabled(!editorModules()[selectedIndex].enabled);
       return true;
     }
     if (isInside(mouseX, mouseY, contentX + 8, inputY, contentW - 16, 18)) {
@@ -2944,23 +3571,131 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private boolean isCodeModuleSelected() {
-    return selectedIndex >= 0 && "fakefps".equals(MenuModules.modules()[selectedIndex].id);
+    return selectedIndex >= 0 && "fakefps".equals(editorModules()[selectedIndex].id);
+  }
+
+  private boolean handleFakeNameEditorClick(double mouseX, double mouseY, int panelX, int panelY, int panelW, int panelH) {
+    int contentX = panelX + 14;
+    int contentY = panelY + DETAIL_EDITOR_TOP;
+    int contentW = panelW - 28;
+    int inputY = contentY + 27;
+    int buttonY = contentY + 51;
+    int toggleW = 58;
+    if (isInside(mouseX, mouseY, contentX + contentW - 12 - toggleW, buttonY, toggleW, 16)) {
+      setSelectedModuleEnabled(!editorModules()[selectedIndex].enabled);
+      return true;
+    }
+    if (isInside(mouseX, mouseY, contentX + 8, inputY, contentW - 16, 19)) {
+      fakeNameFocused = true;
+      searchFocused = false;
+      codeFocused = false;
+      if (fakeNameInputBox != null) {
+        fakeNameInputBox.setFocused(true);
+        fakeNameInputBox.setCursorPosition(fakeNameInputBox.getValue().length());
+      }
+      if (searchInputBox != null) searchInputBox.setFocused(false);
+      return true;
+    }
+    if (isInside(mouseX, mouseY, contentX + 8, buttonY, contentW - 28 - toggleW, 16)) {
+      submitFakeName();
+      return true;
+    }
+    fakeNameFocused = false;
+    if (fakeNameInputBox != null) fakeNameInputBox.setFocused(false);
+    return true;
+  }
+
+  private boolean isFakeNameModuleSelected() {
+    return selectedIndex >= 0 && "fakename".equals(editorModules()[selectedIndex].id);
+  }
+
+  private boolean handleFakeNameKey(int keyCode) {
+    if (keyCode == InputConstants.KEY_BACKSPACE) {
+      if (!fakeNameInput.isEmpty()) {
+        int end = fakeNameInput.offsetByCodePoints(fakeNameInput.length(), -1);
+        fakeNameInput = fakeNameInput.substring(0, end);
+      }
+      fakeNameStatus = "Name eingeben und speichern.";
+      return true;
+    }
+    if (keyCode == InputConstants.KEY_DELETE) {
+      fakeNameInput = "";
+      fakeNameStatus = "Name eingeben und speichern.";
+      return true;
+    }
+    if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+      submitFakeName();
+      return true;
+    }
+    return false;
+  }
+
+  private boolean appendFakeNameKey(int keyCode, int modifiers) {
+    if (fakeNameInput.length() >= 16) return true;
+    char value = 0;
+    if (keyCode >= 65 && keyCode <= 90) {
+      value = (char) keyCode;
+      if ((modifiers & MOD_SHIFT) == 0) value = Character.toLowerCase(value);
+    } else if (keyCode >= 48 && keyCode <= 57 && (modifiers & MOD_SHIFT) == 0) {
+      value = (char) keyCode;
+    }
+    if (value == 0) return false;
+    fakeNameInput += value;
+    lastFakeNameFallbackChar = value;
+    lastFakeNameFallbackMs = System.currentTimeMillis();
+    fakeNameStatus = "Name eingeben und speichern.";
+    if (fakeNameInputBox != null) {
+      fakeNameInputBox.setValue(fakeNameInput);
+      fakeNameInputBox.setCursorPosition(fakeNameInputBox.getValue().length());
+    }
+    return true;
+  }
+
+  private boolean appendFakeNameText(String text) {
+    String value = String.valueOf(text == null ? "" : text);
+    for (int index = 0; index < value.length() && fakeNameInput.length() < 16; index += 1) {
+      char character = value.charAt(index);
+      if ((character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z')
+          || (character >= '0' && character <= '9') || character == '_') {
+        fakeNameInput += character;
+      }
+    }
+    fakeNameStatus = "Name eingeben und speichern.";
+    if (fakeNameInputBox != null && !fakeNameInput.equals(fakeNameInputBox.getValue())) {
+      fakeNameInputBox.setValue(fakeNameInput);
+      fakeNameInputBox.setCursorPosition(fakeNameInputBox.getValue().length());
+    }
+    return true;
+  }
+
+  private void submitFakeName() {
+    String value = fakeNameInput.trim();
+    if (!MenuModules.isValidFakeName(value)) {
+      fakeNameStatus = "Use 3-16 letters, numbers, or underscore.";
+      fakeNameFocused = true;
+      return;
+    }
+    MenuModules.setFakeName(value);
+    fakeNameInput = MenuModules.fakeName();
+    if (fakeNameInputBox != null) fakeNameInputBox.setValue(fakeNameInput);
+    fakeNameStatus = "Gespeichert";
+    fakeNameFocused = false;
   }
 
   private boolean handleCodeKey(int keyCode) {
-    if (keyCode == 259) {
+    if (keyCode == InputConstants.KEY_BACKSPACE) {
       if (!codeInput.isEmpty()) {
         codeInput = codeInput.substring(0, codeInput.length() - 1);
         codeStatus = "Wert eingeben.";
       }
       return true;
     }
-    if (keyCode == 261) {
+    if (keyCode == InputConstants.KEY_DELETE) {
       codeInput = "";
       codeStatus = "Wert eingeben.";
       return true;
     }
-    if (keyCode == 257 || keyCode == 335) {
+    if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
       submitCode();
       return true;
     }
@@ -3282,7 +4017,8 @@ public final class XLauncherMenuScreen extends Screen {
   private int[] layout() {
     int reservedTabs = 0;
     int boxW = Math.min(PANEL_MAX_WIDTH, Math.max(120, width - (MIN_WINDOW_MARGIN * 2) - reservedTabs));
-    int boxH = Math.min(PANEL_MAX_HEIGHT, Math.max(120, height - (MIN_WINDOW_MARGIN * 2)));
+    int maxPanelHeight = adminEditorMode && selectedIndex < 0 ? 160 : PANEL_MAX_HEIGHT;
+    int boxH = Math.min(maxPanelHeight, Math.max(120, height - (MIN_WINDOW_MARGIN * 2)));
     int groupW = reservedTabs + boxW;
     int boxX = Math.max(MIN_WINDOW_MARGIN + reservedTabs, ((width - groupW) / 2) + reservedTabs);
     int boxY = Math.max(MIN_WINDOW_MARGIN, (height - boxH) / 2);
@@ -3292,7 +4028,7 @@ public final class XLauncherMenuScreen extends Screen {
     int totalWidth = (columns * tileWidth) + ((columns - 1) * GAP);
     int gridHeight = currentGridHeight(columns);
     int startX = boxX + 10 + Math.max(0, (contentW - totalWidth) / 2);
-    int startY = boxY + PANEL_HEADER_HEIGHT + 4;
+    int startY = boxY + panelHeaderHeight() + 4;
     return new int[] { startX, startY, totalWidth, gridHeight, boxX, boxY, boxW, boxH, columns, tileWidth };
   }
 
@@ -3343,7 +4079,11 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private int availableGridHeight(int boxH) {
-    return Math.max(TILE_HEIGHT, boxH - PANEL_HEADER_HEIGHT - PANEL_FOOTER_HEIGHT);
+    return Math.max(TILE_HEIGHT, boxH - panelHeaderHeight() - PANEL_FOOTER_HEIGHT);
+  }
+
+  private int panelHeaderHeight() {
+    return adminEditorMode && selectedIndex < 0 ? 18 : PANEL_HEADER_HEIGHT;
   }
 
   private int maxGridRowsForHeight(int availableGridHeight) {
@@ -3369,6 +4109,11 @@ public final class XLauncherMenuScreen extends Screen {
     scrollOffset = clampInt(scrollOffset + rows, 0, maxScrollRows(layout));
   }
 
+  private float advanceScrollAnimation() {
+    displayScrollOffset = Math.max(0.0F, Math.min(maxScrollRows(layout()), scrollOffset));
+    return displayScrollOffset;
+  }
+
   private void drawScrollbar(GuiGraphicsExtractor graphics, int[] layout, int visibleCount, int maxVisibleTiles) {
     if (visibleCount <= maxVisibleTiles) {
       return;
@@ -3378,9 +4123,9 @@ public final class XLauncherMenuScreen extends Screen {
     int trackH = Math.max(18, availableGridHeight(layout[7]) - TILE_LABEL_HEIGHT);
     int maxScroll = Math.max(1, maxScrollRows(layout));
     int knobH = Math.max(14, trackH / (maxScroll + 1));
-    int knobY = trackY + ((trackH - knobH) * scrollOffset / maxScroll);
+    int knobY = trackY + Math.round((trackH - knobH) * displayScrollOffset / maxScroll);
     graphics.fill(trackX, trackY, trackX + 3, trackY + trackH, LauncherTheme.argb(70, 0xFFFFFF));
-    graphics.fill(trackX, knobY, trackX + 3, knobY + knobH, LauncherTheme.accentArgb(190));
+    graphics.fill(trackX, knobY, trackX + 3, knobY + knobH, 0xFFC4C7CE);
   }
 
   private int tileRowStep() {
@@ -3401,19 +4146,7 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private boolean handleHeaderClick(double mouseX, double mouseY, int[] layout) {
-    int[] uiBounds = headerButtonBounds(layout, 0);
-    if (isInside(mouseX, mouseY, uiBounds[0] - 3, uiBounds[1] - 3, uiBounds[2] + 6, uiBounds[3] + 6)) {
-      uiEditorMode = true;
-      galleryMode = false;
-      selectedIndex = -1;
-      capturingKey = false;
-      searchFocused = false;
-      draggingOverlay = null;
-      resizingOverlay = false;
-      pendingRemoveFriendUuid = null;
-      return true;
-    }
-    int[] galleryBounds = headerButtonBounds(layout, 1);
+    int[] galleryBounds = headerButtonBounds(layout, 0);
     if (isInside(mouseX, mouseY, galleryBounds[0] - 3, galleryBounds[1] - 3, galleryBounds[2] + 6, galleryBounds[3] + 6)) {
       openGalleryPanel();
       return true;
@@ -3422,6 +4155,7 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private void openGalleryPanel() {
+    viewTransitionStartedMs = System.currentTimeMillis();
     galleryMode = true;
     uiEditorMode = false;
     selectedIndex = -1;
@@ -3436,6 +4170,7 @@ public final class XLauncherMenuScreen extends Screen {
   private boolean handleGalleryClick(double mouseX, double mouseY) {
     int[] home = galleryHomeBounds();
     if (isInside(mouseX, mouseY, home[0], home[1], home[2], home[3])) {
+      viewTransitionStartedMs = System.currentTimeMillis();
       galleryMode = false;
       return true;
     }
@@ -3466,21 +4201,21 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private int[] galleryHomeBounds() {
-    return new int[] { 8, 8, 42, 20 };
+    return new int[] { 8, 8, 36, 16 };
   }
 
   private int[] gallerySaveBounds() {
-    return new int[] { Math.max(58, width - 54), 8, 46, 20 };
+    return new int[] { Math.max(48, width - 48), 8, 40, 16 };
   }
 
   private int[] galleryLeftArrowBounds() {
-    int arrowH = Math.min(96, Math.max(58, height / 5));
-    return new int[] { 12, Math.max(38, (height - arrowH) / 2), 44, arrowH };
+    int arrowH = 32;
+    return new int[] { 8, Math.max(38, (height - arrowH) / 2), 32, arrowH };
   }
 
   private int[] galleryRightArrowBounds() {
-    int arrowH = Math.min(96, Math.max(58, height / 5));
-    return new int[] { Math.max(12, width - 56), Math.max(38, (height - arrowH) / 2), 44, arrowH };
+    int arrowH = 32;
+    return new int[] { Math.max(8, width - 40), Math.max(38, (height - arrowH) / 2), 32, arrowH };
   }
 
   private int galleryHitIndex(double mouseX, double mouseY, java.util.List<ScreenshotGallery.Entry> entries, int[] layout) {
@@ -3535,8 +4270,12 @@ public final class XLauncherMenuScreen extends Screen {
     int count = ScreenshotGallery.entries(Minecraft.getInstance()).size();
     if (count <= 0) {
       galleryScrollOffset = 0;
+      previousGalleryIndex = -1;
       return;
     }
+    previousGalleryIndex = galleryScrollOffset;
+    gallerySlideDirection = rows >= 0 ? 1 : -1;
+    gallerySlideStartedMs = System.currentTimeMillis();
     galleryScrollOffset = Math.floorMod(galleryScrollOffset + rows, count);
   }
 
@@ -3559,7 +4298,7 @@ public final class XLauncherMenuScreen extends Screen {
     int knobH = Math.max(14, trackH / (maxScroll + 1));
     int knobY = trackY + ((trackH - knobH) * galleryScrollOffset / maxScroll);
     graphics.fill(trackX, trackY, trackX + 3, trackY + trackH, LauncherTheme.argb(70, 0xFFFFFF));
-    graphics.fill(trackX, knobY, trackX + 3, knobY + knobH, LauncherTheme.accentArgb(190));
+    graphics.fill(trackX, knobY, trackX + 3, knobY + knobH, 0xFFC4C7CE);
   }
 
   private int[] headerButtonBounds(int[] layout, int index) {
@@ -3578,16 +4317,13 @@ public final class XLauncherMenuScreen extends Screen {
 
   private int headerButtonWidth(int index) {
     if (index == 0) {
-      return 24;
-    }
-    if (index == 1) {
       return 38;
     }
     return 0;
   }
 
   private int headerButtonsWidth() {
-    return headerButtonWidth(0) + headerButtonWidth(1) + HEADER_BUTTON_GAP;
+    return headerButtonWidth(0);
   }
 
   private int sideTabX(int[] layout) {
@@ -3692,22 +4428,107 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private int moduleIndex(String id) {
-    for (int index = 0; index < MenuModules.modules().length; index += 1) {
-      if (MenuModules.modules()[index].id.equals(id)) {
+    for (int index = 0; index < editorModules().length; index += 1) {
+      if (editorModules()[index].id.equals(id)) {
         return index;
       }
     }
     return -1;
   }
 
+  private MenuModules.Module[] editorModules() {
+    return adminEditorMode ? MenuModules.adminModules() : MenuModules.standardModules();
+  }
+
+  private void setSelectedModuleEnabled(boolean enabled) {
+    if (selectedIndex < 0 || selectedIndex >= editorModules().length) return;
+    MenuModules.Module module = editorModules()[selectedIndex];
+    if (adminEditorMode) XLauncherMenuClient.setAdminModuleEnabled(module.id, enabled);
+    else XLauncherMenuClient.setModuleEnabled(selectedIndex, enabled);
+  }
+
+  private void setSelectedModuleKey(int keyCode, int modifiers) {
+    if (selectedIndex < 0 || selectedIndex >= editorModules().length) return;
+    MenuModules.Module module = editorModules()[selectedIndex];
+    if (adminEditorMode) XLauncherMenuClient.setAdminModuleKey(module.id, keyCode, modifiers);
+    else XLauncherMenuClient.setModuleKey(selectedIndex, keyCode, modifiers);
+  }
+
+  private void refreshSelectedModule() {
+    if (selectedIndex < 0 || selectedIndex >= editorModules().length) return;
+    MenuModules.Module module = editorModules()[selectedIndex];
+    if (adminEditorMode) XLauncherMenuClient.setAdminModuleEnabled(module.id, module.enabled);
+    else XLauncherMenuClient.refreshModule(selectedIndex);
+  }
+
+  private void returnToAdminMenu() {
+    capturingKey = false;
+    draggingEffectLevel = false;
+    draggingFreecamSpeed = false;
+    draggingClientWorldTime = false;
+    draggingXrayRange = false;
+    if (adminEditorMode) {
+      selectedIndex = -1;
+      codeFocused = false;
+      fakeNameFocused = false;
+      pendingRemoveFriendUuid = null;
+      return;
+    }
+    XLauncherMenuClient.returnToAdminMenu(this);
+  }
+
+  private boolean isUiEditing() {
+    return !adminEditorMode && !galleryMode;
+  }
+
+  private int[] menuBounds() {
+    int[] panel = layout();
+    return new int[] { panel[4] - 4, panel[5] - 4, panel[6] + 8, panel[7] + 8 };
+  }
+
+  private boolean isOverMenu(double x, double y) {
+    int[] bounds = menuBounds();
+    return isInside(x, y, bounds[0], bounds[1], bounds[2], bounds[3]);
+  }
+
+  private void keepOverlaysOutsideMenu() {
+    int[] panel = menuBounds();
+    for (String id : OverlaySettings.editorIds()) {
+      if (id.equals(draggingOverlay)) continue;
+      int[] bounds = overlayBounds(id, overlayText(id));
+      if (!rectanglesOverlap(bounds, panel)) continue;
+      java.util.List<int[]> obstacles = new java.util.ArrayList<>();
+      obstacles.add(panel);
+      for (String other : OverlaySettings.editorIds()) {
+        if (!other.equals(id)) obstacles.add(overlayBounds(other, overlayText(other)));
+      }
+      int[] position = UiEditorLayout.place(bounds, width, height, obstacles);
+      if (position == null) position = UiEditorLayout.place(bounds, width, height, java.util.List.of(panel));
+      if (position != null) OverlaySettings.setPosition(id, position[0], position[1]);
+    }
+  }
+
   private boolean handleUiEditorClick(double mouseX, double mouseY) {
-    if (isInside(mouseX, mouseY, (width - 42) / 2, Math.max(8, height - 24), 42, 16)) {
-      uiEditorMode = false;
-      draggingOverlay = null;
+    if (selectedOverlay != null && !"effects".equals(selectedOverlay) && !overlayEnabled(selectedOverlay)) {
       selectedOverlay = null;
-      resizingOverlay = false;
-      OverlaySettings.flush();
-      return true;
+    }
+    if (selectedOverlay != null) {
+      int[] selected = overlayBounds(selectedOverlay, overlayText(selectedOverlay));
+      int handleX = selected[0] + selected[2] - RESIZE_HANDLE_SIZE;
+      int handleY = selected[1] + selected[3] - RESIZE_HANDLE_SIZE;
+      if (isInside(mouseX, mouseY, handleX, handleY, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE)) {
+        int[] base = HudOverlay.editorBaseBounds(Minecraft.getInstance().font, selectedOverlay, overlayText(selectedOverlay));
+        draggingOverlay = selectedOverlay;
+        resizingOverlay = true;
+        resizeAnchorX = selected[0];
+        resizeAnchorY = selected[1];
+        resizeBaseWidth = Math.max(1, base[0]);
+        resizeBaseHeight = Math.max(1, base[1]);
+        resizeStartScale = OverlaySettings.scale(selectedOverlay);
+        dragStartX = OverlaySettings.x(selectedOverlay);
+        dragStartY = OverlaySettings.y(selectedOverlay);
+        return true;
+      }
     }
     String hit = overlayAt(mouseX, mouseY);
     if (hit != null) {
@@ -3717,8 +4538,8 @@ public final class XLauncherMenuScreen extends Screen {
       resizingOverlay = false;
       dragOffsetX = (int) mouseX - bounds[0];
       dragOffsetY = (int) mouseY - bounds[1];
-      dragStartX = bounds[0];
-      dragStartY = bounds[1];
+      dragStartX = OverlaySettings.x(hit);
+      dragStartY = OverlaySettings.y(hit);
       return true;
     }
     draggingOverlay = null;
@@ -3729,6 +4550,16 @@ public final class XLauncherMenuScreen extends Screen {
 
   private void updateUiDrag(double mouseX, double mouseY) {
     if (draggingOverlay == null) {
+      return;
+    }
+    if (resizingOverlay) {
+      float dx = Math.max(0.0F, (float)mouseX - resizeAnchorX);
+      float dy = Math.max(0.0F, (float)mouseY - resizeAnchorY);
+      float denominator = (resizeBaseWidth * resizeBaseWidth) + (resizeBaseHeight * resizeBaseHeight);
+      float requested = denominator <= 0.0F ? 1.0F : ((dx * resizeBaseWidth) + (dy * resizeBaseHeight)) / denominator;
+      float fitX = (width - resizeAnchorX) / (float)resizeBaseWidth;
+      float fitY = (height - resizeAnchorY) / (float)resizeBaseHeight;
+      OverlaySettings.setScale(draggingOverlay, Math.min(requested, Math.min(fitX, fitY)));
       return;
     }
     int[] bounds = overlayBounds(draggingOverlay, overlayText(draggingOverlay));
@@ -3745,13 +4576,15 @@ public final class XLauncherMenuScreen extends Screen {
 
   private void finishUiDrag() {
     if (draggingOverlay != null && overlayOverlaps(draggingOverlay, OverlaySettings.x(draggingOverlay), OverlaySettings.y(draggingOverlay), OverlaySettings.size(draggingOverlay))) {
-      OverlaySettings.setPosition(draggingOverlay, dragStartX, dragStartY);
+      if (resizingOverlay) OverlaySettings.setScale(draggingOverlay, resizeStartScale);
+      else OverlaySettings.setPosition(draggingOverlay, dragStartX, dragStartY);
     }
   }
 
   private String overlayAt(double mouseX, double mouseY) {
-    String[] ids = { "effects", "sounddisplay", "armor", "uptimer", "clock", "cps", "keys", "nethercoords", "coords", "fps" };
-    for (String id : ids) {
+    String[] ids = OverlaySettings.editorIds();
+    for (int index = ids.length - 1; index >= 0; index -= 1) {
+      String id = ids[index];
       int[] bounds = overlayBounds(id, overlayText(id));
       if (isInside(mouseX, mouseY, bounds[0], bounds[1], bounds[2], bounds[3])) {
         return id;
@@ -3797,43 +4630,14 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private int[] overlayBoundsAt(String id, String text, int x, int y, int size) {
-    if ("keys".equals(id)) {
-      int key = Math.max(4, 13 + (size * 3)), gap = Math.max(1, 2 + size), pad = Math.max(0, 3 + size);
-      int w = (key * 3) + (gap * 2) + (pad * 2);
-      int h = (key * 2) + (gap * 2) + Math.max(8, key - 4) + (pad * 2);
-      return new int[] { x, y, w, h };
-    }
-    if ("armor".equals(id)) {
-      int slot = 18 + size, gap = 2;
-      int w = (slot * 4) + (gap * 3) + 4;
-      int h = slot + 7;
-      return new int[] { x, y, w, h };
-    }
-    if ("inventory".equals(id)) {
-      int slot = 18, gap = 1;
-      return new int[] { x, y, (slot * 9) + (gap * 8) + 4, slot + 4 };
-    }
-    if ("sounddisplay".equals(id)) {
-      return new int[] { x, y, 92 + (size * 4), 30 + (size * 2) };
-    }
-    if ("effects".equals(id)) {
-      return new int[] { x, y, 49, 24 };
-    }
-    if ("cps".equals(id)) {
-      int wasdKey = Math.max(4, 13 + (size * 3)), wasdGap = Math.max(1, 2 + size), wasdPadding = Math.max(0, 3 + size);
-      int w = (wasdKey * 3) + (wasdGap * 2) + (wasdPadding * 2);
-      return new int[] { x, y, w, 14 };
-    }
-    int textScale = OverlaySettings.textSize(id);
-    int paddingX = Math.max(1, 4 + (size * 2)), paddingY = Math.max(1, 2 + size);
-    int w = Math.max(12, Math.max(34 + (size * 3), textWidth(text) + (paddingX * 2) + (size * 2) + ((textScale - 1) * 5)));
-    int h = Math.max(6, 10 + (paddingY * 2) + ((size - 1) * 3) + ((textScale - 1) * 2));
-    return new int[] { x, y, w, h };
+    int[] scaled = HudOverlay.editorScaledBounds(Minecraft.getInstance().font, id, text);
+    return new int[] { x, y, scaled[0], scaled[1] };
   }
 
   private boolean overlayOverlaps(String id, int nextX, int nextY, int nextSize) {
     int[] next = overlayBoundsForStoredPosition(id, overlayText(id), nextX, nextY, nextSize);
-    String[] ids = { "effects", "sounddisplay", "armor", "uptimer", "clock", "cps", "keys", "nethercoords", "coords", "fps" };
+    if (rectanglesOverlap(next, menuBounds())) return true;
+    String[] ids = OverlaySettings.editorIds();
     for (String other : ids) {
       if (other.equals(id)) {
         continue;
@@ -3860,6 +4664,7 @@ public final class XLauncherMenuScreen extends Screen {
       case "uptimer" -> "00:00:00";
       case "effects" -> "";
       case "armor" -> "ARMOR 100% 429";
+      case "totemcounter" -> "99";
       case "inventory" -> "INVENTORY 9 SLOTS";
       case "combo" -> "COMBO 4 | BEST 8";
       case "session" -> "SESSION 12:34 | 1.2 km | HITS 24";
@@ -3868,7 +4673,7 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private boolean overlayEnabled(String id) {
-    for (MenuModules.Module module : MenuModules.modules()) {
+    for (MenuModules.Module module : MenuModules.standardModules()) {
       if (module.id.equals(id)) {
         return module.enabled;
       }
@@ -3910,6 +4715,10 @@ public final class XLauncherMenuScreen extends Screen {
     return Math.max(min, Math.min(max, value));
   }
 
+  private boolean isCurrentMouseInside(int x, int y, int w, int h) {
+    return isInside(currentMouseX, currentMouseY, x, y, w, h);
+  }
+
   private int hitModule(double mouseX, double mouseY) {
     int[] layout = layout();
     int columns = layout[8];
@@ -3919,9 +4728,11 @@ public final class XLauncherMenuScreen extends Screen {
 
     int visibleIndex = 0;
     int matchedIndex = 0;
-    int firstVisibleIndex = scrollOffset * columns;
-    for (int index = 0; index < MenuModules.modules().length; index += 1) {
-      if (!matchesModule(MenuModules.modules()[index])) {
+    int firstScrollRow = (int) Math.floor(displayScrollOffset);
+    int scrollPixels = Math.round((displayScrollOffset - firstScrollRow) * tileRowStep());
+    int firstVisibleIndex = firstScrollRow * columns;
+    for (int index = 0; index < editorModules().length; index += 1) {
+      if (!matchesModule(editorModules()[index])) {
         continue;
       }
       if (matchedIndex < firstVisibleIndex) {
@@ -3931,7 +4742,7 @@ public final class XLauncherMenuScreen extends Screen {
       int column = visibleIndex % columns;
       int row = visibleIndex / columns;
       int x = startX + (column * (tileWidth + GAP));
-      int y = startY + (row * tileRowStep());
+      int y = startY + (row * tileRowStep()) - scrollPixels;
       if (visibleIndex >= maxVisibleTiles(layout)) {
         return -1;
       }
@@ -3946,7 +4757,7 @@ public final class XLauncherMenuScreen extends Screen {
 
   private int visibleCount() {
     int count = 0;
-    for (MenuModules.Module module : MenuModules.modules()) {
+    for (MenuModules.Module module : editorModules()) {
       if (matchesModule(module)) {
         count += 1;
       }
@@ -3958,13 +4769,11 @@ public final class XLauncherMenuScreen extends Screen {
     if (!MenuModules.isUnlocked(module.id)) {
       return false;
     }
-    if (!matchesActiveTab(module)) {
-      return false;
-    }
     String query = normalize(searchQuery);
-    return query.isEmpty()
-        || normalize(module.title).contains(query)
+    if (query.isEmpty()) return matchesActiveTab(module);
+    return normalize(module.title).contains(query)
         || normalize(module.subtitle).contains(query)
+        || normalize(module.description).contains(query)
         || normalize(module.id).contains(query);
   }
 
@@ -3985,30 +4794,30 @@ public final class XLauncherMenuScreen extends Screen {
           || "cps".equals(module.id) || "armor".equals(module.id) || "direction".equals(module.id) || "inventory".equals(module.id) || "session".equals(module.id) || "clock".equals(module.id) || "timer".equals(module.id) || "uptimer".equals(module.id) || "smartscreenshot".equals(module.id) || "ui".equals(module.id);
     }
     if ("social".equals(activeTab)) {
-      return "friends".equals(module.id);
+      return "friends".equals(module.id) || "fakename".equals(module.id);
     }
     return true;
   }
 
   private boolean handleSearchKey(int keyCode) {
-    if (keyCode == 259) {
+    if (keyCode == InputConstants.KEY_BACKSPACE) {
       if (!searchQuery.isEmpty()) {
         searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
         scrollOffset = 0;
       }
       return true;
     }
-    if (keyCode == 261) {
+    if (keyCode == InputConstants.KEY_DELETE) {
       searchQuery = "";
       scrollOffset = 0;
       return true;
     }
-    if (keyCode == 256 && !searchQuery.isEmpty()) {
+    if (keyCode == InputConstants.KEY_ESCAPE && !searchQuery.isEmpty()) {
       searchQuery = "";
       scrollOffset = 0;
       return true;
     }
-    if (keyCode == 256 && searchFocused) {
+    if (keyCode == InputConstants.KEY_ESCAPE && searchFocused) {
       searchFocused = false;
       return true;
     }
@@ -4035,7 +4844,7 @@ public final class XLauncherMenuScreen extends Screen {
       scrollOffset = 0;
       return true;
     }
-    if (keyCode == 32 && !searchQuery.endsWith(" ")) {
+    if (keyCode == InputConstants.KEY_SPACE && !searchQuery.endsWith(" ")) {
       searchQuery = searchQuery + " ";
       lastSearchFallbackChar = ' ';
       lastSearchFallbackMs = System.currentTimeMillis();
@@ -4046,10 +4855,17 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private boolean appendSearchText(String text) {
-    if (text == null || text.isBlank() || searchQuery.length() >= 20) {
+    if (text == null || text.isEmpty() || searchQuery.length() >= 32) {
       return false;
     }
-    String safe = text.trim();
+    StringBuilder cleaned = new StringBuilder();
+    for (int offset = 0; offset < text.length() && searchQuery.length() + cleaned.length() < 32;) {
+      int codePoint = text.codePointAt(offset);
+      offset += Character.charCount(codePoint);
+      if (!Character.isISOControl(codePoint)) cleaned.appendCodePoint(codePoint);
+    }
+    String safe = cleaned.toString();
+    if (safe.isEmpty()) return false;
     if (safe.length() == 1
         && Character.toLowerCase(safe.charAt(0)) == lastSearchFallbackChar
         && System.currentTimeMillis() - lastSearchFallbackMs < 90L) {
@@ -4103,14 +4919,14 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private static boolean isClearKey(int keyCode) {
-    return keyCode == 256 || keyCode == 259 || keyCode == 261;
+    return keyCode == InputConstants.KEY_ESCAPE || keyCode == InputConstants.KEY_BACKSPACE || keyCode == InputConstants.KEY_DELETE;
   }
 
   private static boolean isModifierKey(int keyCode) {
-    return keyCode == 340 || keyCode == 344
-        || keyCode == 341 || keyCode == 345
-        || keyCode == 342 || keyCode == 346
-        || keyCode == 343 || keyCode == 347;
+    return keyCode == InputConstants.KEY_LSHIFT || keyCode == InputConstants.KEY_RSHIFT
+        || keyCode == InputConstants.KEY_LCONTROL || keyCode == InputConstants.KEY_RCONTROL
+        || keyCode == InputConstants.KEY_LALT || keyCode == InputConstants.KEY_RALT
+        || keyCode == InputConstants.KEY_LSUPER || keyCode == InputConstants.KEY_RSUPER;
   }
 
   private static String keyComboLabel(int keyCode, int keyModifiers) {
@@ -4129,13 +4945,13 @@ public final class XLauncherMenuScreen extends Screen {
 
   private static int normalizeKeyModifiers(int keyCode, int keyModifiers) {
     int modifiers = keyModifiers & (MOD_SHIFT | MOD_CONTROL | MOD_ALT | MOD_SUPER);
-    if (keyCode == 340 || keyCode == 344) {
+    if (keyCode == InputConstants.KEY_LSHIFT || keyCode == InputConstants.KEY_RSHIFT) {
       modifiers &= ~MOD_SHIFT;
-    } else if (keyCode == 341 || keyCode == 345) {
+    } else if (keyCode == InputConstants.KEY_LCONTROL || keyCode == InputConstants.KEY_RCONTROL) {
       modifiers &= ~MOD_CONTROL;
-    } else if (keyCode == 342 || keyCode == 346) {
+    } else if (keyCode == InputConstants.KEY_LALT || keyCode == InputConstants.KEY_RALT) {
       modifiers &= ~MOD_ALT;
-    } else if (keyCode == 343 || keyCode == 347) {
+    } else if (keyCode == InputConstants.KEY_LSUPER || keyCode == InputConstants.KEY_RSUPER) {
       modifiers &= ~MOD_SUPER;
     }
     return modifiers;
@@ -4155,29 +4971,8 @@ public final class XLauncherMenuScreen extends Screen {
   }
 
   private static String keyName(int keyCode) {
-    if (keyCode <= 0) {
-      return "None";
-    }
-    if (keyCode >= 65 && keyCode <= 90) {
-      return String.valueOf((char) keyCode);
-    }
-    if (keyCode >= 48 && keyCode <= 57) {
-      return String.valueOf((char) keyCode);
-    }
-    return switch (keyCode) {
-      case 32 -> "SPACE";
-      case 340 -> "L-SHIFT";
-      case 341 -> "L-CTRL";
-      case 342 -> "L-ALT";
-      case 343 -> "L-WIN";
-      case 344 -> "R-SHIFT";
-      case 345 -> "R-CTRL";
-      case 346 -> "R-ALT";
-      case 347 -> "R-WIN";
-      case 257 -> "ENTER";
-      case 258 -> "TAB";
-      default -> "KEY " + keyCode;
-    };
+    if (keyCode <= 0) return "None";
+    return InputConstants.Type.KEYSYM.getOrCreate(keyCode).getDisplayName().getString().toUpperCase(java.util.Locale.ROOT);
   }
 
   private static String normalize(String value) {
@@ -4194,32 +4989,64 @@ public final class XLauncherMenuScreen extends Screen {
     return mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
   }
 
-  private static void roundedFill(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {
-    if (w <= 4 || h <= 4) {
-      graphics.fill(x, y, x + w, y + h, color);
-      return;
+  private static final class LauncherTheme {
+    private static final int BACKGROUND = 0x101010;
+    private static final int BUTTON = 0x202020;
+    private static final int BORDER = 0x555555;
+    private static final int HOVER = 0x5A5A5A;
+    private static final int HIGHLIGHT = 0x777777;
+    private static final int TEXT = 0xE0E0E0;
+    private static final int MUTED_TEXT = 0xA0A0A0;
+
+    private LauncherTheme() {}
+
+    static int accent() { return dev.xlauncher.client.LauncherTheme.accent(); }
+    static int accentArgb(int alpha) { return rawArgb(alpha, accent()); }
+    static int secondArgb(int alpha) { return rawArgb(alpha, BACKGROUND); }
+    static int buttonArgb(int alpha) { return rawArgb(alpha, BUTTON); }
+    static int borderArgb(int alpha) { return rawArgb(alpha, BORDER); }
+    static int hoverArgb(int alpha) { return rawArgb(alpha, HOVER); }
+    static int highlightArgb(int alpha) { return rawArgb(alpha, HIGHLIGHT); }
+    static int textColor() { return 0xFF000000 | TEXT; }
+    static int mutedTextColor() { return 0xFF000000 | MUTED_TEXT; }
+    static int textOnAccentColor() { return dev.xlauncher.client.LauncherTheme.textOnAccentColor(); }
+    static boolean isLightMode() { return false; }
+
+    static int rawArgb(int alpha, int rgb) {
+      return ((alpha & 0xFF) << 24) | (rgb & 0xFFFFFF);
     }
-    graphics.fill(x + 2, y, x + w - 2, y + h, color);
-    graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, color);
-    graphics.fill(x, y + 2, x + w, y + h - 2, color);
+
+    static int argb(int alpha, int rgb) {
+      return rawArgb(alpha, minecraftRgb(rgb));
+    }
+
+    private static int minecraftRgb(int rgb) {
+      int value = rgb & 0xFFFFFF;
+      int red = (value >> 16) & 0xFF;
+      int green = (value >> 8) & 0xFF;
+      int blue = value & 0xFF;
+      int max = Math.max(red, Math.max(green, blue));
+      int min = Math.min(red, Math.min(green, blue));
+      if (max - min > 72 && max > 72) {
+        return value;
+      }
+      if (max == 0) return 0x000000;
+      if (max < 36) return BACKGROUND;
+      if (max < 96) return BUTTON;
+      if (max < 180) return BORDER;
+      return TEXT;
+    }
+  }
+
+  private static void roundedFill(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {
+    graphics.fill(x, y, x + w, y + h, color);
   }
 
   private static void border(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int color) {
-    if (w <= 4 || h <= 4) {
-      graphics.fill(x, y, x + w, y + 1, color);
-      graphics.fill(x, y + h - 1, x + w, y + h, color);
-      graphics.fill(x, y, x + 1, y + h, color);
-      graphics.fill(x + w - 1, y, x + w, y + h, color);
-      return;
-    }
-    graphics.fill(x + 2, y, x + w - 2, y + 1, color);
-    graphics.fill(x + 2, y + h - 1, x + w - 2, y + h, color);
-    graphics.fill(x, y + 2, x + 1, y + h - 2, color);
-    graphics.fill(x + w - 1, y + 2, x + w, y + h - 2, color);
-    graphics.fill(x + 1, y + 1, x + 2, y + 2, color);
-    graphics.fill(x + w - 2, y + 1, x + w - 1, y + 2, color);
-    graphics.fill(x + 1, y + h - 2, x + 2, y + h - 1, color);
-    graphics.fill(x + w - 2, y + h - 2, x + w - 1, y + h - 1, color);
+    graphics.fill(x, y, x + w, y + 1, color);
+    graphics.fill(x, y + h - 1, x + w, y + h, color);
+    graphics.fill(x, y, x + 1, y + h, color);
+    graphics.fill(x + w - 1, y, x + w, y + h, color);
   }
 }
 `
@@ -4284,72 +5111,6 @@ public abstract class XLauncherZoomScrollMixin {
       callback.cancel();
     }
   }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherGammaValidationMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import java.util.Optional;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(targets = "net.minecraft.class_7172$class_7177")
-public abstract class XLauncherGammaValidationMixin {
-  @Inject(method = "method_41770(Ljava/lang/Double;)Ljava/util/Optional;", at = @At("HEAD"), cancellable = true, require = 0)
-  private void xclient$allowFullbrightGamma(Double value, CallbackInfoReturnable<Optional<Double>> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright() && value != null) {
-      callback.setReturnValue(Optional.of(value));
-    }
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherFullbrightMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import net.minecraft.class_2874;
-import net.minecraft.class_765;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(class_765.class)
-public abstract class XLauncherFullbrightMixin {
-  @Inject(method = "method_23284", at = @At("RETURN"), cancellable = true, require = 0)
-  private static void xclient$fullbrightDimension(class_2874 type, int lightLevel, CallbackInfoReturnable<Float> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright()) {
-      callback.setReturnValue(Float.valueOf(1.0F));
-    }
-  }
-
-  @Inject(method = "method_62226", at = @At("RETURN"), cancellable = true, require = 0)
-  private static void xclient$fullbrightAmbient(float ambientLight, int lightLevel, CallbackInfoReturnable<Float> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright()) {
-      callback.setReturnValue(Float.valueOf(1.0F));
-    }
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherLightmapStateMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import org.spongepowered.asm.mixin.Mixin;
-
-@Mixin(targets = "net.minecraft.class_765")
-public abstract class XLauncherLightmapStateMixin {
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherClientNightVisionMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import org.spongepowered.asm.mixin.Mixin;
-
-@Mixin(targets = "net.minecraft.class_757")
-public abstract class XLauncherClientNightVisionMixin {
 }
 `,
   'dev/xlauncher/client/mixin/XLauncherBlockBreakSpeedMixin.java': String.raw`
@@ -4519,7 +5280,7 @@ public abstract class XLauncherPauseScreenMixin extends class_437 {
       field_40792.method_55444(x + leftW + gap, y, rightW, buttonH);
       buttonW = leftW;
     }
-    method_37063(class_4185.method_46430(class_2561.method_30163("X Client"), button -> XLauncherMenuClient.openMenuFromPause())
+    method_37063(class_4185.method_46430(class_2561.method_30163("X Launcher"), button -> XLauncherMenuClient.openMenuFromPause())
         .method_46434(x, y, buttonW, buttonH)
         .method_46431());
   }
@@ -4579,14 +5340,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   private static int rightClickSlot;
   private static volatile boolean leftMouseDown;
   private static volatile boolean rightMouseDown;
-  private static Number previousGamma;
-  private static Number previousDarknessScale;
-  private static boolean fullbrightAddedNightVision;
   private static Number previousFov;
-  private static final double FULLBRIGHT_GAMMA = 1.0D;
-  private static final int NIGHT_VISION_DURATION_TICKS = -1;
-  private static final int NIGHT_VISION_REFRESH_THRESHOLD_TICKS = 6000;
-  private static final int NIGHT_VISION_EFFECT_AMPLIFIER = 255;
   private static final int SPEED_EFFECT_DURATION_TICKS = -1;
   private static final int SPEED_EFFECT_REFRESH_THRESHOLD_TICKS = 6000;
   private static final int SPEED_EFFECT_AMPLIFIER = 255;
@@ -4596,14 +5350,12 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   private static final int INVISIBILITY_EFFECT_DURATION_TICKS = -1;
   private static final int INVISIBILITY_EFFECT_REFRESH_THRESHOLD_TICKS = 6000;
   private static final int INVISIBILITY_EFFECT_AMPLIFIER = 255;
-  private static volatile boolean fullbrightApplied;
   private static volatile boolean speedApplied;
   private static volatile boolean resistanceApplied;
   private static volatile boolean invisibilityApplied;
   private static volatile int lastSpeedCommandAmplifier = -1;
   private static volatile int lastResistanceCommandAmplifier = -1;
   private static volatile int lastInvisibilityCommandAmplifier = -1;
-  private static volatile long lastFullbrightLightmapMs;
   private static volatile boolean wasInWorld;
   private static Boolean previousSmoothCamera;
   private static Boolean previousBobView;

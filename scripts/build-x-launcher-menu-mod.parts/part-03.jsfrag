@@ -6,6 +6,48 @@ final class TimerDisplaySettings {
   static void setVertical(boolean value) { }
 }
 `,
+  'dev/xlauncher/client/UiEditorLayout.java': String.raw`
+package dev.xlauncher.client;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Finds the closest on-screen position outside the menu and other HUD elements. */
+final class UiEditorLayout {
+  static int[] place(int[] bounds, int width, int height, List<int[]> obstacles) {
+    int w = bounds[2], h = bounds[3];
+    if (w > width || h > height) return null;
+    List<Integer> xs = new ArrayList<>(List.of(0, width - w, Math.max(0, Math.min(width - w, bounds[0]))));
+    List<Integer> ys = new ArrayList<>(List.of(0, height - h, Math.max(0, Math.min(height - h, bounds[1]))));
+    for (int[] obstacle : obstacles) {
+      xs.add(obstacle[0] - w);
+      xs.add(obstacle[0] + obstacle[2]);
+      ys.add(obstacle[1] - h);
+      ys.add(obstacle[1] + obstacle[3]);
+    }
+    int[] best = null;
+    long bestDistance = Long.MAX_VALUE;
+    for (int x : xs) for (int y : ys) {
+      if (x < 0 || y < 0 || x + w > width || y + h > height) continue;
+      boolean blocked = false;
+      for (int[] obstacle : obstacles) {
+        if (x < obstacle[0] + obstacle[2] && x + w > obstacle[0]
+            && y < obstacle[1] + obstacle[3] && y + h > obstacle[1]) {
+          blocked = true;
+          break;
+        }
+      }
+      long dx = (long)x - bounds[0], dy = (long)y - bounds[1];
+      long distance = dx * dx + dy * dy;
+      if (!blocked && distance < bestDistance) {
+        best = new int[] { x, y };
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+}
+`,
   'dev/xlauncher/client/OverlaySettings.java': String.raw`
 package dev.xlauncher.client;
 
@@ -17,24 +59,28 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class OverlaySettings {
-  static final int MIN_SIZE = -3;
-  static final int MAX_SIZE = 1;
-  private static final String[] IDS = { "fps", "coords", "nethercoords", "direction", "keys", "cps", "clock", "armor", "inventory", "combo", "session", "sounddisplay", "uptimer", "effects" };
-  private static final int[] DEFAULT_X = { 8, 8, 8, 8, 8, 82, 82, 8, 8, 82, 82, 8, 82, 640 };
-  private static final int[] DEFAULT_Y = { 8, 28, 48, 68, 88, 8, 28, 104, 132, 48, 68, 158, 88, 8 };
-  private static final int[] DEFAULT_COLOR = { 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF };
+  static final float MIN_SCALE = 0.50F;
+  static final float MAX_SCALE = 1.20F;
+  static final float DEFAULT_SCALE = 1.00F;
+  private static final int MENU_DEFAULT_TEXT = 0xE0E0E0;
+  private static final int MENU_DEFAULT_ELEMENT = 0x555555;
+  private static final String[] IDS = { "fps", "coords", "nethercoords", "direction", "keys", "cps", "clock", "armor", "inventory", "combo", "session", "sounddisplay", "uptimer", "effects", "totemcounter" };
+  private static final int[] DEFAULT_X = { 8, 8, 8, 8, 8, 82, 82, 8, 8, 82, 82, 8, 82, 640, 320 };
+  private static final int[] DEFAULT_Y = { 8, 28, 48, 68, 88, 8, 28, 104, 132, 48, 68, 158, 88, 8, 180 };
+  private static final int[] DEFAULT_COLOR = { MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT, MENU_DEFAULT_TEXT };
   private static final int[] x = DEFAULT_X.clone();
   private static final int[] y = DEFAULT_Y.clone();
-  private static final int[] size = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
-  private static final int[] textSize = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+  private static final boolean[] customPosition = new boolean[IDS.length];
+  private static final float[] scale = { 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F };
+  private static final int[] textSize = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
   private static final int[] color = DEFAULT_COLOR.clone();
-  private static final int[] opacity = { 145, 145, 145, 145, 118, 145, 145, 145, 145, 145, 145, 145, 0, 145 };
-  private static final int[] radius = { 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 4 };
-  private static final int[] alignment = { 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0 };
-  private static final boolean[] background = { true, true, true, true, true, true, true, true, true, true, true, true, false, true };
-  private static final boolean[] shadow = { true, true, true, true, true, true, true, true, true, true, true, true, false, true };
-  private static final boolean[] durabilityPercent = { false, false, false, false, false, false, false, true, false, false, false, false, false, false };
-  private static final boolean[] durabilityRemaining = { false, false, false, false, false, false, false, true, false, false, false, false, false, false };
+  private static final int[] opacity = { 145, 145, 145, 145, 118, 145, 145, 145, 145, 145, 145, 145, 0, 145, 145 };
+  private static final int[] radius = { 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 4, 4 };
+  private static final int[] alignment = { 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1 };
+  private static final boolean[] background = { true, true, true, true, true, true, true, true, true, true, true, true, false, true, true };
+  private static final boolean[] shadow = { true, true, true, true, true, true, true, true, true, true, true, true, false, true, true };
+  private static final boolean[] durabilityPercent = { false, false, false, false, false, false, false, true, false, false, false, false, false, false, false };
+  private static final boolean[] durabilityRemaining = { false, false, false, false, false, false, false, true, false, false, false, false, false, false, false };
   private static boolean loaded;
   private static boolean savePending;
   private static long lastSaveMs;
@@ -46,22 +92,41 @@ final class OverlaySettings {
     return indexOf(id) >= 0;
   }
 
+  static String[] editorIds() {
+    java.util.List<String> ids = new java.util.ArrayList<>();
+    for (String id : IDS) {
+      for (MenuModules.Module module : MenuModules.standardModules()) {
+        if (module.id.equals(id) && (module.enabled || "effects".equals(id))) {
+          ids.add(id);
+          break;
+        }
+      }
+    }
+    return ids.toArray(new String[0]);
+  }
+
   static int x(String id) {
     load();
     int index = indexOf(id);
+    if (index >= 0 && "totemcounter".equals(id) && !customPosition[index]) return centeredOffset(true);
     return index < 0 ? 8 : x[index];
   }
 
   static int y(String id) {
     load();
     int index = indexOf(id);
+    if (index >= 0 && "totemcounter".equals(id) && !customPosition[index]) return centeredOffset(false);
     return index < 0 ? 8 : y[index];
   }
 
   static int size(String id) {
+    return 1;
+  }
+
+  static float scale(String id) {
     load();
     int index = indexOf(id);
-    return index < 0 ? 1 : size[index];
+    return index < 0 ? DEFAULT_SCALE : scale[index];
   }
 
   static int textSize(String id) { return 1; }
@@ -76,7 +141,7 @@ final class OverlaySettings {
   }
 
   static int restColor(String id) {
-    return XClientColorModes.resolve("overlay." + id + ".rest", LauncherTheme.accent()) & 0xFFFFFF;
+    return XClientColorModes.resolve("overlay." + id + ".rest", MENU_DEFAULT_ELEMENT) & 0xFFFFFF;
   }
 
   static int armorHealthyColor() {
@@ -110,7 +175,7 @@ final class OverlaySettings {
   }
 
   static boolean background(String id) {
-    return true;
+    load(); int index = indexOf(id); return index < 0 || background[index];
   }
 
   static boolean shadow(String id) {
@@ -133,6 +198,7 @@ final class OverlaySettings {
     }
     x[index] = clamp(x[index] + dx, 0, 640);
     y[index] = clamp(y[index] + dy, 0, 360);
+    customPosition[index] = true;
     saveSoon();
   }
 
@@ -144,27 +210,26 @@ final class OverlaySettings {
     }
     x[index] = clamp(nextX, 0, 640);
     y[index] = clamp(nextY, 0, 360);
+    customPosition[index] = true;
     saveSoon();
   }
 
   static void setSize(String id, int nextSize) {
-    load();
-    int index = indexOf(id);
-    if (index < 0) {
-      return;
-    }
-    size[index] = clamp(nextSize, MIN_SIZE, MAX_SIZE);
-    saveSoon();
+    setScale(id, nextSize <= -3 ? MIN_SCALE : nextSize >= 1 ? DEFAULT_SCALE : 0.75F);
   }
 
   static void resize(String id, int delta) {
+    setScale(id, scale(id) + (delta * 0.05F));
+  }
+
+  static void setScale(String id, float nextScale) {
     load(); int index = indexOf(id); if (index < 0) return;
-    size[index] = clamp(size[index] + delta, MIN_SIZE, MAX_SIZE);
+    scale[index] = clamp(nextScale, MIN_SCALE, MAX_SCALE);
     saveSoon();
   }
 
-  static boolean canShrink(String id) { return size(id) > MIN_SIZE; }
-  static boolean canGrow(String id) { return size(id) < MAX_SIZE; }
+  static boolean canShrink(String id) { return scale(id) > MIN_SCALE + 0.001F; }
+  static boolean canGrow(String id) { return scale(id) < MAX_SCALE - 0.001F; }
 
   static void adjustTextSize(String id, int delta) {
     load();
@@ -206,10 +271,18 @@ final class OverlaySettings {
     }
     x[index] = DEFAULT_X[index];
     y[index] = DEFAULT_Y[index];
-    size[index] = 1;
+    customPosition[index] = false;
+    scale[index] = DEFAULT_SCALE;
     textSize[index] = 1; color[index] = DEFAULT_COLOR[index]; opacity[index] = "keys".equals(id) ? 118 : 145;
     radius[index] = 4; alignment[index] = "armor".equals(id) ? 0 : 1; background[index] = true; shadow[index] = true;
     durabilityPercent[index] = "armor".equals(id); durabilityRemaining[index] = "armor".equals(id);
+    XClientColorModes.reset("overlay." + id + ".text");
+    XClientColorModes.reset("overlay." + id + ".rest");
+    if ("armor".equals(id)) {
+      XClientColorModes.reset("overlay.armor.health.healthy");
+      XClientColorModes.reset("overlay.armor.health.warning");
+      XClientColorModes.reset("overlay.armor.health.critical");
+    }
     save();
   }
 
@@ -219,7 +292,7 @@ final class OverlaySettings {
     if (index < 0) {
       return;
     }
-    size[index] = 1;
+    scale[index] = DEFAULT_SCALE;
     save();
   }
 
@@ -249,7 +322,9 @@ final class OverlaySettings {
         String body = section.group(1);
         x[index] = clamp(readInt(body, "x", x[index]), 0, 640);
         y[index] = clamp(readInt(body, "y", y[index]), 0, 360);
-        size[index] = clamp(readInt(body, "size", size[index]), MIN_SIZE, MAX_SIZE);
+        customPosition[index] = readBoolean(body, "customPosition", false);
+        scale[index] = clamp(readFloat(body, "scale", DEFAULT_SCALE), MIN_SCALE, MAX_SCALE);
+        background[index] = readBoolean(body, "background", background[index]);
       }
     } catch (IOException | RuntimeException ignored) {
       // Overlay settings are optional.
@@ -260,7 +335,8 @@ final class OverlaySettings {
     for (int index = 0; index < IDS.length; index += 1) {
       x[index] = DEFAULT_X[index];
       y[index] = DEFAULT_Y[index];
-      size[index] = 1;
+      customPosition[index] = false;
+      scale[index] = DEFAULT_SCALE;
       textSize[index] = 1; color[index] = DEFAULT_COLOR[index]; opacity[index] = "keys".equals(IDS[index]) ? 118 : 145;
       radius[index] = 4; alignment[index] = "armor".equals(IDS[index]) ? 0 : 1; background[index] = true; shadow[index] = true;
       durabilityPercent[index] = "armor".equals(IDS[index]); durabilityRemaining[index] = "armor".equals(IDS[index]);
@@ -280,30 +356,33 @@ final class OverlaySettings {
 
   private static int[] bounds(int index) {
     if ("keys".equals(IDS[index])) {
-      int key = Math.max(4, 13 + (size[index] * 3));
-      int gap = Math.max(1, 2 + size[index]);
-      int pad = Math.max(0, 3 + size[index]);
+      int key = 16;
+      int gap = 3;
+      int pad = 4;
       int w = (key * 3) + (gap * 2) + (pad * 2);
       int h = (key * 2) + (gap * 2) + Math.max(8, key - 4) + (pad * 2);
-      return new int[] { x[index], y[index], w, h };
+      return scaledBounds(index, w, h);
     }
     if ("armor".equals(IDS[index])) {
-      int slot = 18 + size[index], gap = 2;
+      int slot = 19, gap = 2;
       int w = (slot * 4) + (gap * 3) + 4;
       int h = slot + 7;
-      return new int[] { x[index], y[index], w, h };
+      return scaledBounds(index, w, h);
     }
     if ("cps".equals(IDS[index])) {
-      int wasdKey = Math.max(4, 13 + (size[index] * 3));
-      int wasdGap = Math.max(1, 2 + size[index]);
-      int wasdPadding = Math.max(0, 3 + size[index]);
+      int wasdKey = 16;
+      int wasdGap = 3;
+      int wasdPadding = 4;
       int w = (wasdKey * 3) + (wasdGap * 2) + (wasdPadding * 2);
-      return new int[] { x[index], y[index], w, 14 };
+      return scaledBounds(index, w, 14);
     }
-    int paddingX = Math.max(1, 4 + (size[index] * 2)), paddingY = Math.max(1, 2 + size[index]);
-    int w = Math.max(34 + (size[index] * 3), overlayTextLength(IDS[index]) * 6 + (paddingX * 2) + (size[index] * 2));
-    int h = 10 + (paddingY * 2) + ((size[index] - 1) * 3);
-    return new int[] { x[index], y[index], w, h };
+    int paddingX = 6, paddingY = 3;
+    int w = Math.max(37, overlayTextLength(IDS[index]) * 6 + (paddingX * 2) + 2);
+    return scaledBounds(index, w, 16);
+  }
+
+  private static int[] scaledBounds(int index, int width, int height) {
+    return new int[] { x[index], y[index], Math.max(1, (int)Math.ceil(width * scale[index])), Math.max(1, (int)Math.ceil(height * scale[index])) };
   }
 
   private static int overlayTextLength(String id) {
@@ -342,7 +421,8 @@ final class OverlaySettings {
         json.append("  \"").append(IDS[index]).append("\": {")
             .append("\"x\": ").append(x[index]).append(", ")
             .append("\"y\": ").append(y[index]).append(", ")
-            .append("\"size\": ").append(size[index]).append(", ")
+            .append("\"scale\": ").append(String.format(java.util.Locale.ROOT, "%.4f", scale[index])).append(", ")
+            .append("\"customPosition\": ").append(customPosition[index]).append(", ")
             .append("\"textSize\": ").append(textSize[index]).append(", ")
             .append("\"color\": ").append(color[index]).append(", ")
             .append("\"opacity\": ").append(opacity[index]).append(", ")
@@ -367,6 +447,36 @@ final class OverlaySettings {
     return matcher.find() ? Integer.parseInt(matcher.group(1)) : fallback;
   }
 
+  private static boolean readBoolean(String body, String name, boolean fallback) {
+    Matcher matcher = Pattern.compile("\"" + name + "\"\\s*:\\s*(true|false)", Pattern.CASE_INSENSITIVE).matcher(body);
+    return matcher.find() ? Boolean.parseBoolean(matcher.group(1)) : fallback;
+  }
+
+  private static int screenDimension(boolean horizontal) {
+    try {
+      Object client = Class.forName("net.minecraft.client.Minecraft").getMethod("getInstance").invoke(null);
+      Object window = client.getClass().getMethod("getWindow").invoke(client);
+      Object value = window.getClass().getMethod(horizontal ? "getGuiScaledWidth" : "getGuiScaledHeight").invoke(window);
+      return value instanceof Number number ? number.intValue() : (horizontal ? 640 : 360);
+    } catch (Throwable ignored) { return horizontal ? 640 : 360; }
+  }
+
+  private static int centeredOffset(boolean horizontal) {
+    try {
+      Object client = Class.forName("net.minecraft.client.Minecraft").getMethod("getInstance").invoke(null);
+      Object font = client.getClass().getField("font").get(client);
+      int[] bounds = HudOverlay.editorScaledBounds(font, "totemcounter", "99");
+      return Math.max(0, (screenDimension(horizontal) - bounds[horizontal ? 0 : 1]) / 2);
+    } catch (Throwable ignored) {
+      return Math.max(0, (screenDimension(horizontal) - (horizontal ? 60 : 16)) / 2);
+    }
+  }
+
+  private static float readFloat(String body, String name, float fallback) {
+    Matcher matcher = Pattern.compile("\"" + name + "\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)").matcher(body);
+    return matcher.find() ? Float.parseFloat(matcher.group(1)) : fallback;
+  }
+
   private static int indexOf(String id) {
     for (int index = 0; index < IDS.length; index += 1) {
       if (IDS[index].equals(id)) {
@@ -377,6 +487,10 @@ final class OverlaySettings {
   }
 
   private static int clamp(int value, int min, int max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  private static float clamp(float value, float min, float max) {
     return Math.max(min, Math.min(max, value));
   }
 
@@ -466,10 +580,72 @@ public final class SoundDisplay {
   }
 }
 `,
+  'dev/xlauncher/client/SoundXrayTracker.java': String.raw`
+package dev.xlauncher.client;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+
+public final class SoundXrayTracker {
+  private static final long LIFETIME_MS = 4000L;
+  private static final int MAX_MARKERS = 96;
+  private static final ArrayList<Marker> markers = new ArrayList<>();
+  private SoundXrayTracker() {}
+  public static synchronized void record(String soundId, double x, double y, double z) {
+    if (!MenuModules.enabled("soundxray") || soundId == null) return;
+    String id = soundId.toLowerCase(java.util.Locale.ROOT);
+    int kind = kind(id);
+    if (kind < 0 || !SoundXraySettings.enabled(kind)) return;
+    Minecraft client = Minecraft.getInstance();
+    if (client.level == null) return;
+    int bx = (int)Math.floor(x), by = (int)Math.floor(y), bz = (int)Math.floor(z);
+    BlockPos found = null;
+    double best = Double.MAX_VALUE;
+    for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+      BlockPos pos = new BlockPos(bx + dx, by + dy, bz + dz);
+      if (!matches(client.level.getBlockState(pos).getBlock(), kind)) continue;
+      double distance = dx * dx + dy * dy + dz * dz;
+      if (distance < best) { best = distance; found = pos; }
+    }
+    if (found == null) return;
+    long now = System.currentTimeMillis();
+    BlockPos selected = found.immutable();
+    markers.removeIf(marker -> marker.pos.equals(selected));
+    markers.add(new Marker(selected, now + LIFETIME_MS));
+    while (markers.size() > MAX_MARKERS) markers.remove(0);
+  }
+  static synchronized List<BlockPos> visible() {
+    long now = System.currentTimeMillis();
+    markers.removeIf(marker -> marker.expiresAt <= now);
+    return markers.stream().map(marker -> marker.pos).toList();
+  }
+  private static int kind(String id) {
+    if (id.contains("dispenser")) return 0;
+    if (id.contains("dropper")) return 1;
+    if (id.contains("piston") || id.contains("sticky_piston")) return 2;
+    if (id.contains("chest") || id.contains("barrel") || id.contains("shulker_box") || id.contains("hopper")) return 3;
+    return -1;
+  }
+  private static boolean matches(net.minecraft.world.level.block.Block block, int kind) {
+    if (kind == 0) return block == Blocks.DISPENSER;
+    if (kind == 1) return block == Blocks.DROPPER;
+    if (kind == 2) return block == Blocks.PISTON || block == Blocks.STICKY_PISTON;
+    return block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST || block == Blocks.BARREL
+        || block == Blocks.HOPPER || block == Blocks.ENDER_CHEST
+        || block instanceof net.minecraft.world.level.block.ShulkerBoxBlock;
+  }
+  private record Marker(BlockPos pos, long expiresAt) {}
+}
+`,
   'dev/xlauncher/client/mixin/XLauncherSoundEngineMixin.java': String.raw`
 package dev.xlauncher.client.mixin;
 
 import dev.xlauncher.client.SoundDisplay;
+import dev.xlauncher.client.SoundXrayTracker;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.client.sounds.SoundManager;
@@ -487,6 +663,7 @@ public abstract class XLauncherSoundEngineMixin {
   @Inject(method = "play", at = @At("RETURN"))
   private void xClient$recordSound(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
     if (sound != null && sound.getIdentifier() != null) {
+      SoundXrayTracker.record(sound.getIdentifier().toString(), sound.getX(), sound.getY(), sound.getZ());
       WeighedSoundEvents event = sound.resolve(soundManager);
       if (event != null && event.getSubtitle() != null) {
         SoundDisplay.recordSubtitle(event.getSubtitle().getString(), sound.getIdentifier().toString());
@@ -567,7 +744,7 @@ final class MoreChunksController {
     }
     if (!status.equals(lastLoggedStatus)) {
       lastLoggedStatus = status;
-      System.out.println("[X Client] More Chunks: " + status + ". Fehlende Chunks werden nicht erzeugt oder rekonstruiert.");
+      System.out.println("[X Launcher] More Chunks: " + status + ". Fehlende Chunks werden nicht erzeugt oder rekonstruiert.");
     }
   }
 
@@ -616,9 +793,15 @@ import net.minecraft.client.gui.screens.PauseScreen;
 
 public final class HudOverlay {
   private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+  private static final int EFFECT_EDITOR_WIDTH = 49;
+  private static final int EFFECT_EDITOR_HEIGHT = 24;
   private static volatile boolean registered;
   private static volatile boolean crosshairReplaced;
   private static volatile long smartScreenshotToastUntilMs;
+  private static volatile long skinChangeToastStartedAtMs;
+  private static volatile long skinChangeToastUntilMs;
+  private static volatile String skinChangeToastName = "";
+  private static volatile boolean skinChangeToastServer;
   private static float leftCpsPressAnimation;
   private static float rightCpsPressAnimation;
   private static long upTimerStartedMs;
@@ -630,6 +813,7 @@ public final class HudOverlay {
   private static String cachedNetherCoordsText = "NETHER 0 0";
   private static String cachedDirectionText = "N | Biome | NETHER 0 0";
   private static String cachedClockText = "TIME 00:00";
+  private static int cachedTotemCount;
   private static Object cachedArmorPlayer;
   private static Object[] cachedArmorItems = new Object[] { null, null, null, null };
   private static long nextArmorLookupMs;
@@ -641,6 +825,13 @@ public final class HudOverlay {
 
   static void showSmartScreenshotToast() {
     smartScreenshotToastUntilMs = System.currentTimeMillis() + 900L;
+  }
+
+  static void showSkinChangeToast(String skinName, boolean server) {
+    skinChangeToastName = String.valueOf(skinName == null ? "" : skinName).trim();
+    skinChangeToastServer = server;
+    skinChangeToastStartedAtMs = System.currentTimeMillis();
+    skinChangeToastUntilMs = skinChangeToastStartedAtMs + 5000L;
   }
 
   public static void drawTimerStatus(Object graphics) {
@@ -760,14 +951,16 @@ public final class HudOverlay {
       invokeHudElement(oldElement, callbackMethod, args);
       return;
     }
-    int[] target = effectIconTargetBounds(client, nativeBounds[2], nativeBounds[3]);
+    int[] target = effectIconTargetBounds(client, scaledSize("effects", nativeBounds[2]), scaledSize("effects", nativeBounds[3]));
     Object pose = invokeAny(graphics, "pose");
     if (pose == null || !pushPose(pose)) {
       invokeHudElement(oldElement, callbackMethod, args);
       return;
     }
     try {
-      translatePose(pose, target[0] - nativeBounds[0], target[1] - nativeBounds[1]);
+      translatePose(pose, target[0], target[1]);
+      scalePose(pose, OverlaySettings.scale("effects"));
+      translatePose(pose, -nativeBounds[0], -nativeBounds[1]);
       invokeHudElement(oldElement, callbackMethod, args);
     } finally {
       popPose(pose);
@@ -809,10 +1002,12 @@ public final class HudOverlay {
   private static int[] effectIconTargetBounds(Object client, int width, int height) {
     int screenW = Math.max(1, scaledWidth(client));
     int screenH = Math.max(1, scaledHeight(client));
-    int savedX = OverlaySettings.x("effects");
-    int savedY = OverlaySettings.y("effects");
-    int x = savedX + width >= screenW - 1 ? Math.max(0, screenW - width) : Math.max(0, Math.min(screenW - width, savedX));
-    int y = Math.max(0, Math.min(screenH - height, savedY));
+    int editorMaxX = Math.max(0, screenW - Math.min(scaledSize("effects", EFFECT_EDITOR_WIDTH), screenW));
+    int editorMaxY = Math.max(0, screenH - Math.min(scaledSize("effects", EFFECT_EDITOR_HEIGHT), screenH));
+    int savedX = Math.max(0, Math.min(editorMaxX, OverlaySettings.x("effects")));
+    int savedY = Math.max(0, Math.min(editorMaxY, OverlaySettings.y("effects")));
+    int x = savedX >= editorMaxX ? Math.max(0, screenW - width) : Math.min(savedX, Math.max(0, screenW - width));
+    int y = savedY >= editorMaxY ? Math.max(0, screenH - height) : Math.min(savedY, Math.max(0, screenH - height));
     return new int[] { x, y };
   }
 
@@ -833,6 +1028,33 @@ public final class HudOverlay {
     if (!invokePose(pose, "translate", Float.valueOf(x), Float.valueOf(y))) {
       invokePose(pose, "translate", Double.valueOf(x), Double.valueOf(y));
     }
+  }
+
+  private static boolean scalePose(Object pose, float scale) {
+    return invokePose(pose, "scale", Float.valueOf(scale), Float.valueOf(scale))
+        || invokePose(pose, "scale", Float.valueOf(scale));
+  }
+
+  private static Object beginOverlayScale(Object graphics, String id, int x, int y) {
+    float scale = OverlaySettings.scale(id);
+    if (Math.abs(scale - 1.0F) < 0.0001F) return null;
+    Object pose = invokeAny(graphics, "pose");
+    if (pose == null || !pushPose(pose)) return null;
+    translatePose(pose, x, y);
+    if (!scalePose(pose, scale)) {
+      popPose(pose);
+      return null;
+    }
+    translatePose(pose, -x, -y);
+    return pose;
+  }
+
+  private static void endOverlayScale(Object pose) {
+    if (pose != null) popPose(pose);
+  }
+
+  private static int scaledSize(String id, int baseSize) {
+    return Math.max(1, (int)Math.ceil(baseSize * OverlaySettings.scale(id)));
   }
 
   private static boolean invokePose(Object target, String name, Number... values) {
@@ -864,6 +1086,20 @@ public final class HudOverlay {
     return null;
   }
 
+  @FunctionalInterface
+  private interface OverlayRenderer {
+    void draw() throws ReflectiveOperationException;
+  }
+
+  private static void drawScaledOverlay(Object graphics, String id, OverlayRenderer renderer) throws ReflectiveOperationException {
+    Object pose = beginOverlayScale(graphics, id, OverlaySettings.x(id), OverlaySettings.y(id));
+    try {
+      renderer.draw();
+    } finally {
+      endOverlayScale(pose);
+    }
+  }
+
   private static void draw(Object graphics) {
     try {
       if (isVanillaPauseScreenOpen()) {
@@ -880,6 +1116,9 @@ public final class HudOverlay {
         return;
       }
       updateHudDataCache(client, player);
+      if (skinChangeToastUntilMs > System.currentTimeMillis()) {
+        drawSkinChangeToast(graphics, font, client);
+      }
       if (smartScreenshotToastUntilMs > System.currentTimeMillis()) {
         drawSmartScreenshotToast(graphics, font);
       }
@@ -888,40 +1127,43 @@ public final class HudOverlay {
         drawTimerNotice(graphics, font, client, timerNotice);
       }
       if (moduleEnabled("fps")) {
-        drawOverlayCard(graphics, font, "fps", cachedFpsText);
+        drawScaledOverlay(graphics, "fps", () -> drawOverlayCard(graphics, font, "fps", cachedFpsText));
       }
       if (moduleEnabled("coords") && player != null) {
-        drawOverlayCard(graphics, font, "coords", cachedCoordsText);
+        drawScaledOverlay(graphics, "coords", () -> drawOverlayCard(graphics, font, "coords", cachedCoordsText));
       }
       if (moduleEnabled("nethercoords") && player != null) {
-        drawOverlayCard(graphics, font, "nethercoords", cachedNetherCoordsText);
+        drawScaledOverlay(graphics, "nethercoords", () -> drawOverlayCard(graphics, font, "nethercoords", cachedNetherCoordsText));
       }
       if (moduleEnabled("direction") && player != null) {
-        drawOverlayCard(graphics, font, "direction", cachedDirectionText);
+        drawScaledOverlay(graphics, "direction", () -> drawOverlayCard(graphics, font, "direction", cachedDirectionText));
       }
       if (moduleEnabled("keys")) {
-        drawWasdOverlay(graphics, font, client);
+        drawScaledOverlay(graphics, "keys", () -> drawWasdOverlay(graphics, font, client));
       }
       if (moduleEnabled("cps")) {
-        drawCpsOverlay(graphics, font);
+        drawScaledOverlay(graphics, "cps", () -> drawCpsOverlay(graphics, font));
       }
       if (moduleEnabled("clock")) {
-        drawOverlayCard(graphics, font, "clock", cachedClockText);
+        drawScaledOverlay(graphics, "clock", () -> drawOverlayCard(graphics, font, "clock", cachedClockText));
       }
       if (moduleEnabled("uptimer")) {
-        drawUpTimer(graphics, font);
+        drawScaledOverlay(graphics, "uptimer", () -> drawUpTimer(graphics, font));
+      }
+      if (moduleEnabled("totemcounter") && player != null) {
+        drawScaledOverlay(graphics, "totemcounter", () -> drawOverlayCard(graphics, font, "totemcounter", Integer.toString(cachedTotemCount)));
       }
       if (moduleEnabled("sounddisplay")) {
-        drawSoundDisplay(graphics, font, client);
+        drawScaledOverlay(graphics, "sounddisplay", () -> drawSoundDisplay(graphics, font, client));
       }
       if (moduleEnabled("armor") && player != null) {
-        drawArmorStatus(graphics, font, player);
+        drawScaledOverlay(graphics, "armor", () -> drawArmorStatus(graphics, font, player));
       }
       if (player != null) {
-        SessionHud.update(client, player);
-        if (moduleEnabled("inventory")) drawInventoryHud(graphics, font, player);
-        if (moduleEnabled("combo")) drawOverlayCard(graphics, font, "combo", SessionHud.comboText());
-        if (moduleEnabled("session")) drawOverlayCard(graphics, font, "session", SessionHud.sessionText());
+        if (moduleEnabled("combo") || moduleEnabled("session")) SessionHud.update(client, player);
+        if (moduleEnabled("inventory")) drawScaledOverlay(graphics, "inventory", () -> drawInventoryHud(graphics, font, player));
+        if (moduleEnabled("combo")) drawScaledOverlay(graphics, "combo", () -> drawOverlayCard(graphics, font, "combo", SessionHud.comboText()));
+        if (moduleEnabled("session")) drawScaledOverlay(graphics, "session", () -> drawOverlayCard(graphics, font, "session", SessionHud.sessionText()));
       }
       if (!crosshairReplaced && moduleEnabled("crosshair") && isFirstPersonView(client)) {
         drawCrosshair(graphics, client, CrosshairSettings.targetAlert() && cachedTargetInReach(client) ? CrosshairSettings.targetColor() : CrosshairSettings.normalColor());
@@ -940,25 +1182,53 @@ public final class HudOverlay {
     }
     if (now >= nextFastHudUpdateMs) {
       nextFastHudUpdateMs = now + 100L;
-      int displayedFps = invokeInt(client, "getFps");
+      int displayedFps = moduleEnabled("fps") ? invokeInt(client, "getFps") : 0;
       if (moduleEnabled("fakefps")) {
         long adjusted = (long) displayedFps + MenuModules.fakeFps();
         displayedFps = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, adjusted));
       }
       cachedFpsText = "FPS " + displayedFps;
-      if (player != null) {
+      if (player != null && (moduleEnabled("coords") || moduleEnabled("nethercoords"))) {
         int x = (int) Math.floor(invokeDouble(player, "getX"));
         int y = (int) Math.floor(invokeDouble(player, "getY"));
         int z = (int) Math.floor(invokeDouble(player, "getZ"));
         cachedCoordsText = x + " " + y + " " + z;
-        cachedNetherCoordsText = convertedDimensionCoords(client, player);
+        if (moduleEnabled("nethercoords")) cachedNetherCoordsText = convertedDimensionCoords(client, player);
       }
     }
     if (now >= nextSlowHudUpdateMs) {
       nextSlowHudUpdateMs = now + 500L;
-      cachedClockText = "TIME " + LocalTime.now().format(TIME_FORMATTER);
-      if (player != null) cachedDirectionText = directionBiomeText(client, player);
+      if (moduleEnabled("clock")) cachedClockText = "TIME " + LocalTime.now().format(TIME_FORMATTER);
+      if (player != null) {
+        if (moduleEnabled("direction")) cachedDirectionText = directionBiomeText(client, player);
+        if (moduleEnabled("totemcounter")) cachedTotemCount = countTotems(player);
+      } else cachedTotemCount = 0;
     }
+  }
+
+  private static int countTotems(Object player) {
+    Object inventory = invokeAny(player, "getInventory");
+    if (inventory == null) return 0;
+    Object sizeValue = invokeAny(inventory, "getContainerSize", "getSize");
+    if (!(sizeValue instanceof Number size)) return 0;
+    int total = 0;
+    for (int index = 0; index < size.intValue(); index += 1) {
+      Object stack = invokeIndexed(inventory, index, "getItem", "getStack");
+      if (stack == null || Boolean.TRUE.equals(invokeAny(stack, "isEmpty"))) continue;
+      String item = String.valueOf(invokeAny(stack, "getItem")).toLowerCase(java.util.Locale.ROOT);
+      if (!item.contains("totem_of_undying")) continue;
+      Object count = invokeAny(stack, "getCount");
+      if (count instanceof Number number) total += Math.max(0, number.intValue());
+    }
+    return total;
+  }
+
+  private static Object invokeIndexed(Object target, int index, String... names) {
+    for (String name : names) for (Method method : target.getClass().getMethods()) {
+      if (!name.equals(method.getName()) || method.getParameterCount() != 1) continue;
+      try { return method.invoke(target, index); } catch (Throwable ignored) { }
+    }
+    return null;
   }
 
   private static boolean isVanillaPauseScreenOpen() {
@@ -985,6 +1255,72 @@ public final class HudOverlay {
     fill(graphics, x, y, x + 3, y + height, LauncherTheme.accentArgb(Math.min(240, alpha + 35)));
     border(graphics, x, y, width, height, LauncherTheme.accentArgb(Math.min(220, alpha + 25)));
     drawText(graphics, font, fitHudText(font, "Screenshot gespeichert", width - 14), x + 8, y + 6, 0xFFFFFFFF);
+  }
+
+  private static void drawSkinChangeToast(Object graphics, Object font, Object client) throws ReflectiveOperationException {
+    long now = System.currentTimeMillis();
+    long remaining = skinChangeToastUntilMs - now;
+    if (remaining <= 0L) return;
+    String title = "X Launcher";
+    String hint = skinChangeToastServer ? "Reconnect" : "Skin changed";
+    int screenW = scaledWidth(client);
+    int width = Math.min(160, Math.max(116, screenW - 8));
+    int height = 32;
+    long elapsed = now - skinChangeToastStartedAtMs;
+    double slide = elapsed < 400L ? 1.0D - (elapsed / 400.0D) : (remaining < 400L ? 1.0D - (remaining / 400.0D) : 0.0D);
+    slide = Math.max(0.0D, Math.min(1.0D, slide));
+    int x = screenW - width - 4 + (int) Math.round((width + 8) * slide);
+    int y = 6;
+    if (!drawRecipeToastBackground(graphics, x, y, width, height)) {
+      fill(graphics, x + 1, y + 1, x + width + 1, y + height + 1, 0xA0000000);
+      fill(graphics, x, y, x + width, y + height, 0xF01D1B18);
+      border(graphics, x, y, width, height, 0xFF8B8B8B);
+    }
+    drawXClientToastLogo(graphics, x + 8, y + 8, 16);
+    int textX = x + 30;
+    drawText(graphics, font, fitHudText(font, title, width - 36), textX, y + 6, 0xFFFFD75A);
+    drawText(graphics, font, fitHudText(font, hint, width - 36), textX, y + 18, 0xFFFFFFFF);
+  }
+
+  private static boolean drawRecipeToastBackground(Object graphics, int x, int y, int width, int height) {
+    Object sprite = identifier("minecraft", "toast/advancement");
+    Object pipeline = guiTexturedPipeline();
+    return blitGameSprite(graphics, pipeline, sprite, x, y, width, height);
+  }
+
+  private static void drawXClientToastLogo(Object graphics, int x, int y, int size) throws ReflectiveOperationException {
+    Object sprite = identifier("x-client", "x_client_logo");
+    Object pipeline = guiTexturedPipeline();
+    if (!blitGameSprite(graphics, pipeline, sprite, x, y, size, size)) {
+      fill(graphics, x, y, x + size, y + size, LauncherTheme.accentArgb(235));
+      border(graphics, x, y, size, size, 0xFFFFFFFF);
+    }
+  }
+
+  private static Object identifier(String namespace, String value) {
+    try {
+      Class<?> type = Class.forName("net.minecraft.resources.Identifier");
+      for (String methodName : new String[] { "fromNamespaceAndPath", "tryBuild", "of", "method_60655" }) {
+        try {
+          Method method = type.getMethod(methodName, String.class, String.class);
+          Object result = method.invoke(null, namespace, value);
+          if (result != null) return result;
+        } catch (Throwable ignored) {
+          // Try the next identifier factory.
+        }
+      }
+    } catch (Throwable ignored) {
+      // The fallback toast remains visible without sprites.
+    }
+    return null;
+  }
+
+  private static Object guiTexturedPipeline() {
+    try {
+      return Class.forName("net.minecraft.client.renderer.RenderPipelines").getField("GUI_TEXTURED").get(null);
+    } catch (Throwable ignored) {
+      return null;
+    }
   }
 
   private static void drawTimerNotice(Object graphics, Object font, Object client, String text) throws ReflectiveOperationException {
@@ -1138,6 +1474,7 @@ public final class HudOverlay {
   // The UI editor renders these with the same primitives and measurements as
   // the live HUD. Only the data is a stable preview sample, never player data.
   public static void drawEditorPreview(Object graphics, Object font, String id, String sampleText, int x, int y) {
+    Object pose = beginOverlayScale(graphics, id, x, y);
     try {
       switch (id) {
         case "keys" -> drawEditorWasdPreview(graphics, font, x, y);
@@ -1150,7 +1487,26 @@ public final class HudOverlay {
       }
     } catch (Throwable ignored) {
       // The menu remains usable even if an optional item renderer is absent.
+    } finally {
+      endOverlayScale(pose);
     }
+  }
+
+  public static int[] editorBaseBounds(Object font, String id, String sampleText) {
+    if ("keys".equals(id)) return new int[] { 62, 58 };
+    if ("cps".equals(id)) return new int[] { 62, 14 };
+    if ("armor".equals(id)) return new int[] { 86, 26 };
+    if ("sounddisplay".equals(id)) return new int[] { 92, 30 };
+    if ("effects".equals(id)) return new int[] { 49, 24 };
+    if ("uptimer".equals(id)) return new int[] { Math.max(1, textWidth(font, "00:00:00")), 9 };
+    if ("inventory".equals(id)) return new int[] { 174, 22 };
+    String text = sampleText == null ? "" : sampleText;
+    return new int[] { Math.max(37, textWidth(font, text) + 14), 16 };
+  }
+
+  public static int[] editorScaledBounds(Object font, String id, String sampleText) {
+    int[] base = editorBaseBounds(font, id, sampleText);
+    return new int[] { scaledSize(id, base[0]), scaledSize(id, base[1]) };
   }
 
   private static void drawEditorOverlayCard(Object graphics, Object font, String id, String text, int x, int y) throws ReflectiveOperationException {
@@ -1245,17 +1601,43 @@ public final class HudOverlay {
   }
 
   private static void drawEditorEffectsPreview(Object graphics, Object font, int x, int y) throws ReflectiveOperationException {
-    // Editor-only thumbnail of the same two 24px vanilla effect-icon slots.
-    drawEditorEffectIcon(graphics, x, y, 0xFF58C86E);
-    drawEditorEffectIcon(graphics, x + 25, y, 0xFF4A8DFF);
+    // These are real vanilla sprites from assets/minecraft/textures/mob_effect.
+    drawGameEffectIcon(graphics, "mob_effect/speed", x, y);
+    drawGameEffectIcon(graphics, "mob_effect/strength", x + 25, y);
   }
 
-  private static void drawEditorEffectIcon(Object graphics, int x, int y, int color) throws ReflectiveOperationException {
-    fill(graphics, x, y, x + 24, y + 24, 0xFF303030);
-    fill(graphics, x + 1, y + 1, x + 23, y + 23, 0xFF171717);
-    fill(graphics, x + 3, y + 3, x + 21, y + 21, color);
-    fill(graphics, x + 7, y + 5, x + 17, y + 19, 0xFFF2F4F5);
-    fill(graphics, x + 5, y + 9, x + 19, y + 15, 0xFFF2F4F5);
+  private static void drawGameEffectIcon(Object graphics, String effectSprite, int x, int y) {
+    try {
+      Class<?> identifierClass = Class.forName("net.minecraft.resources.Identifier");
+      Object background = identifierClass.getMethod("withDefaultNamespace", String.class).invoke(null, "hud/effect_background");
+      Object icon = identifierClass.getMethod("withDefaultNamespace", String.class).invoke(null, effectSprite);
+      Object pipeline = Class.forName("net.minecraft.client.renderer.RenderPipelines").getField("GUI_TEXTURED").get(null);
+      if (blitGameSprite(graphics, pipeline, background, x, y, 24, 24)) {
+        blitGameSprite(graphics, pipeline, icon, x + 3, y + 3, 18, 18);
+      }
+    } catch (Throwable ignored) {
+      // The editor remains usable if optional game sprites are unavailable.
+    }
+  }
+
+  private static boolean blitGameSprite(Object graphics, Object pipeline, Object sprite, int x, int y, int width, int height) {
+    if (graphics == null || pipeline == null || sprite == null) return false;
+    for (Method method : allMethods(graphics.getClass())) {
+      Class<?>[] types = method.getParameterTypes();
+      if (!"blitSprite".equals(method.getName()) || types.length != 6
+          || !types[0].isInstance(pipeline) || !types[1].isInstance(sprite)
+          || types[2] != Integer.TYPE || types[3] != Integer.TYPE || types[4] != Integer.TYPE || types[5] != Integer.TYPE) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        method.invoke(graphics, pipeline, sprite, Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(width), Integer.valueOf(height));
+        return true;
+      } catch (Throwable ignored) {
+        // Try another compatible overload.
+      }
+    }
+    return false;
   }
 
   private static void drawEditorUpTimerPreview(Object graphics, Object font, int x, int y) throws ReflectiveOperationException {
@@ -1419,6 +1801,7 @@ public final class HudOverlay {
       case "inventory" -> "INVENTORY 9 SLOTS";
       case "clock" -> "TIME 12:00";
       case "uptimer" -> "00:00:00";
+      case "totemcounter" -> "99";
       case "sounddisplay" -> "Footsteps";
       default -> "";
     };
@@ -1723,7 +2106,17 @@ public final class HudOverlay {
     return -1;
   }
 
+  private static final ClassValue<java.util.List<Method>> METHOD_CACHE = new ClassValue<>() {
+    @Override protected java.util.List<Method> computeValue(Class<?> type) {
+      return discoverMethods(type);
+    }
+  };
+
   private static java.util.List<Method> allMethods(Class<?> type) {
+    return METHOD_CACHE.get(type);
+  }
+
+  private static java.util.List<Method> discoverMethods(Class<?> type) {
     java.util.List<Method> methods = new java.util.ArrayList<>();
     for (Method method : type.getMethods()) {
       methods.add(method);
@@ -1735,7 +2128,7 @@ public final class HudOverlay {
       }
       current = current.getSuperclass();
     }
-    return methods;
+    return java.util.List.copyOf(methods);
   }
 
   private static Object invokeCompatibleOneArg(Object target, String methodName, Object argument) {
@@ -1832,17 +2225,7 @@ public final class HudOverlay {
   }
 
   private static void roundedFill(Object graphics, int x, int y, int w, int h, int radius, int color) throws ReflectiveOperationException {
-    int r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
-    if (r <= 1) {
-      fill(graphics, x, y, x + w, y + h, color);
-      return;
-    }
-    fill(graphics, x + r, y, x + w - r, y + h, color);
-    fill(graphics, x, y + r, x + w, y + h - r, color);
-    fill(graphics, x + 1, y + 1, x + r + 1, y + r + 1, color);
-    fill(graphics, x + w - r - 1, y + 1, x + w - 1, y + r + 1, color);
-    fill(graphics, x + 1, y + h - r - 1, x + r + 1, y + h - 1, color);
-    fill(graphics, x + w - r - 1, y + h - r - 1, x + w - 1, y + h - 1, color);
+    fill(graphics, x, y, x + w, y + h, color);
   }
 
   private static void drawAdaptiveText(Object graphics, Object font, String text, int x, int y, int color, int size) throws ReflectiveOperationException {
@@ -1938,7 +2321,7 @@ public final class HudOverlay {
   }
 
   private static String fitSocialName(String name) {
-    String label = name == null || name.isBlank() ? "X Client" : name;
+    String label = name == null || name.isBlank() ? "X Launcher" : name;
     return label.length() <= 10 ? label : label.substring(0, 9) + "~";
   }
 
@@ -2227,6 +2610,248 @@ public final class HudOverlay {
   }
 }
 `,
+  'dev/xlauncher/client/LockManager.java': String.raw`
+package dev.xlauncher.client;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+/** Client-side inventory slot locks. A lock is bound to its inventory object,
+ * slot index, and exact current stack fingerprint so slot reuse cannot inherit it. */
+public final class LockManager {
+  private record LockedStack(Object stack, String fingerprint) {}
+  private static final IdentityHashMap<Object, Map<Integer, LockedStack>> LOCKS = new IdentityHashMap<>();
+  private static boolean lockAll;
+  private static Object lockedCursorStack;
+  private static String lockedCursorFingerprint = "";
+  private LockManager() {}
+
+  static synchronized void toggleHovered(Object client) {
+    Object screen = field(client, "screen", "currentScreen");
+    Object hovered = field(screen, "hoveredSlot", "focusedSlot");
+    if (hovered == null) hovered = invoke(screen, "getSlotUnderMouse");
+    Object inventory = field(hovered, "container", "inventory");
+    int index = number(field(hovered, "slot", "index"), -1);
+    Object stack = invoke(hovered, "getItem", "getStack");
+    if (inventory == null || index < 0 || empty(stack)) return;
+    String fingerprint = fingerprint(stack);
+    Map<Integer, LockedStack> slots = LOCKS.computeIfAbsent(inventory, ignored -> new HashMap<>());
+    LockedStack existing = slots.get(index);
+    if (existing != null && existing.stack() == stack && fingerprint.equals(existing.fingerprint())) slots.remove(index);
+    else slots.put(index, new LockedStack(stack, fingerprint));
+    removeEmptyMaps();
+  }
+
+  static synchronized void toggleAll(Object client) {
+    if (lockAllEnabled()) {
+      lockAll = false;
+      lockedCursorStack = null;
+      lockedCursorFingerprint = "";
+      LOCKS.clear();
+    } else {
+      lockAll = true;
+      Object screen = field(client, "screen", "currentScreen");
+      Object menu = field(screen, "menu", "handler");
+      Object carried = carriedStack(client, menu);
+      lockedCursorStack = empty(carried) ? null : carried;
+      lockedCursorFingerprint = empty(carried) ? "" : fingerprint(carried);
+      syncAll(client);
+    }
+  }
+
+  static synchronized boolean lockAllEnabled() {
+    if (!lockAll) return false;
+    for (Map<Integer, LockedStack> slots : LOCKS.values()) if (!slots.isEmpty()) return true;
+    return false;
+  }
+
+  static synchronized void tick(Object client) {
+    pruneStale();
+  }
+
+  static synchronized void clear() { lockAll = false; lockedCursorStack = null; lockedCursorFingerprint = ""; LOCKS.clear(); }
+
+  public static synchronized boolean cancelClick(Object menu, int slotId, int button, Object action, Object player) {
+    Object slots = field(menu, "slots", "slotList");
+    Object clicked = at(slots, slotId);
+    if (isLockedSlot(clicked)) return true;
+    Object carried = invoke(menu, "getCarried", "getCursorStack");
+    if (lockedCursorStack != null && carried == lockedCursorStack && !empty(carried) && lockedCursorFingerprint.equals(fingerprint(carried))) return true;
+    String actionName = action == null ? "" : action.toString().toUpperCase(java.util.Locale.ROOT);
+    Object playerInventory = invoke(player, "getInventory");
+    if (actionName.contains("SWAP") && ((button >= 0 && button < 9 && isLocked(playerInventory, button)) || (button == 40 && isLocked(playerInventory, 40)))) return true;
+    if (actionName.contains("QUICK_MOVE") && wouldMergeIntoLocked(clicked, slots)) return true;
+    if (actionName.contains("PICKUP_ALL")) {
+      if (!empty(carried)) {
+        String type = typeFingerprint(carried);
+        int carriedCount = number(invoke(carried, "getCount"), 0);
+        int carriedMax = number(invoke(carried, "getMaxStackSize"), 64);
+        if (carriedCount < carriedMax) for (Map.Entry<Object, Map<Integer, LockedStack>> entry : LOCKS.entrySet()) {
+          for (Map.Entry<Integer, LockedStack> lock : entry.getValue().entrySet()) {
+            LockedStack locked = lock.getValue();
+            Object current = invokeIndex(entry.getKey(), lock.getKey(), "getItem", "getStack");
+            if (current == locked.stack() && !empty(current) && type.equals(typeFingerprint(current))) return true;
+          }
+        }
+      }
+    }
+    // Outside clicks drop the carried stack. It cannot be held from a locked
+    // source, because the pickup that would put it on the cursor was blocked.
+    return false;
+  }
+
+  private static boolean wouldMergeIntoLocked(Object clicked, Object slots) {
+    Object source = invoke(clicked, "getItem", "getStack");
+    if (empty(source)) return false;
+    String sourceType = typeFingerprint(source);
+    if (!(slots instanceof List<?> values)) return false;
+    for (Object slot : values) {
+      if (!isLockedSlot(slot)) continue;
+      Object target = invoke(slot, "getItem", "getStack");
+      if (empty(target) || !sourceType.equals(typeFingerprint(target))) continue;
+      int count = number(invoke(target, "getCount"), 0);
+      int max = number(invoke(target, "getMaxStackSize"), 64);
+      if (count < max) return true;
+    }
+    return false;
+  }
+
+  private static void syncAll(Object client) {
+    Object player = field(client, "player");
+    Object inventory = invoke(player, "getInventory");
+    lockInventory(inventory);
+    Object screen = field(client, "screen", "currentScreen");
+    Object menu = field(screen, "menu", "handler");
+    Object slots = field(menu, "slots", "slotList");
+    if (slots instanceof List<?> values) for (Object slot : values) {
+      Object slotInventory = field(slot, "container", "inventory");
+      int index = number(field(slot, "slot", "index"), -1);
+      Object stack = invoke(slot, "getItem", "getStack");
+      if (slotInventory != null && index >= 0 && !empty(stack)) lock(slotInventory, index, stack);
+    }
+  }
+
+  private static void lockInventory(Object inventory) {
+    int size = number(invoke(inventory, "getContainerSize", "getSize"), 0);
+    for (int i = 0; i < size; i++) {
+      Object stack = invokeIndex(inventory, i, "getItem", "getStack");
+      if (!empty(stack)) lock(inventory, i, stack);
+    }
+  }
+
+  private static void lock(Object inventory, int index, Object stack) {
+    LOCKS.computeIfAbsent(inventory, ignored -> new HashMap<>()).put(index, new LockedStack(stack, fingerprint(stack)));
+  }
+
+  private static Object carriedStack(Object client, Object menu) {
+    Object stack = invoke(menu, "getCarried", "getCursorStack");
+    if (!empty(stack)) return stack;
+    Object player = field(client, "player");
+    Object playerMenu = field(player, "containerMenu", "inventoryMenu");
+    return invoke(playerMenu, "getCarried", "getCursorStack");
+  }
+
+  private static void pruneStale() {
+    for (Iterator<Map.Entry<Object, Map<Integer, LockedStack>>> maps = LOCKS.entrySet().iterator(); maps.hasNext();) {
+      Map.Entry<Object, Map<Integer, LockedStack>> entry = maps.next();
+      for (Iterator<Map.Entry<Integer, LockedStack>> slots = entry.getValue().entrySet().iterator(); slots.hasNext();) {
+        Map.Entry<Integer, LockedStack> locked = slots.next();
+        Object stack = invokeIndex(entry.getKey(), locked.getKey(), "getItem", "getStack");
+        if (empty(stack) || stack != locked.getValue().stack() || !locked.getValue().fingerprint().equals(fingerprint(stack))) slots.remove();
+      }
+      if (entry.getValue().isEmpty()) maps.remove();
+    }
+  }
+
+  public static synchronized boolean isLockedSlot(Object slot) {
+    if (slot == null) return false;
+    Object inventory = field(slot, "container", "inventory");
+    int index = number(field(slot, "slot", "index"), -1);
+    Object stack = invoke(slot, "getItem", "getStack");
+    LockedStack locked = LOCKS.getOrDefault(inventory, Map.of()).get(index);
+    return index >= 0 && !empty(stack) && locked != null && locked.stack() == stack && locked.fingerprint().equals(fingerprint(stack));
+  }
+
+  public static void drawLockIcon(Object graphics, Object screen, Object slot) {
+    if (!isLockedSlot(slot) || graphics == null) return;
+    int slotX = number(field(slot, "x"), Integer.MIN_VALUE);
+    int slotY = number(field(slot, "y"), Integer.MIN_VALUE);
+    int left = number(field(screen, "leftPos", "x"), 0);
+    int top = number(field(screen, "topPos", "y"), 0);
+    if (slotX == Integer.MIN_VALUE || slotY == Integer.MIN_VALUE) return;
+    int x = left + slotX + 4;
+    int y = top + slotY + 4;
+    String[] pixels = { "..BBBB..", ".B....B.", ".B....B.", ".BBBBBB.", "BBGGGGBB", "BBGLLGBB", "BBGGGGBB", "BBBBBBBB" };
+    for (int py = 0; py < pixels.length; py++) for (int px = 0; px < pixels[py].length(); px++) {
+      char pixel = pixels[py].charAt(px);
+      if (pixel == '.') continue;
+      int color = pixel == 'L' ? 0xFFFFF0A0 : pixel == 'G' ? 0xFFD4A83C : 0xFF202020;
+      fill(graphics, x + px, y + py, x + px + 1, y + py + 1, color);
+    }
+  }
+
+  private static void fill(Object graphics, int x1, int y1, int x2, int y2, int color) {
+    if (graphics == null) return;
+    for (Method method : graphics.getClass().getMethods()) {
+      if (!"fill".equals(method.getName()) || method.getParameterCount() != 5) continue;
+      try { method.invoke(graphics, x1, y1, x2, y2, color); return; } catch (Throwable ignored) { }
+    }
+  }
+
+  private static boolean isLocked(Object inventory, int index) {
+    Object stack = invokeIndex(inventory, index, "getItem", "getStack");
+    LockedStack locked = LOCKS.getOrDefault(inventory, Map.of()).get(index);
+    return !empty(stack) && locked != null && locked.stack() == stack && locked.fingerprint().equals(fingerprint(stack));
+  }
+
+  private static Object at(Object list, int index) {
+    if (list instanceof List<?> values && index >= 0 && index < values.size()) return values.get(index);
+    return null;
+  }
+  private static Object invokeIndex(Object target, int index, String... names) {
+    if (target == null) return null;
+    for (Method method : target.getClass().getMethods()) for (String name : names) {
+      if (!name.equals(method.getName()) || method.getParameterCount() != 1) continue;
+      try { return method.invoke(target, index); } catch (Throwable ignored) { }
+    }
+    return null;
+  }
+  private static Object invoke(Object target, String... names) {
+    if (target == null) return null;
+    for (Method method : target.getClass().getMethods()) for (String name : names) {
+      if (!name.equals(method.getName()) || method.getParameterCount() != 0) continue;
+      try { return method.invoke(target); } catch (Throwable ignored) { }
+    }
+    return null;
+  }
+  private static Object field(Object target, String... names) {
+    if (target == null) return null;
+    for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) for (Field field : type.getDeclaredFields()) {
+      for (String name : names) if (name.equals(field.getName())) try { field.setAccessible(true); return field.get(target); } catch (Throwable ignored) { }
+    }
+    return null;
+  }
+  private static int number(Object value, int fallback) { return value instanceof Number n ? n.intValue() : fallback; }
+  private static boolean empty(Object stack) {
+    if (stack == null) return true;
+    Object result = invoke(stack, "isEmpty");
+    return Boolean.TRUE.equals(result);
+  }
+  private static String fingerprint(Object stack) { return String.valueOf(stack); }
+  private static String typeFingerprint(Object stack) {
+    Object item = invoke(stack, "getItem");
+    Object components = invoke(stack, "getComponents", "getComponentChanges", "getComponentsPatch");
+    return String.valueOf(item) + "|" + String.valueOf(components);
+  }
+  private static void removeEmptyMaps() { LOCKS.entrySet().removeIf(entry -> entry.getValue().isEmpty()); }
+}
+`,
   'dev/xlauncher/client/SocialManager.java': String.raw`
 package dev.xlauncher.client;
 
@@ -2267,9 +2892,6 @@ import javax.imageio.ImageIO;
 
 public final class SocialManager {
   private static final boolean SOCIAL_DISABLED = false;
-  private static final String MOD_PROTOCOL_VERSION = "1.0.139";
-  private static final String MARKER_PREFIX = "\u2063XC:";
-  private static final Pattern MARKER_PATTERN = Pattern.compile("\u2063XC:[^:\u2063]+:([0-9a-fA-F]{6})\u2063");
   private static final String REQUEST_PREFIX = "\u2063XCFR:";
   private static final String INVITE_PREFIX = "\u2063XCINV:";
   private static final String REQUEST_SUFFIX = "\u2063";
@@ -2321,7 +2943,7 @@ public final class SocialManager {
     load();
     registerMessageEvents();
     startSkinResolver();
-    Thread watcher = new Thread(SocialManager::watchPlayers, "X Client Social");
+    Thread watcher = new Thread(SocialManager::watchPlayers, "X Launcher Social");
     watcher.setDaemon(true);
     watcher.start();
   }
@@ -2771,7 +3393,7 @@ public final class SocialManager {
     synchronized (LOCK) {
       if (knownXClients.containsKey(uuid)) return true;
     }
-    return RemoteCosmetics.isXClient(uuid);
+    return false;
   }
 
   public static int nameColor(UUID uuid) {
@@ -2991,7 +3613,7 @@ public final class SocialManager {
       return;
     }
     skinResolverStarted = true;
-    Thread resolver = new Thread(SocialManager::resolveSkinHeads, "X Client Skin Heads");
+    Thread resolver = new Thread(SocialManager::resolveSkinHeads, "X Launcher Skin Heads");
     resolver.setDaemon(true);
     resolver.start();
   }
@@ -3707,7 +4329,7 @@ public final class SocialManager {
         + "<NewInternalPort>" + port + "</NewInternalPort>"
         + "<NewInternalClient>" + localHost + "</NewInternalClient>"
         + "<NewEnabled>1</NewEnabled>"
-        + "<NewPortMappingDescription>X Client World</NewPortMappingDescription>"
+        + "<NewPortMappingDescription>X Launcher World</NewPortMappingDescription>"
         + "<NewLeaseDuration>0</NewLeaseDuration>";
     String response = upnpSoap(gateway, "AddPortMapping", body);
     return !response.isBlank();
@@ -3939,12 +4561,7 @@ public final class SocialManager {
   }
 
   private static String tagOutgoingMessage(String message) {
-    String normalized = String.valueOf(message == null ? "" : message);
-    if (normalized.isBlank() || normalized.startsWith("/") || normalized.contains(MARKER_PREFIX) || normalized.contains(REQUEST_PREFIX) || normalized.contains(INVITE_PREFIX)) {
-      return normalized;
-    }
-    return normalized + MARKER_PREFIX + MOD_PROTOCOL_VERSION + ":"
-        + String.format(java.util.Locale.ROOT, "%06X", NameTagSettings.color()) + "\u2063";
+    return String.valueOf(message == null ? "" : message);
   }
 
   private static boolean parseIncomingMessage(Object[] args) {
@@ -3965,8 +4582,6 @@ public final class SocialManager {
       String candidateText = componentText(arg);
       if (candidateText.contains(REQUEST_PREFIX) || candidateText.contains(INVITE_PREFIX)) {
         text = candidateText;
-      } else if (candidateText.contains(MARKER_PREFIX)) {
-        text = candidateText;
       } else if (text.isBlank() && !candidateText.isBlank() && candidateText.length() < 512) {
         text = candidateText;
       }
@@ -3976,21 +4591,6 @@ public final class SocialManager {
     }
     if (text.contains(INVITE_PREFIX) && handleInvitePayload(text, sender)) {
       return true;
-    }
-    Matcher marker = MARKER_PATTERN.matcher(text);
-    if (!marker.find()) {
-      return false;
-    }
-    if (sender == null) {
-      sender = profileFromChatText(text);
-    }
-    if (sender == null) {
-      return false;
-    }
-    markXClient(sender.uuid, sender.name, Integer.parseInt(marker.group(1), 16));
-    synchronized (LOCK) {
-      recentMessages.add(0, new ChatEntry(sender.uuid, cleanName(sender.name), System.currentTimeMillis()));
-      trimRecentLocked();
     }
     return false;
   }
@@ -4076,7 +4676,7 @@ public final class SocialManager {
   }
 
   private static Profile profileFromChatText(String text) {
-    String clean = text == null ? "" : MARKER_PATTERN.matcher(text).replaceAll("");
+    String clean = text == null ? "" : text;
     Matcher angle = Pattern.compile("^\\s*<([^>]{1,32})>").matcher(clean);
     String name = angle.find() ? angle.group(1) : "";
     if (name.isBlank()) {
@@ -4849,6 +5449,1253 @@ public final class OwnNamePrefix {
 };
 
 const officialSources = {
+  'dev/xlauncher/client/mixin/XClientInventoryLockMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.LockManager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(AbstractContainerMenu.class)
+public abstract class XClientInventoryLockMixin {
+  @Inject(method = "clicked", at = @At("HEAD"), cancellable = true, require = 0)
+  private void xclient$blockLockedInventoryAction(int slotId, int button, ContainerInput action, Player player, CallbackInfo callback) {
+    if (LockManager.cancelClick(this, slotId, button, action, player)) callback.cancel();
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XClientWorldVisualMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.XLauncherMenuClient;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.Level;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(Level.class)
+public abstract class XClientWorldVisualMixin {
+  @Inject(method = "getOverworldClockTime", at = @At("HEAD"), cancellable = true)
+  private void xclient$overrideOverworldClockTime(CallbackInfoReturnable<Long> callback) {
+    if ((Object)this instanceof ClientLevel && XLauncherMenuClient.isModuleEnabled("timeweather")) {
+      callback.setReturnValue(XLauncherMenuClient.clientWorldTimeTicks());
+    }
+  }
+
+  @Inject(method = "getDefaultClockTime", at = @At("HEAD"), cancellable = true)
+  private void xclient$overrideDefaultClockTime(CallbackInfoReturnable<Long> callback) {
+    if ((Object)this instanceof ClientLevel && XLauncherMenuClient.isModuleEnabled("timeweather")) {
+      callback.setReturnValue(XLauncherMenuClient.clientWorldTimeTicks());
+    }
+  }
+
+  @Inject(method = "getRainLevel", at = @At("HEAD"), cancellable = true)
+  private void xclient$overrideRainLevel(float partialTick, CallbackInfoReturnable<Float> callback) {
+    if ((Object)this instanceof ClientLevel && XLauncherMenuClient.isModuleEnabled("timeweather")) {
+      callback.setReturnValue(XLauncherMenuClient.clientWorldRainLevel());
+    }
+  }
+
+  @Inject(method = "getThunderLevel", at = @At("HEAD"), cancellable = true)
+  private void xclient$overrideThunderLevel(float partialTick, CallbackInfoReturnable<Float> callback) {
+    if ((Object)this instanceof ClientLevel && XLauncherMenuClient.isModuleEnabled("timeweather")) {
+      callback.setReturnValue(XLauncherMenuClient.clientWorldThunderLevel());
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XClientWorldClockMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.XLauncherMenuClient;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(targets = "net.minecraft.client.ClientClockManager$ClientClockInstance")
+public abstract class XClientWorldClockMixin {
+  @Inject(method = "totalTicks", at = @At("HEAD"), cancellable = true)
+  private void xclient$overrideClientClock(CallbackInfoReturnable<Long> callback) {
+    if (XLauncherMenuClient.isModuleEnabled("timeweather")) {
+      callback.setReturnValue(XLauncherMenuClient.clientWorldTimeTicks());
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XClientSlotLockIconMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.LockManager;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(AbstractContainerScreen.class)
+public abstract class XClientSlotLockIconMixin {
+  @Inject(method = "renderSlot", at = @At("TAIL"), require = 0)
+  private void xclient$drawLockIcon(@Coerce Object graphics, @Coerce Object slot, CallbackInfo callback) {
+    LockManager.drawLockIcon(graphics, this, slot);
+  }
+}
+`,
+  'dev/xlauncher/client/ReconnectController.java': String.raw`
+package dev.xlauncher.client;
+
+import java.lang.reflect.Field;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.GenericMessageScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.client.User;
+import com.google.gson.JsonParser;
+import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.resources.server.PackLoadFeedback;
+
+/** Leaves and reopens the current multiplayer server or local world. */
+public final class ReconnectController {
+  private static final long DISCONNECT_TIMEOUT_MS = 30000L;
+  private static final long CONNECT_TIMEOUT_MS = 60000L;
+  private static volatile boolean reconnecting;
+  private static volatile boolean connectStarted;
+  private static volatile long stateStartedMs;
+  private static ServerData pendingServer;
+  private static Connection closingConnection;
+  private static final Map<UUID, String> ACTIVE_SERVER_PACKS = new HashMap<>();
+  private static final Map<UUID, String> PENDING_SERVER_PACKS = new HashMap<>();
+
+  private ReconnectController() {
+  }
+
+  static void reconnect(Minecraft client) {
+    if (client == null || reconnecting || client.player == null) return;
+    ServerData server = client.getCurrentServer();
+    if (server != null && server.ip != null && !server.ip.isBlank()) {
+      reconnectServer(client, server);
+      return;
+    }
+    IntegratedServer integratedServer = client.getSingleplayerServer();
+    String levelId = levelId(integratedServer);
+    if (integratedServer != null && !levelId.isBlank()) reconnectWorld(client, levelId);
+  }
+
+  private static void reconnectServer(Minecraft client, ServerData server) {
+    reconnecting = true;
+    connectStarted = false;
+    pendingServer = server;
+    stateStartedMs = System.currentTimeMillis();
+    try {
+      ClientPacketListener listener = client.getConnection();
+      closingConnection = listener == null ? null : listener.getConnection();
+      GenericMessageScreen progress = new GenericMessageScreen(Component.literal("Reconnect..."));
+      // Close the old network channel exactly like Leave Server, but use
+      // Minecraft's transfer flag to keep the already-applied server pack.
+      // The next server handshake still configures fresh feedback/callbacks.
+      if (client.level != null) client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+      client.disconnect(progress, true);
+    } catch (Throwable error) {
+      clearServerReconnectState();
+      client.gui.setScreen(new TitleScreen());
+      System.out.println("[X Launcher] Reconnect failed: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+    }
+  }
+
+  public static boolean handleLoginFailure(Minecraft client, ServerData server, Component reason) {
+    if (reconnecting) clearServerReconnectState();
+    // Let Minecraft display the real failure. Retrying here used to create a
+    // second overlapping proxy login and made the original problem worse.
+    return false;
+  }
+
+  public static void showInvalidSession(Minecraft client, ServerData server, Component reason) {
+    if (client == null || server == null || reason == null
+        || !reason.getString().toLowerCase(java.util.Locale.ROOT).contains("invalid session")) return;
+    client.execute(() -> {
+      net.minecraft.client.gui.screens.Screen previous = client.gui.screen();
+      ConfirmScreen dialog = new ConfirmScreen(confirmed -> {
+        if (!confirmed) {
+          client.gui.setScreen(previous);
+          return;
+        }
+        client.gui.setScreen(new GenericMessageScreen(Component.literal("Refreshing session...")));
+        CompletableFuture.runAsync(() -> refreshMinecraftSession(client, server));
+      }, Component.literal("Invalid Session"), Component.literal("Your Minecraft session is invalid. Refresh it to rejoin the server."), Component.literal("Refresh"), Component.literal("Cancel"));
+      client.gui.setScreen(dialog);
+    });
+  }
+
+  private static void refreshMinecraftSession(Minecraft client, ServerData server) {
+    String failure = null;
+    try {
+      int port = Integer.parseInt(System.getProperty("xlauncher.session.refresh.port", "0"));
+      String secret = System.getProperty("xlauncher.session.refresh.secret", "");
+      if (port < 1 || port > 65535 || secret.isBlank()) throw new IllegalStateException("Launcher session refresh is unavailable.");
+      HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/refresh-session").openConnection();
+      connection.setRequestMethod("POST");
+      connection.setRequestProperty("X-XLauncher-Secret", secret);
+      connection.setConnectTimeout(5000);
+      connection.setReadTimeout(30000);
+      connection.setDoOutput(true);
+      connection.getOutputStream().close();
+      String body = new String((connection.getResponseCode() < 400 ? connection.getInputStream() : connection.getErrorStream()).readAllBytes(), StandardCharsets.UTF_8);
+      if (connection.getResponseCode() >= 400) throw new IllegalStateException(JsonParser.parseString(body).getAsJsonObject().get("error").getAsString());
+      var data = JsonParser.parseString(body).getAsJsonObject();
+      String uuidText = data.get("uuid").getAsString().replace("-", "");
+      UUID uuid = UUID.fromString(uuidText.substring(0, 8) + "-" + uuidText.substring(8, 12) + "-" + uuidText.substring(12, 16) + "-" + uuidText.substring(16, 20) + "-" + uuidText.substring(20));
+      User refreshed = new User(data.get("username").getAsString(), uuid, data.get("accessToken").getAsString(), Optional.empty(), Optional.empty());
+      Field userField = Minecraft.class.getDeclaredField("user");
+      userField.setAccessible(true);
+      userField.set(client, refreshed);
+    } catch (Throwable error) {
+      failure = error.getMessage() == null ? "Session refresh failed." : error.getMessage();
+    }
+    final String errorText = failure;
+    client.execute(() -> {
+      if (errorText != null) {
+        net.minecraft.client.gui.screens.Screen previous = new GenericMessageScreen(Component.literal(errorText));
+        ConfirmScreen retry = new ConfirmScreen(confirmed -> {
+          if (confirmed) {
+            client.gui.setScreen(new GenericMessageScreen(Component.literal("Refreshing session...")));
+            CompletableFuture.runAsync(() -> refreshMinecraftSession(client, server));
+          }
+          else client.gui.setScreen(new TitleScreen());
+        }, Component.literal("Session Refresh Failed"), Component.literal(errorText), Component.literal("Retry"), Component.literal("Cancel"));
+        client.gui.setScreen(retry);
+        return;
+      }
+      client.gui.setScreen(new TitleScreen());
+      ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(server.ip), server, false, null);
+    });
+  }
+
+  public static synchronized boolean reuseLoadedPack(UUID id, URL url, String hash, PackLoadFeedback feedback) {
+    String fingerprint = packFingerprint(url, hash);
+    if (fingerprint.isEmpty()) return false;
+    if (reconnecting && fingerprint.equals(ACTIVE_SERVER_PACKS.get(id)) && feedback != null) {
+      // The bytes and resources are already active. Only acknowledge the new
+      // connection's offer; do not enqueue another download or resource reload.
+      feedback.reportUpdate(id, PackLoadFeedback.Update.ACCEPTED);
+      feedback.reportUpdate(id, PackLoadFeedback.Update.DOWNLOADED);
+      feedback.reportFinalResult(id, PackLoadFeedback.FinalResult.APPLIED);
+      return true;
+    }
+    PENDING_SERVER_PACKS.put(id, fingerprint);
+    return false;
+  }
+
+  public static synchronized void serverPackReloadSucceeded() {
+    ACTIVE_SERVER_PACKS.putAll(PENDING_SERVER_PACKS);
+    PENDING_SERVER_PACKS.clear();
+  }
+
+  public static synchronized void serverPackReloadFailed() {
+    PENDING_SERVER_PACKS.clear();
+  }
+
+  public static synchronized void serverPackRemoved(UUID id) {
+    ACTIVE_SERVER_PACKS.remove(id);
+    PENDING_SERVER_PACKS.remove(id);
+  }
+
+  public static synchronized void serverPacksCleared() {
+    ACTIVE_SERVER_PACKS.clear();
+    PENDING_SERVER_PACKS.clear();
+  }
+
+  private static String packFingerprint(URL url, String hash) {
+    String normalizedHash = hash == null ? "" : hash.trim().toLowerCase(java.util.Locale.ROOT);
+    if (normalizedHash.matches("[a-f0-9]{40}")) return "sha1:" + normalizedHash;
+    return url == null ? "" : "url:" + url.toExternalForm();
+  }
+
+  public static void tick(Minecraft client) {
+    if (!reconnecting || client == null) return;
+    long elapsedMs = Math.max(0L, System.currentTimeMillis() - stateStartedMs);
+    if (connectStarted) {
+      // ConnectScreen is replaced on success, failure, or Cancel. Clearing here
+      // makes another user-initiated attempt possible without scheduling one.
+      if (client.player != null || !(client.gui.screen() instanceof ConnectScreen)
+          || elapsedMs >= CONNECT_TIMEOUT_MS) clearServerReconnectState();
+      return;
+    }
+    boolean connectionClosed = closingConnection == null
+        || (!closingConnection.isConnected() && !closingConnection.isConnecting());
+    boolean clientCleared = client.level == null && client.player == null && client.getConnection() == null;
+    if (connectionClosed && clientCleared) {
+      startServerReconnect(client);
+    } else if (elapsedMs >= DISCONNECT_TIMEOUT_MS) {
+      clearServerReconnectState();
+      client.gui.setScreen(new TitleScreen());
+      System.out.println("[X Launcher] Reconnect aborted: disconnect cleanup did not finish in time.");
+    }
+  }
+
+  private static void startServerReconnect(Minecraft client) {
+    ServerData server = pendingServer;
+    if (connectStarted || server == null) return;
+    connectStarted = true;
+    stateStartedMs = System.currentTimeMillis();
+    try {
+      ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(server.ip), server, false, null);
+    } catch (Throwable error) {
+      clearServerReconnectState();
+      client.gui.setScreen(new TitleScreen());
+      System.out.println("[X Launcher] Reconnect failed: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+    }
+  }
+
+  private static void clearServerReconnectState() {
+    reconnecting = false;
+    connectStarted = false;
+    stateStartedMs = 0L;
+    pendingServer = null;
+    closingConnection = null;
+  }
+
+  private static void reconnectWorld(Minecraft client, String levelId) {
+    reconnecting = true;
+    try {
+      if (client.level != null) client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+      client.disconnect(new GenericMessageScreen(Component.literal("Reconnect...")), false);
+      client.createWorldOpenFlows().openWorld(levelId, () -> client.gui.setScreen(new TitleScreen()));
+    } catch (Throwable error) {
+      client.gui.setScreen(new TitleScreen());
+      System.out.println("[X Launcher] World reconnect failed: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+    } finally {
+      reconnecting = false;
+    }
+  }
+
+  private static String levelId(IntegratedServer server) {
+    if (server == null) return "";
+    for (Class<?> type = server.getClass(); type != null; type = type.getSuperclass()) {
+      try {
+        Field field = type.getDeclaredField("storageSource");
+        field.setAccessible(true);
+        Object storage = field.get(server);
+        Object value = storage == null ? null : storage.getClass().getMethod("getLevelId").invoke(storage);
+        return value == null ? "" : String.valueOf(value);
+      } catch (NoSuchFieldException ignored) {
+        // The field is declared by MinecraftServer, so continue up the hierarchy.
+      } catch (Throwable error) {
+        return "";
+      }
+    }
+    return "";
+  }
+}
+`,
+  'dev/xlauncher/client/ChatMessageContextMenu.java': String.raw`
+package dev.xlauncher.client;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.tree.CommandNode;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessageSource;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FilterMask;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.PlayerChatMessage;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import org.joml.Matrix3x2fStack;
+
+/** Native-style context actions for player-authored chat lines. */
+public final class ChatMessageContextMenu {
+  private static final Component COPY_LABEL = Component.literal("Copy message");
+  private static final Component MESSAGE_LABEL = Component.literal("Message player");
+  private static final Component TPA_LABEL = Component.literal("TPA to player");
+  private static final Component TPA_HERE_LABEL = Component.literal("TPA player here");
+  private static final Pattern PLAYER_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
+  private static final Pattern GENERIC_SENDER_BEFORE_SEPARATOR = Pattern.compile(
+      "([A-Za-z0-9_]{1,16})\\s*(?=[:>\\u00BB\\u203A\\u2192|])");
+  private static final int ROW_HEIGHT = 14;
+  private static final int BORDER = 1;
+  private static final int HORIZONTAL_PADDING = 4;
+  private static final int BORDER_COLOR = 0xFF555555;
+  private static final int BACKGROUND_COLOR = 0xE0101010;
+  private static final int HOVER_COLOR = 0xE05A5A5A;
+  private static final int TEXT_COLOR = 0xFFE0E0E0;
+
+  private static final ThreadLocal<MessageData> pendingMessage = new ThreadLocal<>();
+  private static final Map<Component, MessageData> messageData =
+      Collections.synchronizedMap(new IdentityHashMap<>());
+  private static final Map<MessageSignature, MessageData> signedMessageData =
+      Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<MessageSignature, MessageData> eldest) {
+          return size() > 256;
+        }
+      });
+  private static final Map<String, MessageData> disguisedMessageData =
+      Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, MessageData> eldest) {
+          return size() > 256;
+        }
+      });
+
+  private static ChatScreen owner;
+  private static MessageData selectedMessage;
+  private static List<MenuAction> selectedActions = List.of();
+  private static int menuX;
+  private static int menuY;
+  private static int menuWidth;
+  private static float menuScale = 1.0F;
+
+  private ChatMessageContextMenu() {}
+
+  public static void rememberPlayerMessage(PlayerChatMessage message, GameProfile profile) {
+    MessageData data = playerMessageData(message, profile);
+    if (data != null && message.signature() != null) {
+      signedMessageData.put(message.signature(), data);
+    }
+  }
+
+  public static void beginPlayerMessage(PlayerChatMessage message, GameProfile profile) {
+    pendingMessage.remove();
+    MessageData data = playerMessageData(message, profile);
+    if (data == null) {
+      return;
+    }
+    pendingMessage.set(data);
+    if (message.signature() != null) {
+      signedMessageData.put(message.signature(), data);
+    }
+  }
+
+  public static void rememberDisguisedMessage(Component message, ChatType.Bound chatType) {
+    if (message == null || chatType == null) {
+      return;
+    }
+    Minecraft minecraft = Minecraft.getInstance();
+    String playerName = resolvePlayerName(chatType.name().getString(), minecraft.getConnection(), true);
+    String messageText = message.getString();
+    if (playerName == null || messageText == null || messageText.isBlank()) {
+      return;
+    }
+    Component displayed = chatType.decorate(message);
+    if (displayed != null) {
+      disguisedMessageData.put(displayed.getString(), new MessageData(playerName, messageText));
+    }
+  }
+
+  private static MessageData playerMessageData(PlayerChatMessage message, GameProfile profile) {
+    if (message == null || profile == null || profile.name() == null
+        || !PLAYER_NAME.matcher(profile.name()).matches()) {
+      return null;
+    }
+    FilterMask filterMask = message.filterMask();
+    Component filteredMessage = filterMask.isEmpty()
+        ? null
+        : filterMask.applyWithFormatting(message.signedContent());
+    String text = filterMask.isEmpty()
+        ? message.signedContent()
+        : (filteredMessage == null ? null : filteredMessage.getString());
+    if (text == null) {
+      return null;
+    }
+    return new MessageData(profile.name(), text);
+  }
+
+  public static void captureDisplayedMessage(Component displayedContent, MessageSignature signature) {
+    MessageData data = pendingMessage.get();
+    if (data == null && signature != null) {
+      data = signedMessageData.get(signature);
+    }
+    if (data == null && signature == null && displayedContent != null) {
+      data = disguisedMessageData.remove(displayedContent.getString());
+    }
+    if (data != null && displayedContent != null) {
+      synchronized (messageData) {
+        if (messageData.size() >= 512) {
+          messageData.clear();
+        }
+        messageData.put(displayedContent, data);
+      }
+    }
+  }
+
+  public static Component removePlayerDataHover(Component component) {
+    if (component == null) {
+      return null;
+    }
+    MutableComponent clean;
+    if (component.getContents() instanceof TranslatableContents translation) {
+      Object[] arguments = translation.getArgs().clone();
+      for (int index = 0; index < arguments.length; index += 1) {
+        if (arguments[index] instanceof Component child) {
+          arguments[index] = removePlayerDataHover(child);
+        }
+      }
+      clean = translation.getFallback() == null
+          ? Component.translatable(translation.getKey(), arguments)
+          : Component.translatableWithFallback(translation.getKey(), translation.getFallback(), arguments);
+    } else {
+      clean = component.plainCopy();
+    }
+    clean.setStyle(component.getStyle().getHoverEvent() instanceof HoverEvent.ShowEntity
+        ? component.getStyle().withHoverEvent(null)
+        : component.getStyle());
+    for (Component sibling : component.getSiblings()) {
+      clean.append(removePlayerDataHover(sibling));
+    }
+    return clean;
+  }
+
+  public static void rebindDisplayedMessage(Component original, Component replacement) {
+    if (original == null || replacement == null || original == replacement) {
+      return;
+    }
+    MessageData data = messageData.get(original);
+    if (data != null) {
+      messageData.put(replacement, data);
+    }
+  }
+
+  public static void endPlayerMessage() {
+    pendingMessage.remove();
+  }
+
+  public static boolean handleMouseClick(ChatScreen screen, EditBox input, double mouseX, double mouseY, int button) {
+    Minecraft minecraft = Minecraft.getInstance();
+    if (owner == screen && selectedMessage != null) {
+      if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+        int renderedWidth = renderedMenuWidth();
+        int renderedHeight = renderedMenuHeight();
+        if (inside(mouseX, mouseY, menuX, menuY, renderedWidth, renderedHeight)) {
+          double localX = (mouseX - menuX) / menuScale;
+          double localY = (mouseY - menuY) / menuScale;
+          boolean overAction = inside(localX, localY, BORDER, BORDER,
+              menuWidth - BORDER * 2, ROW_HEIGHT * selectedActions.size());
+          int row = ((int) Math.floor(localY) - BORDER) / ROW_HEIGHT;
+          MessageData action = selectedMessage;
+          List<MenuAction> actions = selectedActions;
+          close(screen);
+          if (!overAction || row < 0 || row >= actions.size()) {
+            return true;
+          }
+          switch (actions.get(row)) {
+            case COPY -> minecraft.keyboardHandler.setClipboard(action.message());
+            case MESSAGE -> prepareCommand(input, "/msg " + action.playerName() + " ");
+            case TPA -> prepareCommand(input, "/tpa " + action.playerName());
+            case TPA_HERE -> prepareCommand(input, "/tpahere " + action.playerName());
+          }
+          return true;
+        }
+        close(screen);
+        return false;
+      }
+      if (button != InputConstants.MOUSE_BUTTON_RIGHT) {
+        return false;
+      }
+      close(screen);
+    }
+
+    if (button != InputConstants.MOUSE_BUTTON_RIGHT) {
+      return false;
+    }
+    MessageData hit = messageAt(minecraft, screen, mouseX, mouseY);
+    if (hit == null) {
+      return false;
+    }
+    owner = screen;
+    selectedMessage = hit;
+    selectedActions = availableActions(minecraft, hit);
+    menuWidth = 1;
+    for (MenuAction action : selectedActions) {
+      menuWidth = Math.max(menuWidth, minecraft.font.width(action.label));
+    }
+    menuWidth += HORIZONTAL_PADDING * 2 + BORDER * 2;
+    menuScale = Math.max(0.01F, minecraft.options.chatScale().get().floatValue());
+    int renderedWidth = renderedMenuWidth();
+    int renderedHeight = renderedMenuHeight();
+    menuX = clamp((int) Math.floor(mouseX), 0, Math.max(0, screen.width - renderedWidth));
+    int clickY = (int) Math.floor(mouseY);
+    menuY = clickY + renderedHeight <= screen.height ? clickY : clickY - renderedHeight;
+    menuY = clamp(menuY, 0, Math.max(0, screen.height - renderedHeight));
+    return true;
+  }
+
+  public static boolean closeOnEscape(ChatScreen screen) {
+    if (owner != screen || selectedMessage == null) {
+      return false;
+    }
+    close(screen);
+    return true;
+  }
+
+  public static boolean isOpen(ChatScreen screen) {
+    return owner == screen && selectedMessage != null;
+  }
+
+  public static void close(ChatScreen screen) {
+    if (owner == screen) {
+      owner = null;
+      selectedMessage = null;
+      selectedActions = List.of();
+    }
+  }
+
+  public static void render(Screen screen, GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    if (screen != owner || selectedMessage == null) {
+      return;
+    }
+    int renderedWidth = renderedMenuWidth();
+    int renderedHeight = renderedMenuHeight();
+    menuX = clamp(menuX, 0, Math.max(0, screen.width - renderedWidth));
+    menuY = clamp(menuY, 0, Math.max(0, screen.height - renderedHeight));
+    double localMouseX = (mouseX - menuX) / menuScale;
+    double localMouseY = (mouseY - menuY) / menuScale;
+    graphics.nextStratum();
+    Matrix3x2fStack pose = graphics.pose();
+    pose.pushMatrix();
+    try {
+      pose.translate(menuX, menuY);
+      pose.scale(menuScale);
+      int localMenuHeight = menuHeight();
+      graphics.fill(0, 0, menuWidth, localMenuHeight, BORDER_COLOR);
+      graphics.fill(BORDER, BORDER, menuWidth - BORDER, localMenuHeight - BORDER, BACKGROUND_COLOR);
+      for (int row = 0; row < selectedActions.size(); row++) {
+        int rowY = BORDER + row * ROW_HEIGHT;
+        if (inside(localMouseX, localMouseY, BORDER, rowY,
+            menuWidth - BORDER * 2, ROW_HEIGHT)) {
+          graphics.fill(BORDER, rowY, menuWidth - BORDER, rowY + ROW_HEIGHT, HOVER_COLOR);
+        }
+        Component label = selectedActions.get(row).label;
+        int textY = rowY + (ROW_HEIGHT - Minecraft.getInstance().font.lineHeight) / 2;
+        graphics.text(Minecraft.getInstance().font, label,
+            BORDER + HORIZONTAL_PADDING, textY, TEXT_COLOR, true);
+      }
+    } finally {
+      pose.popMatrix();
+    }
+  }
+
+  private static int renderedMenuWidth() {
+    return Math.max(1, (int) Math.ceil(menuWidth * menuScale));
+  }
+
+  private static int renderedMenuHeight() {
+    return Math.max(1, (int) Math.ceil(menuHeight() * menuScale));
+  }
+
+  private static int menuHeight() {
+    return BORDER * 2 + ROW_HEIGHT * selectedActions.size();
+  }
+
+  private static List<MenuAction> availableActions(Minecraft minecraft, MessageData message) {
+    List<MenuAction> actions = new ArrayList<>();
+    actions.add(MenuAction.COPY);
+    if (message.playerName().isBlank()) {
+      return List.copyOf(actions);
+    }
+    actions.add(MenuAction.MESSAGE);
+    ClientPacketListener connection = minecraft.getConnection();
+    if (serverSupportsCommand(connection, "tpa")) {
+      actions.add(MenuAction.TPA);
+    }
+    if (serverSupportsCommand(connection, "tpahere")) {
+      actions.add(MenuAction.TPA_HERE);
+    }
+    return List.copyOf(actions);
+  }
+
+  private static boolean serverSupportsCommand(ClientPacketListener connection, String command) {
+    if (connection == null || connection.getCommands() == null) {
+      return false;
+    }
+    for (CommandNode<?> node : connection.getCommands().getRoot().getChildren()) {
+      String name = node.getName();
+      if (name.equalsIgnoreCase(command)
+          || name.regionMatches(true, Math.max(0, name.length() - command.length() - 1),
+              ":" + command, 0, command.length() + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static void prepareCommand(EditBox input, String command) {
+    input.setValue(command);
+    input.moveCursorToEnd(false);
+    input.setFocused(true);
+  }
+
+  private static MessageData messageAt(Minecraft minecraft, ChatScreen screen, double mouseX, double mouseY) {
+    ChatComponent chat = minecraft.gui.hud.getChat();
+    if (!(chat instanceof dev.xlauncher.client.mixin.XLauncherChatComponentAccessor accessor)) {
+      return null;
+    }
+    double scale = minecraft.options.chatScale().get();
+    if (scale <= 0.0D) {
+      return null;
+    }
+    int scaledX = (int) Math.floor(mouseX / scale);
+    int scaledY = (int) Math.floor(mouseY / scale);
+    int chatBottom = (int) Math.floor((screen.height - 40) / scale);
+    int lineHeight = (int) (9.0D * (minecraft.options.chatLineSpacing().get() + 1.0D));
+    if (lineHeight <= 0 || scaledY >= chatBottom) {
+      return null;
+    }
+    int lineOffset = (chatBottom - scaledY - 1) / lineHeight;
+    List<GuiMessage.Line> lines = accessor.xclient$getTrimmedMessages();
+    int scroll = accessor.xclient$getChatScrollbarPos();
+    int visibleLines = Math.min(Math.max(0, lines.size() - scroll), chat.getLinesPerPage());
+    if (lineOffset < 0 || lineOffset >= visibleLines) {
+      return null;
+    }
+    int chatWidth = (int) Math.ceil(ChatComponent.getWidth(minecraft.options.chatWidth().get()) / scale);
+    if (scaledX < 0 || scaledX >= chatWidth) {
+      return null;
+    }
+    GuiMessage.Line line = lines.get(scroll + lineOffset);
+    int textWidth = minecraft.font.width(line.content());
+    if (textWidth <= 0 || scaledX >= textWidth) {
+      return null;
+    }
+    GuiMessage parent = line.parent();
+    MessageData captured = messageData.get(parent.content());
+    if (parent.source() == GuiMessageSource.PLAYER) {
+      MessageData playerMessage = captured != null
+          ? captured
+          : decoratedPlayerMessage(parent.content(), minecraft, true);
+      return playerMessage != null ? playerMessage : copyOnlyMessage(parent.content());
+    }
+    if (parent.source() == GuiMessageSource.SYSTEM_SERVER) {
+      MessageData serverPlayerMessage = decoratedPlayerMessage(parent.content(), minecraft, false);
+      if (serverPlayerMessage != null) {
+        return serverPlayerMessage;
+      }
+    }
+    return copyOnlyMessage(parent.content());
+  }
+
+  private static MessageData copyOnlyMessage(Component content) {
+    String text = content == null ? "" : content.getString();
+    return text.isBlank() ? null : new MessageData("", text);
+  }
+
+  private static MessageData decoratedPlayerMessage(Component content, Minecraft minecraft,
+      boolean playerChatSource) {
+    ClientPacketListener connection = minecraft.getConnection();
+    String componentPlayerName = playerNameFromComponent(content, connection, 0);
+    if (content.getContents() instanceof TranslatableContents translation
+        && (playerChatSource || isPlayerChatTranslation(translation.getKey()))) {
+      Object[] args = translation.getArgs();
+      if (args.length >= 2) {
+        String senderText = componentText(args[0]);
+        String playerName = resolvePlayerName(senderText, connection, playerChatSource);
+        String messageText = componentText(args[1]);
+        if (playerName != null && !messageText.isBlank()) {
+          return new MessageData(playerName, messageText);
+        }
+      }
+    }
+    MessageData formatted = formattedPlayerMessage(content.getString(), connection);
+    if (formatted != null) {
+      return formatted;
+    }
+    if (componentPlayerName != null) {
+      return new MessageData(componentPlayerName, content.getString());
+    }
+    MessageData generic = genericServerPlayerMessage(content.getString(), connection);
+    if (generic != null) {
+      return generic;
+    }
+    return leadingOnlinePlayerMessage(content.getString(), connection);
+  }
+
+  private static MessageData genericServerPlayerMessage(String displayedText,
+      ClientPacketListener connection) {
+    if (displayedText == null || displayedText.isBlank()) {
+      return null;
+    }
+    Matcher matcher = GENERIC_SENDER_BEFORE_SEPARATOR.matcher(displayedText);
+    String candidate = null;
+    int messageStart = -1;
+    while (matcher.find()) {
+      candidate = matcher.group(1);
+      messageStart = matcher.end() + 1;
+    }
+    if (candidate == null || messageStart < 0 || messageStart > displayedText.length()) {
+      return null;
+    }
+    String resolved = resolvePlayerName(candidate, connection, false);
+    String playerName = resolved != null ? resolved : candidate;
+    while (messageStart < displayedText.length()
+        && Character.isWhitespace(displayedText.charAt(messageStart))) {
+      messageStart += 1;
+    }
+    String message = displayedText.substring(messageStart).trim();
+    return message.isBlank() ? null : new MessageData(playerName, message);
+  }
+
+  private static String playerNameFromComponent(Component component,
+      ClientPacketListener connection, int depth) {
+    if (component == null || connection == null || depth > 8) {
+      return null;
+    }
+    HoverEvent hoverEvent = component.getStyle().getHoverEvent();
+    if (hoverEvent instanceof HoverEvent.ShowEntity showEntity) {
+      PlayerInfo playerInfo = connection.getPlayerInfo(showEntity.entity().uuid);
+      if (playerInfo != null && playerInfo.getProfile() != null) {
+        String name = playerInfo.getProfile().name();
+        if (name != null && PLAYER_NAME.matcher(name).matches()) {
+          return name;
+        }
+      }
+      if (showEntity.entity().name.isPresent()) {
+        String name = resolvePlayerName(showEntity.entity().name.get().getString(), connection, false);
+        if (name != null) {
+          return name;
+        }
+      }
+    }
+    String insertionName = resolvePlayerName(component.getStyle().getInsertion(), connection, false);
+    if (insertionName != null) {
+      return insertionName;
+    }
+    if (component.getContents() instanceof TranslatableContents translation) {
+      for (Object argument : translation.getArgs()) {
+        if (argument instanceof Component child) {
+          String name = playerNameFromComponent(child, connection, depth + 1);
+          if (name != null) {
+            return name;
+          }
+        }
+      }
+    }
+    for (Component sibling : component.getSiblings()) {
+      String name = playerNameFromComponent(sibling, connection, depth + 1);
+      if (name != null) {
+        return name;
+      }
+    }
+    return null;
+  }
+
+  private static MessageData formattedPlayerMessage(String displayedText,
+      ClientPacketListener connection) {
+    if (displayedText == null || displayedText.isBlank() || connection == null) {
+      return null;
+    }
+    Candidate best = null;
+    for (PlayerInfo playerInfo : connection.getOnlinePlayers()) {
+      if (playerInfo == null || playerInfo.getProfile() == null) {
+        continue;
+      }
+      String name = playerInfo.getProfile().name();
+      if (name == null || !PLAYER_NAME.matcher(name).matches()) {
+        continue;
+      }
+      int nameStart = tokenIndex(displayedText, name);
+      while (nameStart >= 0) {
+        int messageStart = messageStartAfterSender(displayedText, nameStart, name.length());
+        if (messageStart >= 0 && messageStart < displayedText.length()) {
+          Candidate candidate = new Candidate(name, nameStart, messageStart);
+          if (best == null || candidate.messageStart() < best.messageStart()) {
+            best = candidate;
+          } else if (candidate.messageStart() == best.messageStart()
+              && !candidate.playerName().equalsIgnoreCase(best.playerName())) {
+            return null;
+          }
+        }
+        nameStart = tokenIndex(displayedText, name, nameStart + name.length());
+      }
+    }
+    if (best == null) {
+      return null;
+    }
+    String message = displayedText.substring(best.messageStart()).trim();
+    return message.isBlank() ? null : new MessageData(best.playerName(), message);
+  }
+
+  private static MessageData leadingOnlinePlayerMessage(String displayedText,
+      ClientPacketListener connection) {
+    if (displayedText == null || displayedText.isBlank() || connection == null) {
+      return null;
+    }
+    String bestName = null;
+    int bestIndex = Integer.MAX_VALUE;
+    for (PlayerInfo playerInfo : connection.getOnlinePlayers()) {
+      if (playerInfo == null || playerInfo.getProfile() == null) {
+        continue;
+      }
+      String name = playerInfo.getProfile().name();
+      if (name == null || !PLAYER_NAME.matcher(name).matches()) {
+        continue;
+      }
+      int index = tokenIndex(displayedText, name);
+      if (index >= 0 && index < 64 && index < bestIndex) {
+        bestName = name;
+        bestIndex = index;
+      } else if (index >= 0 && index == bestIndex && bestName != null
+          && !bestName.equalsIgnoreCase(name)) {
+        return null;
+      }
+    }
+    return bestName == null ? null : new MessageData(bestName, displayedText);
+  }
+
+  private static boolean isPlayerChatTranslation(String key) {
+    return key != null && (key.startsWith("chat.type.")
+        || "commands.message.display.incoming".equals(key)
+        || "commands.message.display.outgoing".equals(key));
+  }
+
+  private static int messageStartAfterSender(String text, int nameStart, int nameLength) {
+    int cursor = nameStart + nameLength;
+    int searchEnd = Math.min(text.length(), cursor + 48);
+    while (cursor < searchEnd && !isMessageSeparator(text.charAt(cursor))) {
+      cursor += 1;
+    }
+    if (cursor >= searchEnd) return -1;
+    cursor += 1;
+    while (cursor < text.length() && Character.isWhitespace(text.charAt(cursor))) {
+      cursor += 1;
+    }
+    return cursor;
+  }
+
+  private static boolean isMessageSeparator(char separator) {
+    return separator == ':' || separator == '>' || separator == '\u00BB'
+        || separator == '\u203A' || separator == '\u2192' || separator == '|';
+  }
+
+  private static String resolvePlayerName(String senderText, ClientPacketListener connection,
+      boolean allowExactProtocolName) {
+    if (senderText == null) {
+      return null;
+    }
+    String trimmed = senderText.trim();
+    if (allowExactProtocolName && PLAYER_NAME.matcher(trimmed).matches()) {
+      return trimmed;
+    }
+    if (connection == null) {
+      return null;
+    }
+    PlayerInfo exact = connection.getPlayerInfoIgnoreCase(trimmed);
+    if (exact != null && exact.getProfile() != null) {
+      return exact.getProfile().name();
+    }
+    String match = null;
+    int bestIndex = -1;
+    for (PlayerInfo playerInfo : connection.getOnlinePlayers()) {
+      if (playerInfo == null || playerInfo.getProfile() == null) {
+        continue;
+      }
+      String name = playerInfo.getProfile().name();
+      if (name == null || !PLAYER_NAME.matcher(name).matches()) {
+        continue;
+      }
+      int index = tokenIndex(trimmed, name);
+      if (index > bestIndex) {
+        match = name;
+        bestIndex = index;
+      } else if (index >= 0 && index == bestIndex && match != null
+          && !match.equalsIgnoreCase(name)) {
+        return null;
+      }
+    }
+    return match;
+  }
+
+  private static int tokenIndex(String text, String name) {
+    return tokenIndex(text, name, 0);
+  }
+
+  private static int tokenIndex(String text, String name, int fromIndex) {
+    for (int index = Math.max(0, fromIndex);
+        index + name.length() <= text.length(); index += 1) {
+      if (!text.regionMatches(true, index, name, 0, name.length())) {
+        continue;
+      }
+      int before = index - 1;
+      int after = index + name.length();
+      boolean leftBoundary = before < 0 || !isPlayerNameCharacter(text.charAt(before));
+      boolean rightBoundary = after >= text.length() || !isPlayerNameCharacter(text.charAt(after));
+      if (leftBoundary && rightBoundary) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
+  private static boolean isPlayerNameCharacter(char value) {
+    return value == '_' || Character.isLetterOrDigit(value);
+  }
+
+  private static String componentText(Object value) {
+    if (value instanceof Component component) {
+      return component.getString();
+    }
+    return value == null ? "" : String.valueOf(value);
+  }
+
+  private static boolean inside(double mouseX, double mouseY, int x, int y, int width, int height) {
+    return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+  }
+
+  private static int clamp(int value, int min, int max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  private record MessageData(String playerName, String message) {}
+  private record Candidate(String playerName, int nameStart, int messageStart) {}
+  private enum MenuAction {
+    COPY(COPY_LABEL), MESSAGE(MESSAGE_LABEL), TPA(TPA_LABEL), TPA_HERE(TPA_HERE_LABEL);
+
+    private final Component label;
+    MenuAction(Component label) { this.label = label; }
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherChatComponentAccessor.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import java.util.List;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Accessor;
+
+@Mixin(ChatComponent.class)
+public interface XLauncherChatComponentAccessor {
+  @Accessor("trimmedMessages")
+  List<GuiMessage.Line> xclient$getTrimmedMessages();
+
+  @Accessor("chatScrollbarPos")
+  int xclient$getChatScrollbarPos();
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherChatComponentMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.ChatMessageContextMenu;
+import dev.xlauncher.client.LocalDisplayName;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MessageSignature;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ChatComponent.class)
+public abstract class XLauncherChatComponentMixin {
+  @ModifyVariable(method = "addMessage",
+      at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 1)
+  private Component xclient$replaceOwnDisplayedName(Component content) {
+    Component replacement = ChatMessageContextMenu.removePlayerDataHover(
+        LocalDisplayName.replace(content));
+    ChatMessageContextMenu.rebindDisplayedMessage(content, replacement);
+    return replacement;
+  }
+
+  @Inject(method = "addPlayerMessage", at = @At("HEAD"), require = 1)
+  private void xclient$capturePlayerMessage(Component content, MessageSignature signature,
+      GuiMessageTag tag, CallbackInfo callback) {
+    ChatMessageContextMenu.captureDisplayedMessage(content, signature);
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherChatListenerMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import com.mojang.authlib.GameProfile;
+import dev.xlauncher.client.ChatMessageContextMenu;
+import java.time.Instant;
+import net.minecraft.client.multiplayer.chat.ChatListener;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.PlayerChatMessage;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(ChatListener.class)
+public abstract class XLauncherChatListenerMixin {
+  @Inject(method = "handlePlayerChatMessage", at = @At("HEAD"), require = 1)
+  private void xclient$rememberPlayerMessage(PlayerChatMessage message, GameProfile profile,
+      ChatType.Bound chatType, org.spongepowered.asm.mixin.injection.callback.CallbackInfo callback) {
+    ChatMessageContextMenu.rememberPlayerMessage(message, profile);
+  }
+
+  @Inject(method = "handleDisguisedChatMessage", at = @At("HEAD"), require = 1)
+  private void xclient$rememberDisguisedMessage(Component message, ChatType.Bound chatType,
+      org.spongepowered.asm.mixin.injection.callback.CallbackInfo callback) {
+    ChatMessageContextMenu.rememberDisguisedMessage(message, chatType);
+  }
+
+  @Inject(method = "showMessageToPlayer", at = @At("HEAD"), require = 1)
+  private void xclient$beginPlayerMessage(ChatType.Bound chatType, PlayerChatMessage message,
+      Component displayedContent, GameProfile profile, boolean onlySecure, Instant receivedAt,
+      CallbackInfoReturnable<Boolean> callback) {
+    ChatMessageContextMenu.beginPlayerMessage(message, profile);
+  }
+
+  @Inject(method = "showMessageToPlayer", at = @At("RETURN"), require = 1)
+  private void xclient$endPlayerMessage(ChatType.Bound chatType, PlayerChatMessage message,
+      Component displayedContent, GameProfile profile, boolean onlySecure, Instant receivedAt,
+      CallbackInfoReturnable<Boolean> callback) {
+    ChatMessageContextMenu.endPlayerMessage();
+  }
+}
+`,
+  'dev/xlauncher/client/CapsLockController.java': String.raw`
+package dev.xlauncher.client;
+
+import java.awt.Toolkit;
+import java.awt.event.KeyEvent;
+
+/** Turns off the operating-system Caps Lock state when Minecraft chat opens. */
+public final class CapsLockController {
+  private CapsLockController() {
+  }
+
+  public static void disable() {
+    try {
+      Toolkit toolkit = Toolkit.getDefaultToolkit();
+      if (toolkit.getLockingKeyState(KeyEvent.VK_CAPS_LOCK)) {
+        toolkit.setLockingKeyState(KeyEvent.VK_CAPS_LOCK, false);
+      }
+    } catch (UnsupportedOperationException | SecurityException ignored) {
+      // Chat must still open if the platform cannot control lock keys.
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherChatScreenMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.xlauncher.client.CapsLockController;
+import dev.xlauncher.client.ChatMessageContextMenu;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(ChatScreen.class)
+public abstract class XLauncherChatScreenMixin {
+  @Shadow protected EditBox input;
+
+  @Inject(method = "init", at = @At("HEAD"), require = 1)
+  private void xclient$disableCapsLock(CallbackInfo callback) {
+    CapsLockController.disable();
+  }
+
+  @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 1)
+  private void xclient$chatContextClick(MouseButtonEvent event, boolean doubleClick,
+      CallbackInfoReturnable<Boolean> callback) {
+    if (ChatMessageContextMenu.handleMouseClick((ChatScreen) (Object) this, input,
+        event.x(), event.y(), event.button())) {
+      callback.setReturnValue(Boolean.TRUE);
+    }
+  }
+
+  @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true, require = 1)
+  private void xclient$closeChatContextMenu(KeyEvent event, CallbackInfoReturnable<Boolean> callback) {
+    if (event.key() == InputConstants.KEY_ESCAPE
+        && ChatMessageContextMenu.closeOnEscape((ChatScreen) (Object) this)) {
+      callback.setReturnValue(Boolean.TRUE);
+    }
+  }
+
+  @Inject(method = "removed", at = @At("HEAD"), require = 1)
+  private void xclient$discardChatContextMenu(CallbackInfo callback) {
+    ChatMessageContextMenu.close((ChatScreen) (Object) this);
+  }
+
+  @ModifyVariable(method = "extractRenderState", at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 1)
+  private int xclient$hidePlayerDataHoverX(int mouseX) {
+    return ChatMessageContextMenu.isOpen((ChatScreen) (Object) this) ? -10000 : mouseX;
+  }
+
+  @ModifyVariable(method = "extractRenderState", at = @At("HEAD"), argsOnly = true, ordinal = 1, require = 1)
+  private int xclient$hidePlayerDataHoverY(int mouseY) {
+    return ChatMessageContextMenu.isOpen((ChatScreen) (Object) this) ? -10000 : mouseY;
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherChatContextLayerMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.ChatMessageContextMenu;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(Screen.class)
+public abstract class XLauncherChatContextLayerMixin {
+  @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("TAIL"), require = 1)
+  private void xclient$renderChatContextMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+      float tickDelta, CallbackInfo callback) {
+    if ((Object) this instanceof ChatScreen chatScreen) {
+      ChatMessageContextMenu.render(chatScreen, graphics, mouseX, mouseY);
+    }
+  }
+}
+`,
   'dev/xlauncher/client/XClientColorPickerScreen.java': String.raw`
 package dev.xlauncher.client;
 

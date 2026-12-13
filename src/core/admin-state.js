@@ -2,9 +2,8 @@
 
 // Launcher-owned configuration. Admin membership is deliberately not read from
 // user.json, accounts.json, renderer state, usernames, tokens, or UI input.
-const ADMIN_UUIDS = Object.freeze([
-  '990911BD-9C28-4FC6-9ED6-A7C9E231C1F2'
-]);
+const configuredAdminUuid = normalizeUuid(process.env.X_LAUNCHER_ADMIN_UUID);
+const ADMIN_UUIDS = Object.freeze(/^[0-9A-F]{32}$/u.test(configuredAdminUuid) ? [configuredAdminUuid] : []);
 
 const NORMALIZED_ADMIN_UUIDS = new Set(ADMIN_UUIDS.map(normalizeUuid));
 let currentUser = null;

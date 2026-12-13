@@ -1,13 +1,16 @@
-﻿const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const startupPrimaryColorArgument = process.argv.find((argument) => argument.startsWith('--x-client-primary-color=')) || '';
+const startupPrimaryColor = startupPrimaryColorArgument.slice('--x-client-primary-color='.length);
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  rendererBundleAvailable: process.argv.includes('--x-client-renderer-bundle'),
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  notifyRendererReady: () => ipcRenderer.invoke('renderer-ready'),
+  startupPrimaryColor: /^#[0-9a-f]{6}$/i.test(startupPrimaryColor) ? startupPrimaryColor : '',
   // User Management
   getUserInfo: () => ipcRenderer.invoke('get-user-info'),
-  getMyAdminCapabilities: () => ipcRenderer.invoke('get-my-admin-capabilities'),
-  getAdminPlayers: () => ipcRenderer.invoke('get-admin-players'),
-  setAdminPlayerPermission: (uuid, permission, enabled) => ipcRenderer.invoke('set-admin-player-permission', uuid, permission, enabled === true),
+  getHostingCapabilities: () => ipcRenderer.invoke('get-hosting-capabilities'),
   setAnonymousPresence: (active) => ipcRenderer.invoke('set-anonymous-presence', active === true),
-  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   windowMinimize: () => ipcRenderer.invoke('window-minimize'),
   windowToggleMaximize: () => ipcRenderer.invoke('window-toggle-maximize'),
   getWindowState: () => ipcRenderer.invoke('get-window-state'),
@@ -15,6 +18,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getWindowGroupState: () => ipcRenderer.invoke('get-window-group-state'),
   setWindowActiveSection: (sectionId) => ipcRenderer.invoke('set-window-active-section', sectionId),
   windowClose: () => ipcRenderer.invoke('window-close'),
+  onProfileVersionRestored: (callback) => ipcRenderer.on('profile-version-restored', (_event, payload) => callback(payload)),
+  onProfileMigrationLock: (callback) => ipcRenderer.on('profile-migration-lock', (_event, payload) => callback(payload)),
+  getProfileMigrationLock: () => ipcRenderer.invoke('get-profile-migration-lock'),
   login: (options = {}) => ipcRenderer.invoke('login', options),
   loginOffline: (username) => ipcRenderer.invoke('login-offline', username),
   logout: () => ipcRenderer.invoke('logout'),
@@ -33,7 +39,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setLanguagePreference: (languagePreference) => ipcRenderer.invoke('set-language-preference', languagePreference),
   openLauncherConfig: () => ipcRenderer.invoke('open-launcher-config'),
   openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
-  openRouterSettings: (url) => ipcRenderer.invoke('open-router-settings', url),
   configureSwisscomPortForwarding: (options) => ipcRenderer.invoke('configure-swisscom-port-forwarding', options),
   checkAppUpdates: () => ipcRenderer.invoke('check-app-updates'),
   installAppUpdate: () => ipcRenderer.invoke('install-app-update'),
@@ -43,6 +48,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Minecraft & Fabric
   getMinecraftPath: () => ipcRenderer.invoke('get-minecraft-path'),
+  hasMinecraftInstallation: () => ipcRenderer.invoke('has-minecraft-installation'),
   chooseMinecraftPath: () => ipcRenderer.invoke('choose-minecraft-path'),
   getStandardModsPath: () => ipcRenderer.invoke('get-standard-mods-path'),
   chooseStandardModsPath: () => ipcRenderer.invoke('choose-standard-mods-path'),
@@ -55,6 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setStandardVersion: (versionId) => ipcRenderer.invoke('set-standard-version', versionId),
   downloadVersion: (versionId) => ipcRenderer.invoke('download-version', versionId),
   installFabric: () => ipcRenderer.invoke('install-fabric'),
+  preloadMinecraftLaunch: (profileId = '') => ipcRenderer.invoke('preload-minecraft-launch', profileId),
   launchMinecraft: (username, accessToken, launchOptions = {}) => ipcRenderer.invoke('launch-minecraft', username, accessToken, launchOptions),
   getMinecraftRuntimeStatus: () => ipcRenderer.invoke('get-minecraft-runtime-status'),
   getServerFavorites: () => ipcRenderer.invoke('get-server-favorites'),
@@ -82,27 +89,40 @@ contextBridge.exposeInMainWorld('electronAPI', {
   createHostedServerBackup: () => ipcRenderer.invoke('create-hosted-server-backup'),
   restoreHostedServerBackup: (fileName) => ipcRenderer.invoke('restore-hosted-server-backup', fileName),
   getPacks: () => ipcRenderer.invoke('get-packs'),
-  createPack: (name, versionId) => ipcRenderer.invoke('create-pack', name, versionId),
+  getXClientModInstallOffer: () => ipcRenderer.invoke('get-xclient-mod-install-offer'),
+  installXClientModForActiveProfile: () => ipcRenderer.invoke('install-xclient-mod-for-active-profile'),
+  getMinecraftTitlePanorama: (versionId) => ipcRenderer.invoke('get-minecraft-title-panorama', versionId),
+  getBackgroundTasks: () => ipcRenderer.invoke('get-background-tasks'),
+  onBackgroundTaskProgress: (callback) => ipcRenderer.on('background-task-progress', (_event, status) => callback(status)),
+  createPack: (name, versionId, installStandardMods = false, installXClientPerformance = false) => ipcRenderer.invoke('create-pack', name, versionId, installStandardMods, installXClientPerformance),
   duplicatePack: (packId) => ipcRenderer.invoke('duplicate-pack', packId),
+  renamePack: (packId, name) => ipcRenderer.invoke('rename-pack', packId, name),
   setActivePack: (packId) => ipcRenderer.invoke('set-active-pack', packId),
   deletePack: (packId) => ipcRenderer.invoke('delete-pack', packId),
-  copyProfileSettings: (packId) => ipcRenderer.invoke('copy-profile-settings', packId),
-  pasteProfileSettings: (packId) => ipcRenderer.invoke('paste-profile-settings', packId),
 
   // Mods
   getMods: () => ipcRenderer.invoke('get-mods'),
   getModsWithoutSync: () => ipcRenderer.invoke('get-mods-without-sync'),
   getInstalledModProjectIds: (versionId = '') => ipcRenderer.invoke('get-installed-mod-project-ids', versionId),
+  prepareStartupManagedMods: () => ipcRenderer.invoke('prepare-startup-managed-mods'),
+  getModrinthIcon: (url) => ipcRenderer.invoke('get-modrinth-icon', url),
   searchModrinthMods: (query, versionId, projectType, offset = 0, limit = 12, forceRefresh = false) => ipcRenderer.invoke('search-modrinth-mods', query, versionId, projectType, offset, limit, forceRefresh),
-  getModrinthProjectVersions: (projectId, minecraftVersion, projectType) => ipcRenderer.invoke('get-modrinth-project-versions', projectId, minecraftVersion, projectType),
   installModrinthMod: (project, target) => ipcRenderer.invoke('install-modrinth-mod', project, target),
+  getContentOperationStatuses: () => ipcRenderer.invoke('get-content-operation-statuses'),
+  onContentOperationStatus: (callback) => ipcRenderer.on('content-operation-status', (_event, payload) => callback(payload)),
   onModFolderChanged: (callback) => ipcRenderer.on('mod-folder-changed', (_event, payload) => callback(payload)),
+  onModOperationProgress: (callback) => ipcRenderer.on('mods-operation-progress', (_event, payload) => callback(payload)),
+  getModOperationProfiles: () => ipcRenderer.invoke('get-mod-operation-profiles'),
+  onModOperationProfiles: (callback) => ipcRenderer.on('mod-operation-profiles', (_event, profileIds) => callback(profileIds)),
   removeMod: (modId) => ipcRenderer.invoke('remove-mod', modId),
+  installCompatibleModVersion: (modId) => ipcRenderer.invoke('install-compatible-mod-version', modId),
   removeIncompatibleMods: () => ipcRenderer.invoke('remove-incompatible-mods'),
   refreshMod: (modId) => ipcRenderer.invoke('refresh-mod', modId),
   setModEnabled: (modId, enabled) => ipcRenderer.invoke('set-mod-enabled', modId, enabled),
+  fixMinecraftCrash: (crashId) => ipcRenderer.invoke('fix-minecraft-crash', crashId),
   setModAlias: (modId, alias) => ipcRenderer.invoke('set-mod-alias', modId, alias),
   importDroppedMods: (filePaths, options = {}) => ipcRenderer.invoke('import-dropped-mods', filePaths, options),
+  importDroppedResourcePacks: (filePaths) => ipcRenderer.invoke('import-dropped-resource-packs', filePaths),
   getPathForFile: (file) => {
     if (webUtils?.getPathForFile) {
       return webUtils.getPathForFile(file);
@@ -118,6 +138,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   clearSkinFile: () => ipcRenderer.invoke('clear-skin-file'),
   setActiveSkin: (skinId) => ipcRenderer.invoke('set-active-skin', skinId),
   removeSkinFile: (skinId) => ipcRenderer.invoke('remove-skin-file', skinId),
+  renameSkin: (skinId, name) => ipcRenderer.invoke('rename-skin', skinId, name),
   setSkinVariant: (skinId, variant) => ipcRenderer.invoke('set-skin-variant', skinId, variant),
   searchOnlineSkins: (query) => ipcRenderer.invoke('search-online-skins', query),
   downloadOnlineSkin: (onlineSkin) => ipcRenderer.invoke('download-online-skin', onlineSkin),
@@ -130,6 +151,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openContentFolder: (contentType, worldId = '') => ipcRenderer.invoke('open-content-folder', contentType, worldId),
   loadModsFolder: () => ipcRenderer.invoke('load-mods-folder'),
   updateAllMods: () => ipcRenderer.invoke('update-all-mods'),
+  getModUpdateStatus: () => ipcRenderer.invoke('get-mod-update-status'),
   cleanupNumberedAndDuplicateMods: () => ipcRenderer.invoke('cleanup-numbered-and-duplicate-mods'),
   getDebugMode: () => ipcRenderer.invoke('get-debug-mode'),
   runDiagnostics: () => ipcRenderer.invoke('run-diagnostics'),
@@ -140,6 +162,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onWindowStateChanged: (callback) => ipcRenderer.on('window-state-changed', (_event, state) => callback(state)),
   onWindowGroupStateChanged: (callback) => ipcRenderer.on('window-group-state-changed', (_event, state) => callback(state)),
   onLauncherAppUpdateState: (callback) => ipcRenderer.on('launcher-app-update-state', (_event, state) => callback(state)),
-  onAdminPermissionsChanged: (callback) => ipcRenderer.on('admin-permissions-changed', (_event, state) => callback(state)),
+  getLauncherAppUpdateState: () => ipcRenderer.invoke('get-app-update-state'),
   onGameEvent: (channel, callback) => ipcRenderer.on(channel, callback)
 });

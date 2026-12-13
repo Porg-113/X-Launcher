@@ -7,7 +7,7 @@ const http = require('http');
 const dgram = require('dgram');
 const { spawn, spawnSync } = require('child_process');
 
-function createLocalDirectHostingBackend({ configDir, robustness, logger, shell }) {
+function createLocalDirectHostingBackend({ configDir, robustness, logger, shell, downloadFileImpl }) {
   const ROOT_DIR = path.join(configDir, 'local-hosting');
   const SERVERS_DIR = path.join(ROOT_DIR, 'servers');
   const TOOLS_DIR = path.join(ROOT_DIR, 'tools');
@@ -91,7 +91,7 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
       ramGb: Math.max(1, Math.min(16, Math.round(Number(raw.ramGb) || 4))),
       port,
       maxPlayers: Math.max(1, Math.min(100, Math.round(Number(raw.maxPlayers) || 20))),
-      motd: String(raw.motd || 'X Client Server').trim().slice(0, 120),
+      motd: String(raw.motd || 'X Launcher Server').trim().slice(0, 120),
       seed: String(raw.seed || '').trim().slice(0, 80),
       gamemode: ['survival', 'creative', 'adventure', 'spectator'].includes(String(raw.gamemode || '').toLowerCase()) ? String(raw.gamemode).toLowerCase() : 'survival',
       difficulty: ['peaceful', 'easy', 'normal', 'hard'].includes(String(raw.difficulty || '').toLowerCase()) ? String(raw.difficulty).toLowerCase() : 'normal',
@@ -131,14 +131,15 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
     return path.join(getServerDir(server), 'plugins');
   }
 
-  function httpsJson(url, headers = {}) {
+  function httpsJson(url, headers = {}, redirects = 0) {
+    if (new URL(url).protocol !== 'https:' || redirects > 5) return Promise.reject(new Error('Unsichere oder zu oft weitergeleitete Hosting-Download-Quelle.'));
     return new Promise((resolve, reject) => {
       const request = https.get(url, { headers: { 'User-Agent': 'XClient/1.3.1 (local Minecraft hosting; https://github.com/Porg-113/X-Launcher)', ...headers } }, (res) => {
         let body = '';
         res.on('data', (chunk) => { body += chunk.toString(); });
         res.on('end', () => {
           if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            httpsJson(new URL(res.headers.location, url).toString(), headers).then(resolve, reject);
+            httpsJson(new URL(res.headers.location, url).toString(), headers, redirects + 1).then(resolve, reject);
             return;
           }
           if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -153,25 +154,9 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
     });
   }
 
-  function downloadFile(url, destination) {
-    ensureDir(path.dirname(destination));
-    return new Promise((resolve, reject) => {
-      const request = https.get(url, { headers: { 'User-Agent': 'XClient/1.3.1 (local Minecraft hosting; https://github.com/Porg-113/X-Launcher)' } }, (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          downloadFile(new URL(res.headers.location, url).toString(), destination).then(resolve, reject);
-          return;
-        }
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          reject(new Error(`Download fehlgeschlagen (${res.statusCode})`));
-          return;
-        }
-        const out = fs.createWriteStream(destination);
-        res.pipe(out);
-        out.on('finish', () => out.close(resolve));
-        out.on('error', reject);
-      });
-      request.on('error', reject);
-    });
+  function downloadFile(url, destination, options = {}) {
+    if (downloadFileImpl) return downloadFileImpl(url, destination, { ...options, requireZipEndRecord: true, maxBytes: 256 * 1024 * 1024 });
+    return Promise.reject(new Error('Der verifizierte Hosting-Downloader ist nicht verfügbar.'));
   }
 
   function getSystemJavaPath() {
@@ -187,10 +172,15 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
     if (javaExe) return javaExe;
     ensureDir(JAVA_DIR);
     const zipPath = path.join(TOOLS_DIR, 'temurin-jre-21.zip');
-    await downloadFile('https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse', zipPath);
-    const expanded = spawnSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath ${JSON.stringify(zipPath)} -DestinationPath ${JSON.stringify(JAVA_DIR)} -Force`], {
+    const assets = await httpsJson('https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse');
+    const binary = assets?.[0]?.binary?.package;
+    if (!binary?.link || !/^[a-f0-9]{64}$/iu.test(binary.checksum || '')) throw new Error('Java-Download hat keine gültige SHA-256-Prüfsumme.');
+    await downloadFile(binary.link, zipPath, { expectedSha256: binary.checksum });
+    const expanded = spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:X_LAUNCHER_JAVA_ARCHIVE -DestinationPath $env:X_LAUNCHER_JAVA_DESTINATION -Force'], {
       encoding: 'utf8',
-      windowsHide: true
+      windowsHide: true,
+      timeout: 120000,
+      env: { ...process.env, X_LAUNCHER_JAVA_ARCHIVE: zipPath, X_LAUNCHER_JAVA_DESTINATION: JAVA_DIR }
     });
     if (expanded.status !== 0) {
       throw new Error('Java konnte nicht automatisch entpackt werden.');
@@ -239,7 +229,8 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
         return {
           minecraftVersion,
           build: build.id || build.number || '',
-          url: build.downloads['server:default'].url
+          url: build.downloads['server:default'].url,
+          sha256: build.downloads['server:default'].checksums?.sha256 || ''
         };
       }
     }
@@ -277,7 +268,8 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
     const jar = path.join(getServerDir(server), 'server.jar');
     if (fs.existsSync(jar)) return server.resolvedMinecraftVersion || server.minecraftVersion;
     const paper = await resolvePaper(server.minecraftVersion);
-    await downloadFile(paper.url, jar);
+    if (!/^[a-f0-9]{64}$/iu.test(paper.sha256)) throw new Error('Paper-Download hat keine gültige SHA-256-Prüfsumme.');
+    await downloadFile(paper.url, jar, { expectedSha256: paper.sha256 });
     return paper.minecraftVersion;
   }
 
@@ -480,7 +472,7 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
     if (process.platform !== 'win32') {
       return { attempted: false, success: false, reason: 'Die automatische Firewall-Regel ist nur unter Windows verfügbar.' };
     }
-    const ruleName = `X Client Minecraft Java TCP ${server.port}`;
+    const ruleName = `X Launcher Minecraft Java TCP ${server.port}`;
     const existing = spawnSync('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${ruleName}`], {
       encoding: 'utf8',
       windowsHide: true,
@@ -489,21 +481,25 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
     if (existing.status === 0 && /Enabled:\s+Yes|Aktiviert:\s+Ja/iu.test(String(existing.stdout || ''))) {
       return { attempted: false, success: true, port: server.port, output: String(existing.stdout || ''), reason: '' };
     }
-    const netshArgs = `advfirewall firewall add rule name="${ruleName}" dir=in action=allow protocol=TCP localport=${server.port} profile=any`;
-    const elevationScript = `$process=Start-Process -FilePath netsh.exe -ArgumentList '${netshArgs.replace(/'/gu, "''")}' -Verb RunAs -Wait -PassThru; exit $process.ExitCode`;
-    const result = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', elevationScript], {
+    // Firewall rules are machine-wide and require an administrator. Never
+    // trigger UAC from a launcher feature; try once in the current user's
+    // security context and report the OS refusal without escalating.
+    const result = spawnSync('netsh', [
+      'advfirewall', 'firewall', 'add', 'rule', `name=${ruleName}`,
+      'dir=in', 'action=allow', 'protocol=TCP', `localport=${server.port}`, 'profile=any'
+    ], {
       encoding: 'utf8',
       windowsHide: true,
-      timeout: 30000
+      timeout: 5000
     });
-    const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
-    const success = result.status === 0 || /\b(?:ok|bereits|exists)\b/iu.test(output);
+    const output = `${result.stdout || ''}\n${result.stderr || ''}${result.error ? `\n${result.error.message}` : ''}`.trim();
+    const success = result.status === 0 || /\b(?:ok|already exists|rule exists|bereits vorhanden)\b/iu.test(output);
     return {
       attempted: true,
       success,
       port: server.port,
       output,
-      reason: success ? '' : 'Die Firewall-Regel konnte nicht automatisch erstellt werden. Starte den Launcher einmal als Administrator.'
+      reason: success ? '' : 'Windows hat das Erstellen der Firewall-Regel im aktuellen Benutzerkonto abgelehnt. Der Launcher fordert keine Administratorrechte an; passe die Firewall-Regel bei Bedarf selbst in den Windows-Einstellungen an.'
     };
   }
 
@@ -595,7 +591,7 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
         `<NewInternalPort>${server.port}</NewInternalPort>`,
         `<NewInternalClient>${localIp}</NewInternalClient>`,
         '<NewEnabled>1</NewEnabled>',
-        '<NewPortMappingDescription>X Client Minecraft Java</NewPortMappingDescription>',
+        '<NewPortMappingDescription>X Launcher Minecraft Java</NewPortMappingDescription>',
         '<NewLeaseDuration>0</NewLeaseDuration>'
       ].join(''));
       return { attempted: true, success: true, externalPort: PUBLIC_PORT, internalPort: server.port, localIp, wanIp, reason: '' };
@@ -806,6 +802,7 @@ function createLocalDirectHostingBackend({ configDir, robustness, logger, shell 
   }
 
   return {
+    getRouterSettingsUrl,
     getHostedServerStatus,
     createHostedServer,
     saveHostedServer,

@@ -1,0 +1,63 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Build output
+dist/
+build/
+out/
+site/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Electron
+release/
+dist-local/
+
+# Environment variables
+.env
+.env.local
+
+# Cache
+.cache/
+.eslintcache
+native/file-loader/target/
+src-tauri/target/
+app.bundle.js
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Local development and private data
+/Bat/
+/tools/
+/codex-logs/
+/wiki/
+*.bat
+*.cmd
+*.lnk
+*.vbs
+*.log
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+/.codex-*
+/.tmp-*
+/test-output*.txt
+/test-report.json
+
+# Generated Windows helpers, Rust schemas, and local-only mod assets
+/assets/native/
+/assets/seedfinder/
+/assets/licenses/SeedCrackerX.LICENSE
+/src-tauri/gen/

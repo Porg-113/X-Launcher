@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "X Launcher",
+  "mainBinaryName": "X Launcher App",
+  "version": "1.5.3",
+  "identifier": "com.x.launcher.app",
+  "build": { "frontendDist": "../build/tauri-ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "X Launcher", "width": 1200, "height": 800, "minWidth": 1000, "minHeight": 800, "decorations": false, "visible": false, "backgroundColor": "#07080c", "dragDropEnabled": true }],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../icons/icon.ico"],
+    "resources": { "../build/tauri-runtime/": "runtime/" },
+    "windows": { "nsis": { "installMode": "currentUser", "displayLanguageSelector": false } }
+  }
+}

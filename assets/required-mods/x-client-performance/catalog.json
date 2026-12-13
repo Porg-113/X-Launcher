@@ -1,0 +1,250 @@
+{
+  "version": "1.1.0",
+  "ports": [
+    {
+      "minecraft": "1.14",
+      "artifact": "x-client-performance-1.1.0-mc1.14.jar",
+      "sha256": "54f0aea3bc6fecedefdc639028d3be0261d52b94c3fe67d0e07a0f6f19a54169"
+    },
+    {
+      "minecraft": "1.14.1",
+      "artifact": "x-client-performance-1.1.0-mc1.14.1.jar",
+      "sha256": "08bb45ae956444d26a2fa7f2404fece837e27409d971b41d5d8f0483ecb62cf1"
+    },
+    {
+      "minecraft": "1.14.2",
+      "artifact": "x-client-performance-1.1.0-mc1.14.2.jar",
+      "sha256": "6c18d6ebd55d8653865f4e1527463c854e072c5080263892e70bf4495078d40c"
+    },
+    {
+      "minecraft": "1.14.3",
+      "artifact": "x-client-performance-1.1.0-mc1.14.3.jar",
+      "sha256": "4438c4415c5a31e9875df771b413b14ac35ec33b5ea5b761a9269ee19670e8ee"
+    },
+    {
+      "minecraft": "1.14.4",
+      "artifact": "x-client-performance-1.1.0-mc1.14.4.jar",
+      "sha256": "b5be79c305314b37f156506872168c8dd69508f456b0feb4489836f4078d6e16"
+    },
+    {
+      "minecraft": "1.15",
+      "artifact": "x-client-performance-1.1.0-mc1.15.jar",
+      "sha256": "9e4f46a423cbcf28d2989513e066c74c7fe3e60ef2e7a47bb72383439466b0da"
+    },
+    {
+      "minecraft": "1.15.1",
+      "artifact": "x-client-performance-1.1.0-mc1.15.1.jar",
+      "sha256": "abca9dc8e5c8d61538f4c08b9ee2d6382ccef193b095b692580b41337f96ebba"
+    },
+    {
+      "minecraft": "1.15.2",
+      "artifact": "x-client-performance-1.1.0-mc1.15.2.jar",
+      "sha256": "6fde04b5c137b03850887593a5019339559d23be9d174cbc4cabc1fea9aef1d5"
+    },
+    {
+      "minecraft": "1.16",
+      "artifact": "x-client-performance-1.1.0-mc1.16.jar",
+      "sha256": "3b9b7befb8b618759df1e8efd01145bf06304e737b381e1a1cefe59a62cccbaf"
+    },
+    {
+      "minecraft": "1.16.1",
+      "artifact": "x-client-performance-1.1.0-mc1.16.1.jar",
+      "sha256": "ee8a6918d9846d088a501540579178ac12a8311e74328feda2b9a6e0ed852569"
+    },
+    {
+      "minecraft": "1.16.2",
+      "artifact": "x-client-performance-1.1.0-mc1.16.2.jar",
+      "sha256": "232366f17063ba591df6f71f6da9af4cb446a62255afb9474ccd268c4bf07ed9"
+    },
+    {
+      "minecraft": "1.16.3",
+      "artifact": "x-client-performance-1.1.0-mc1.16.3.jar",
+      "sha256": "fe6f6e8b4c7a98f621da99c7f3d000595be0563bd9de797b000e65a0bdbc5e99"
+    },
+    {
+      "minecraft": "1.16.4",
+      "artifact": "x-client-performance-1.1.0-mc1.16.4.jar",
+      "sha256": "ad7c53b7ae6431dd874525bcb782a63c08edc5c2b55596aa165c37e926c3ce3a"
+    },
+    {
+      "minecraft": "1.16.5",
+      "artifact": "x-client-performance-1.1.0-mc1.16.5.jar",
+      "sha256": "ff69f140884e3e3b90e8e6c205844c05f1da2750f2053c8ccb7956cd0a4fac29"
+    },
+    {
+      "minecraft": "1.17",
+      "artifact": "x-client-performance-1.1.0-mc1.17.jar",
+      "sha256": "9fe569f8cf188187d31d925229c75cd11b5cfa8e418a59526957ea6f26967002"
+    },
+    {
+      "minecraft": "1.17.1",
+      "artifact": "x-client-performance-1.1.0-mc1.17.1.jar",
+      "sha256": "7e352efb12351497f8b007bc0e65fc65908316690696e50dc049336b51156a6b"
+    },
+    {
+      "minecraft": "1.18",
+      "artifact": "x-client-performance-1.1.0-mc1.18.jar",
+      "sha256": "590d3ac1839598a80e03ece34f84336e9cef8f2c9bd4be65e4f8061b4f7a5808"
+    },
+    {
+      "minecraft": "1.18.1",
+      "artifact": "x-client-performance-1.1.0-mc1.18.1.jar",
+      "sha256": "faeff9836b659c6b6b19e3fd4910809b58a555cdc6130cf7c26820d1eb6c4d2f"
+    },
+    {
+      "minecraft": "1.18.2",
+      "artifact": "x-client-performance-1.1.0-mc1.18.2.jar",
+      "sha256": "3ece5cabcb841ccf22ce73ddfd8cde57d842eaf32828be9cea3874ac9e9d075e"
+    },
+    {
+      "minecraft": "1.19",
+      "artifact": "x-client-performance-1.1.0-mc1.19.jar",
+      "sha256": "1fa15fe9e58d0dd9a96cec86f32de566aea2b148c71f8339fdb7049fb0bccad8"
+    },
+    {
+      "minecraft": "1.19.1",
+      "artifact": "x-client-performance-1.1.0-mc1.19.1.jar",
+      "sha256": "6fc6a28100b721e8955c97854e56f3f7d1739a6740392052a215cfa115d79e4e"
+    },
+    {
+      "minecraft": "1.19.2",
+      "artifact": "x-client-performance-1.1.0-mc1.19.2.jar",
+      "sha256": "f3b0bdb1ee5f96a6fb66e509e253b527ea74ac9e47018b86011a196e8657c7a2"
+    },
+    {
+      "minecraft": "1.19.3",
+      "artifact": "x-client-performance-1.1.0-mc1.19.3.jar",
+      "sha256": "9dac0c566c158d6fdfb212f428c83e7e461b528a2400584f3e81d5ad26bc21d5"
+    },
+    {
+      "minecraft": "1.19.4",
+      "artifact": "x-client-performance-1.1.0-mc1.19.4.jar",
+      "sha256": "f08fd247cb55e28618ad336e48abeeecd94907d8a119dd6c8ab764feda98a7ad"
+    },
+    {
+      "minecraft": "1.20",
+      "artifact": "x-client-performance-1.1.0-mc1.20.jar",
+      "sha256": "98f908c998aea490a314bec48c60a574589b8353feb91583338ad8ad1060aa40"
+    },
+    {
+      "minecraft": "1.20.1",
+      "artifact": "x-client-performance-1.1.0-mc1.20.1.jar",
+      "sha256": "b773f08e541373f2077bde69bba6f8b6d8b809de1b3fd6b48d866e22076445e3"
+    },
+    {
+      "minecraft": "1.20.2",
+      "artifact": "x-client-performance-1.1.0-mc1.20.2.jar",
+      "sha256": "eb30946dd80242222339cc34787efffec01232456fb0295b1ace1fc170bd2bc8"
+    },
+    {
+      "minecraft": "1.20.3",
+      "artifact": "x-client-performance-1.1.0-mc1.20.3.jar",
+      "sha256": "83401e786224f00cc89854498dfceb0163efaa0cd9ce252cc197918badeb2edd"
+    },
+    {
+      "minecraft": "1.20.4",
+      "artifact": "x-client-performance-1.1.0-mc1.20.4.jar",
+      "sha256": "e65bf7caf22b5ceb0eb1473c91aedb63af572827813def84a6db3a913eae92f1"
+    },
+    {
+      "minecraft": "1.20.5",
+      "artifact": "x-client-performance-1.1.0-mc1.20.5.jar",
+      "sha256": "7d2568011e6f0e56bace774b1b51eb5454248c7aff75f54690743e484b2ce9aa"
+    },
+    {
+      "minecraft": "1.20.6",
+      "artifact": "x-client-performance-1.1.0-mc1.20.6.jar",
+      "sha256": "8d40356543b6433d0ac9fb95de959dfc8950747c4f462c7e7c47605d5ced1114"
+    },
+    {
+      "minecraft": "1.21",
+      "artifact": "x-client-performance-1.1.0-mc1.21.jar",
+      "sha256": "3b79597a4bec29eb03ca98e764bea4982dbe9ef83242b186599ab2d429fd1864"
+    },
+    {
+      "minecraft": "1.21.1",
+      "artifact": "x-client-performance-1.1.0-mc1.21.1.jar",
+      "sha256": "2bae2cfac9255de5bb586a8bc55636d8e06627a9c1a53c5c740b91fe40a69e82"
+    },
+    {
+      "minecraft": "1.21.2",
+      "artifact": "x-client-performance-1.1.0-mc1.21.2.jar",
+      "sha256": "0611435c0cf49bc5e2c255757407f2763f8240dcf6a3f25069a978b1b56332a9"
+    },
+    {
+      "minecraft": "1.21.3",
+      "artifact": "x-client-performance-1.1.0-mc1.21.3.jar",
+      "sha256": "abcc0a8f4a1fbe09b541788f029fd5abf02e2d93c058479f493276e9071194eb"
+    },
+    {
+      "minecraft": "1.21.4",
+      "artifact": "x-client-performance-1.1.0-mc1.21.4.jar",
+      "sha256": "9a783158fee1c83420a818dad8e0ca43814c57351e8e78b547d5f8aef1fef141"
+    },
+    {
+      "minecraft": "1.21.5",
+      "artifact": "x-client-performance-1.1.0-mc1.21.5.jar",
+      "sha256": "c5d188eabb2d1fe9bc2bf29142693e377ef7bb24ef66cdd8d00fd682f0d2106d"
+    },
+    {
+      "minecraft": "1.21.6",
+      "artifact": "x-client-performance-1.1.0-mc1.21.6.jar",
+      "sha256": "f9ba12ffc0c2a60d117807af8d092c475a91f3ea7bd04a3de9f4a3c8febda2a6"
+    },
+    {
+      "minecraft": "1.21.7",
+      "artifact": "x-client-performance-1.1.0-mc1.21.7.jar",
+      "sha256": "207b3c50b8470987b1bf4da92f3347de31a20e8d4a5f259b91c0a82de9ffd9dc"
+    },
+    {
+      "minecraft": "1.21.8",
+      "artifact": "x-client-performance-1.1.0-mc1.21.8.jar",
+      "sha256": "071f41a016590a3ea571a04b1ce6d9ef55c37df8a254d02742d5f420cce83df4"
+    },
+    {
+      "minecraft": "1.21.9",
+      "artifact": "x-client-performance-1.1.0-mc1.21.9.jar",
+      "sha256": "501a96cdabd24912d7a17d15d70bc667a2b08ec882550d05bc96a099514fbbec"
+    },
+    {
+      "minecraft": "1.21.10",
+      "artifact": "x-client-performance-1.1.0-mc1.21.10.jar",
+      "sha256": "50c93a3dc1a9a5b3746fadd35309197041e7418cfa80d37f1aa8531332dde479"
+    },
+    {
+      "minecraft": "1.21.11",
+      "artifact": "x-client-performance-1.1.0-mc1.21.11.jar",
+      "sha256": "ddbd28aaae91988681a1361e6f3482d1c836abedd89b38e89f09a089b1db717a"
+    },
+    {
+      "minecraft": "26.1",
+      "artifact": "x-client-performance-1.1.0-mc26.1.jar",
+      "sha256": "a78eb4efa6813f3c1248377f4af10019a7ef074f0706784d38b0efa68f0f0488"
+    },
+    {
+      "minecraft": "26.1.1",
+      "artifact": "x-client-performance-1.1.0-mc26.1.1.jar",
+      "sha256": "e6c916910dbfa6ceaf6b5bf15f265202f4c1482f873465eb18f4ba23c4ba6f34"
+    },
+    {
+      "minecraft": "26.1.2",
+      "artifact": "x-client-performance-1.1.0-mc26.1.2.jar",
+      "sha256": "e178356ac355fac0055086de8a5f6b4c1227a837765e6846153ce436df2d642e"
+    },
+    {
+      "minecraft": "26.2",
+      "artifact": "x-client-performance-1.1.0-mc26.2.jar",
+      "sha256": "6665eca42920d9d03d582282c7eb552a2df1621147ffcce9b5f1b0ee86cf6b7b"
+    },
+    {
+      "minecraft": "26.3",
+      "artifact": "x-client-performance-1.1.0-mc26.3.jar",
+      "sha256": "9f4927e492d221fbef0382509df155939cc274ce098ae55fc20064c766d2bdc7"
+    },
+    {
+      "minecraft": "26.4",
+      "artifact": "x-client-performance-1.1.0-mc26.4.jar",
+      "sha256": "138b61dbb4acde588585f3bd7942fdce11873891da6ec4228dbc67858b30c503"
+    }
+  ]
+}

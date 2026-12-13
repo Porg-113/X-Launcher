@@ -1,0 +1,112 @@
+/* One global scene and one animation canvas for all launcher pages. */
+.theme-color-controls { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; color: inherit; }
+.theme-color-controls:disabled { opacity: .5; }
+.theme-color-controls:disabled input { cursor: not-allowed; }
+.theme-color-hint { margin-top: 12px; color: var(--xl-muted); font-size: 12px; }
+.theme-color-hint[hidden] { display: none; }
+html.seasonal-theme #theme-color-settings { display: none !important; }
+.theme-options {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  width: 100%; min-width: 0;
+}
+.theme-option:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+.theme-option {
+  position: relative; display: grid; justify-items: center; align-content: center;
+  gap: 7px; flex: 1 1 78px; min-height: 76px; padding: 12px 8px;
+  border: 0; border-radius: 10px; background: transparent;
+  color: var(--xl-muted); cursor: pointer;
+}
+.theme-option svg { width: 22px; height: 22px; pointer-events: none; }
+.theme-option span { font-size: 10px; line-height: 1.2; pointer-events: none; }
+.theme-option:hover { background: rgba(var(--primary-rgb), .07); color: var(--xl-copy); }
+.theme-option[aria-pressed="true"] { color: var(--primary-color); background: rgba(var(--primary-rgb), .14); }
+html[data-launcher-theme="summer"] { --season-scene: url('./summer.svg'); --season-accent: #f1b59e; --season-rgb: 241,181,158; --season-panel: 37,30,47; }
+html[data-launcher-theme="autumn"] { --season-scene: url('./autumn.svg'); --season-accent: #e6b56d; --season-rgb: 230,181,109; --season-panel: 39,33,29; }
+html[data-launcher-theme="spring"] { --season-scene: url('./spring.svg'); --season-accent: #a6d5b4; --season-rgb: 166,213,180; --season-panel: 20,42,38; }
+html[data-launcher-theme="christmas"] { --season-scene: url('./christmas.svg'); --season-accent: #e4c993; --season-rgb: 228,201,147; --season-panel: 19,38,36; }
+#winter-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  background: var(--season-scene, url('./landscape.svg')) center bottom / cover no-repeat, #071526;
+  transition: opacity 360ms ease, visibility 360ms;
+  contain: strict;
+}
+#winter-snow { display: block; width: 100%; height: 100%; pointer-events: none; }
+html.seasonal-theme #winter-scene { visibility: visible; opacity: 1; }
+
+html.seasonal-theme {
+  /* !important shadows inline accent updates without changing the saved accent,
+     RGB settings, skin color extraction, or the color synchronized to Minecraft. */
+  --primary-color: var(--season-accent, #9bdfed) !important;
+  --primary-rgb: var(--season-rgb, 155, 223, 237) !important;
+  --accent-rgb: var(--season-rgb, 155, 223, 237) !important;
+  --accent-contrast: #09202b !important;
+  --black: #071526;
+  --dark-bg: #0b2033;
+  --darker-bg: #091a2b;
+  --card-bg: #10283a;
+  --border-color: #28495e;
+  --text-white: #edf8ff;
+  --text-light: #e1f2fc;
+  --text-gray: #a9c2d4;
+  --xl-bg-0: #071526;
+  --xl-bg-1: #0b2033;
+  --xl-bg-2: #10283a;
+  --xl-surface: rgba(13, 34, 52, .84);
+  --xl-surface-solid: rgb(var(--season-panel, 16,40,58));
+  --xl-surface-hover: rgba(24, 55, 74, .94);
+  --xl-line: rgba(177, 224, 244, .14);
+  --xl-muted: #a9c2d4;
+  --xl-copy: #e1f2fc;
+}
+html.seasonal-theme body { background: #071526; }
+html.seasonal-theme :is(.container, #login-screen, #minecraft-purchase-screen) {
+  background: transparent;
+}
+html.seasonal-theme .content-section { background: transparent; }
+html.seasonal-theme :is(.content-section, .container)::before,
+html.seasonal-theme :is(.content-section, .container)::after { display: none; }
+html.seasonal-theme :is(.header, .sidebar, .global-window-controls) {
+  background: rgba(var(--season-panel, 7,23,39), .76);
+  border-color: rgba(177, 224, 244, .15);
+}
+html.seasonal-theme .header { background: transparent; backdrop-filter: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 280ms; }
+html.seasonal-theme :is(
+  .server-card, .server-list-panel, .server-host-card, .hosting-card,
+  .account-card, .account-list-panel, .pack-creator-card, .pack-list-panel,
+  .skin-card, .setting-item, .rgb-sliders, .tutorial-card, .login-box,
+  .mod-item, .pack-card, .hosted-server-card, .hosted-mod-card,
+  .hosting-player-card, .server-favorite-card, .account-switch-card,
+  .saved-skin-chip, .online-skin-card, .mods-drop-zone, .modrinth-pack-target,
+  .modrinth-project-card, .confirm-box, .background-task, .community-welcome,
+  .community-welcome-card
+) {
+  background: linear-gradient(135deg, rgba(var(--season-panel, 20,47,66), .94), rgba(var(--season-panel, 8,25,42), .94));
+  border-color: rgba(177, 224, 244, .17);
+}
+html.seasonal-theme :is(.input-field, select.input-field, .settings-quick-nav) {
+  background: rgba(var(--season-panel, 8,26,43), .96) !important;
+  color: #e1f2fc;
+  border-color: #36566a;
+}
+html.seasonal-theme .btn-primary {
+  background: linear-gradient(120deg, var(--primary-color), rgba(var(--primary-rgb), .75));
+  color: #09202b;
+  border-color: #c4f2ff;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .5), 0 4px 20px #9bdfed12;
+}
+html.seasonal-theme :is(.btn-secondary, .modrinth-type-tab.active, .nav-item.active) {
+  background: rgba(128, 207, 206, .14);
+  color: #d4f8ff;
+}
+html.seasonal-theme :is(.start-description, .panel-context-text, .login-subtitle) { color: #b9d1e0; }
+@media (prefers-reduced-motion: reduce) {
+  #winter-scene { transition: none !important; }
+  .theme-options { animation: none !important; }
+}

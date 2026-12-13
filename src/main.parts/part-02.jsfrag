@@ -1,8 +1,13 @@
 
+  synchronizeProfileSettings({ standardGameDir: DEFAULT_MINECRAFT_DIR, profileGameDir: packDir,
+    standardModsDir: getConfiguredStandardModsDir(), profileModsDir: modsDir });
   state.packs.push({
     id: packId,
     name: normalizedName,
     versionId: normalizedVersionId,
+    isVanilla: !isFabricVersionId(normalizedVersionId),
+    installStandardMods: isFabricVersionId(normalizedVersionId) && shouldInstallStandardMods,
+    installXClientPerformance: isFabricVersionId(normalizedVersionId) && shouldInstallXClientPerformance,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     packDir,
@@ -10,7 +15,6 @@
     resourcepacksDir,
     shaderpacksDir
   });
-  state.activePackId = packId;
   writePacksState(state);
   syncOfficialLauncherProfiles();
 
@@ -20,6 +24,10 @@
     packId,
     versionId: normalizedVersionId,
     minecraftVersion: parseFabricVersionId(normalizedVersionId)?.minecraftVersion || normalizedVersionId,
+    loader: isFabricVersionId(normalizedVersionId) ? 'fabric' : 'vanilla',
+    loaderVersion: getFabricLoaderVersion(normalizedVersionId),
+    installStandardMods: isFabricVersionId(normalizedVersionId) && shouldInstallStandardMods,
+    installXClientPerformance: isFabricVersionId(normalizedVersionId) && shouldInstallXClientPerformance,
     gameDir: packDir,
     modsDir,
     resourcepacksDir,
@@ -27,48 +35,61 @@
     stateFile: path.join(packDir, 'mods-state.json'),
     libraryDir: path.join(packDir, 'mods-library')
   };
+  ensureProfileIngameSettingsFile(modsDir);
 
   let warning = '';
   const usesFabric = isFabricVersionId(normalizedVersionId);
   let message = usesFabric
-    ? `Profil ${normalizedName} wurde erstellt und die Pflichtmods wurden installiert.`
+    ? `Profil ${normalizedName} wurde erstellt und ${shouldInstallStandardMods ? 'alle Standard-Mods wurden' : 'die Fabric API wurde'} installiert.`
     : `Profil ${normalizedName} wurde als Vanilla-Profil erstellt.`;
+  if (usesFabric && shouldInstallXClientPerformance) message += ' X-Client Performance wurde hinzugefügt.';
 
   try {
-    const installWarnings = [];
+    await MODS_ENGINE.runOperation('ProfileInstallation', packModContext, async operationTracker => {
+      const installWarnings = [];
+      BACKGROUND_TASKS.report(70, 'Profil-Mods installieren…', 90);
 
-    for (const projectReference of isFabricVersionId(normalizedVersionId) ? DEFAULT_PACK_PROJECTS : []) {
-      const projectId = getModrinthProjectId(projectReference);
-      if (isManagedProjectHiddenForMinecraftVersion(projectId, packModContext.minecraftVersion)) {
-        continue;
-      }
+      for (const projectReference of usesFabric
+        ? DEFAULT_PACK_PROJECTS.filter((entry) => getModrinthProjectId(entry) === FABRIC_API_PROJECT_ID)
+        : []) {
+        const projectId = getModrinthProjectId(projectReference);
+        if (isManagedProjectHiddenForMinecraftVersion(projectId, packModContext.minecraftVersion)) continue;
 
-      const installResult = await installManagedProjectVersion(
-        projectReference,
-        packModContext.minecraftVersion,
-        {
+        const installResult = await installManagedProjectVersion(projectReference, packModContext.minecraftVersion, {
           visitedProjects: new Set(),
           modContext: packModContext
-        }
-      );
-      installWarnings.push(...(installResult.warnings || []));
-    }
+        });
+        installWarnings.push(...(installResult.warnings || []));
+      }
 
-    const syncResult = usesFabric
-      ? await syncManagedModsForVersion(normalizedVersionId, { modContext: packModContext })
-      : { warnings: [] };
-    warning = formatManagedModsWarning([...(installWarnings || []), ...(syncResult.warnings || [])]);
-    if (warning) {
-      message = `Profil ${normalizedName} wurde erstellt. Pflichtmods haben Hinweise: ${warning}`;
-    }
+      const syncResult = usesFabric
+        ? await syncManagedModsForVersion(normalizedVersionId, {
+            modContext: packModContext,
+            operationTracker,
+            ensureStandardMods: shouldInstallStandardMods
+          })
+        : { warnings: [] };
+      BACKGROUND_TASKS.report(93, 'Profil-Inhalte prüfen…', 98);
+      const contentSyncResult = await updateDownloadableModrinthProjects(['resourcepack', 'shader'], packModContext);
+      warning = formatManagedModsWarning([
+        ...installWarnings,
+        ...(syncResult.warnings || []),
+        ...(contentSyncResult.warnings || [])
+      ]);
+      if (warning) message = `Profil ${normalizedName} wurde erstellt. Pflichtmods haben Hinweise: ${warning}`;
+    });
   } catch (error) {
     warning = `Pflichtmods konnten nicht automatisch installiert werden: ${error.message}`;
     message = `Profil ${normalizedName} wurde erstellt. ${warning}`;
   }
 
+  const currentPacksState = readPacksState();
+  if (currentPacksState.activePackId === previousActivePackId && currentPacksState.packs.some(pack => pack.id === packId)) {
+    writePacksState({ ...currentPacksState, activePackId: packId });
+  }
   return {
     success: true,
-    activePackId: packId,
+    activePackId: getPacksConfig().activePackId,
     packs: getPacksConfig().packs,
     warning,
     message
@@ -76,10 +97,21 @@
 }
 
 async function duplicatePack(packId) {
+  if (isMinecraftMutationLocked() || MODS_ENGINE.isVersionChangeActive()) {
+    return { success: false, error: 'Bitte warte, bis Minecraft und laufende Profilwechsel beendet sind.' };
+  }
   const sourceId = String(packId || '').trim();
   const state = readPacksState();
-  const source = state.packs.find((entry) => entry.id === sourceId);
+  const standardContext = sourceId ? null : getStandardModContext();
+  const source = standardContext ? {
+    name: 'Launcher-Standard', versionId: standardContext.versionId,
+    packDir: standardContext.gameDir, isVanilla: standardContext.loader === 'vanilla',
+    installStandardMods: standardContext.loader === 'fabric',
+    installXClientPerformance: standardContext.loader === 'fabric'
+  } : state.packs.find((entry) => entry.id === sourceId);
   if (!source) return { success: false, error: 'Das Profil wurde nicht gefunden.' };
+  if (!source.versionId) return { success: false, error: 'Bitte wähle zuerst eine Minecraft-Version aus.' };
+  const sourceContext = standardContext || getPackModContext(source);
 
   const existingNames = new Set(state.packs.map((entry) => String(entry.name || '').toLowerCase()));
   let copyNumber = 1;
@@ -87,16 +119,48 @@ async function duplicatePack(packId) {
   while (existingNames.has(copyName.toLowerCase())) copyName = `${source.name} Kopie ${++copyNumber}`;
   const newId = createPackId(copyName, state.packs.map((entry) => entry.id));
   const packDir = path.join(PACKS_DIR, sanitizePathSegment(newId));
-  fs.cpSync(source.packDir, packDir, { recursive: true, force: false, errorOnExist: true });
+  BACKGROUND_TASKS.report(5, 'Profil-Dateien erfassen…');
+  let copyEntries;
+  if (standardContext) {
+    // Copy game content and settings, without duplicating shared runtimes or caches.
+    ensureDir(packDir);
+    const entries = [
+      [sourceContext.modsDir, 'mods'], [sourceContext.resourcepacksDir, 'resourcepacks'],
+      [sourceContext.shaderpacksDir, 'shaderpacks'], [sourceContext.stateFile, 'mods-state.json'],
+      [sourceContext.libraryDir, 'mods-library'], [sourceContext.disabledModsDir, DISABLED_MODS_DIR_NAME],
+      ...['config', 'saves', 'screenshots', 'servers.dat', 'servers.dat_old', 'options.txt', 'optionsof.txt', 'optionsshaders.txt']
+        .map(name => [path.join(source.packDir, name), name])
+    ];
+    copyEntries = entries.filter(([from]) => from && fs.existsSync(from)).map(([from, name]) => [from, path.join(packDir, name)]);
+  } else {
+    copyEntries = [[source.packDir, packDir]];
+  }
+  await copyWithProgress(copyEntries, fraction => BACKGROUND_TASKS.report(10 + Math.floor(fraction * 75), 'Profil-Dateien kopieren…'));
+  BACKGROUND_TASKS.report(90, 'Kopie und Einstellungen speichern…');
   const copiedModsStatePath = path.join(packDir, 'mods-state.json');
   if (fs.existsSync(copiedModsStatePath)) {
+    const pathMappings = [
+      [sourceContext.modsDir, path.join(packDir, 'mods')],
+      [sourceContext.resourcepacksDir, path.join(packDir, 'resourcepacks')],
+      [sourceContext.shaderpacksDir, path.join(packDir, 'shaderpacks')],
+      [sourceContext.libraryDir, path.join(packDir, 'mods-library')],
+      [sourceContext.disabledModsDir, path.join(packDir, DISABLED_MODS_DIR_NAME)],
+      [source.packDir, packDir]
+    ].filter(([from]) => from).sort(([left], [right]) => right.length - left.length);
     const rebasePaths = (value) => {
       if (Array.isArray(value)) return value.map(rebasePaths);
       if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, rebasePaths(entry)]));
+        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [rebasePaths(key), rebasePaths(entry)]));
       }
-      if (typeof value === 'string' && getComparablePath(value).startsWith(`${getComparablePath(source.packDir)}${path.sep}`)) {
-        return path.join(packDir, path.relative(source.packDir, value));
+      if (typeof value === 'string') {
+        const prefix = value.startsWith('file:') ? 'file:' : '';
+        const filePath = value.slice(prefix.length);
+        for (const [from, to] of pathMappings) {
+          if (getComparablePath(filePath) === getComparablePath(from)
+              || getComparablePath(filePath).startsWith(`${getComparablePath(from)}${path.sep}`)) {
+            return prefix + path.join(to, path.relative(from, filePath));
+          }
+        }
       }
       return value;
     };
@@ -119,13 +183,32 @@ async function duplicatePack(packId) {
     createdAt: now,
     updatedAt: now
   };
+  synchronizeProfileSettings({ standardGameDir: DEFAULT_MINECRAFT_DIR, profileGameDir: packDir,
+    standardModsDir: getConfiguredStandardModsDir(), profileModsDir: duplicate.modsDir });
   ensureProfileIngameSettingsFile(duplicate.modsDir);
-  state.packs.push(duplicate);
-  state.activePackId = newId;
-  writePacksState(state);
+  const currentState = readPacksState();
+  currentState.packs.push(duplicate);
+  currentState.activePackId = newId;
+  writePacksState(currentState);
   syncOfficialLauncherProfiles();
   updateActiveModFolderWatchers();
   return { success: true, activePackId: newId, packs: getPacksConfig().packs, message: `Profil ${copyName} wurde dupliziert.` };
+}
+
+function renamePack(packId, name) {
+  const id = String(packId || '').trim();
+  const normalizedName = normalizePackName(name);
+  const state = readPacksState();
+  const pack = id && state.packs.find(entry => entry.id === id);
+  if (!pack) return { success: false, error: 'Das Profil wurde nicht gefunden.' };
+  if (!normalizedName) return { success: false, error: 'Bitte gib einen Profil-Namen ein.' };
+  if (pack.name !== normalizedName) {
+    pack.name = normalizedName;
+    pack.updatedAt = new Date().toISOString();
+    writePacksState(state);
+    syncOfficialLauncherProfiles();
+  }
+  return { success: true, ...getPacksConfig(), message: 'Profil wurde umbenannt.' };
 }
 
 function setActivePack(packId) {
@@ -146,10 +229,7 @@ function setActivePack(packId) {
 
   const packExists = state.packs.some((pack) => pack.id === normalizedPackId);
   if (!packExists) {
-    return {
-      success: false,
-      error: 'Das Profil wurde nicht gefunden.'
-    };
+    return { success: false, error: 'Das Profil wurde nicht gefunden.' };
   }
 
   state.activePackId = normalizedPackId;
@@ -242,8 +322,7 @@ function normalizeThemeMode(themeMode) {
 }
 
 function normalizeAppearanceMode(appearanceMode) {
-  const normalized = String(appearanceMode || '').trim().toLowerCase();
-  return ['system', 'light', 'dark'].includes(normalized) ? normalized : 'system';
+  return 'dark';
 }
 
 function normalizeBackgroundAnimation(backgroundAnimation) {
@@ -256,16 +335,11 @@ function normalizeBackgroundAnimation(backgroundAnimation) {
     lightning: 'grid'
   };
   const mappedValue = legacyMap[normalized] || normalized;
-  return ['default', 'aurora', 'grid', 'galaxy', 'silk', 'hyperspeed'].includes(mappedValue) ? mappedValue : 'default';
+  return ['default', 'aurora', 'grid', 'galaxy', 'silk', 'hyperspeed', 'minecraft'].includes(mappedValue) ? mappedValue : 'default';
 }
 
 function getEffectiveAppearanceMode(appearanceMode) {
-  const normalized = normalizeAppearanceMode(appearanceMode);
-  if (normalized !== 'system') {
-    return normalized;
-  }
-
-  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  return 'dark';
 }
 
 function getThemeConfig() {
@@ -273,6 +347,9 @@ function getThemeConfig() {
   const primaryColor = normalizePrimaryColor(config.primaryColor) || '#00d9ff';
   const themeMode = normalizeThemeMode(config.themeMode);
   const appearanceMode = normalizeAppearanceMode(config.appearanceMode);
+  if (config.appearanceMode !== appearanceMode) {
+    writeLauncherConfig({ appearanceMode });
+  }
   const effectiveAppearanceMode = getEffectiveAppearanceMode(appearanceMode);
   const backgroundAnimation = normalizeBackgroundAnimation(config.backgroundAnimation);
 
@@ -284,7 +361,7 @@ function getThemeConfig() {
     rgbMode: themeMode === 'rgb',
     appearanceMode,
     effectiveAppearanceMode,
-    lightMode: effectiveAppearanceMode === 'light',
+    lightMode: false,
     backgroundAnimation
   };
 }
@@ -326,7 +403,7 @@ function setAppearanceMode(appearanceMode) {
     success: true,
     appearanceMode: normalizedMode,
     effectiveAppearanceMode,
-    lightMode: effectiveAppearanceMode === 'light'
+    lightMode: false
   };
 }
 
@@ -353,7 +430,7 @@ async function writeLiveThemeState(primaryColor, appearanceMode) {
     primaryColor: normalizedColor,
     appearanceMode: effectiveAppearanceMode,
     appearancePreference: normalizedAppearanceMode,
-    lightMode: effectiveAppearanceMode === 'light',
+    lightMode: false,
     updatedAt: new Date().toISOString()
   })}\n`, 'utf8');
 }
@@ -758,7 +835,7 @@ function isSupportedMinecraftSkinSize(width, height) {
 }
 
 function createSkinPreviewDataUrl(filePath) {
-  return `data:image/png;base64,${fs.readFileSync(filePath).toString('base64')}`;
+  return readImagePreview(filePath);
 }
 
 function sanitizeSkinVariant(variant) {
@@ -836,6 +913,71 @@ function persistSkinLibraryState(skins, activeSkinId) {
     savedSkins: skins,
     activeSkinId: String(activeSkinId || '').trim()
   });
+  const liveStateChanged = writeLiveSkinState(skins, activeSkinId);
+  if (liveStateChanged && isMinecraftProcessActive()) {
+    scheduleLiveSkinAccountSync();
+  }
+}
+
+function writeLiveSkinState(skins, activeSkinId) {
+  const normalizedActiveSkinId = String(activeSkinId || '').trim();
+  const activeSkin = (Array.isArray(skins) ? skins : [])
+    .map((entry) => normalizeSavedSkinEntry(entry))
+    .find((entry) => entry?.id === normalizedActiveSkinId) || null;
+  const skinPath = activeSkin ? getSkinLibraryFilePath(activeSkin.fileName) : '';
+  const nextState = {
+    version: 1,
+    active: Boolean(activeSkin && fs.existsSync(skinPath)),
+    skinId: activeSkin?.id || '',
+    name: activeSkin?.name || '',
+    model: activeSkin && sanitizeSkinVariant(activeSkin.variant) === 'slim' ? 'slim' : 'classic',
+    path: activeSkin && fs.existsSync(skinPath) ? skinPath : '',
+    skinModifiedAt: activeSkin && fs.existsSync(skinPath) ? Math.trunc(fs.statSync(skinPath).mtimeMs) : 0
+  };
+  let previousState = null;
+  try {
+    previousState = JSON.parse(fs.readFileSync(LIVE_SKIN_STATE_FILE, 'utf8'));
+  } catch (_error) {
+    previousState = null;
+  }
+  const stateKeys = ['version', 'active', 'skinId', 'name', 'model', 'path', 'skinModifiedAt'];
+  const unchanged = previousState && stateKeys.every((key) => previousState[key] === nextState[key]);
+  if (unchanged) {
+    return false;
+  }
+  ROBUSTNESS.writeJsonFileAtomic(LIVE_SKIN_STATE_FILE, {
+    ...nextState,
+    changedAt: Date.now()
+  }, {
+    label: 'live-skin-state',
+    backup: false,
+    metadata: { operation: 'writeLiveSkinState' }
+  });
+  return true;
+}
+
+function scheduleLiveSkinAccountSync() {
+  const generation = ++liveSkinUploadGeneration;
+  liveSkinUploadPromise = liveSkinUploadPromise
+    .catch(() => null)
+    .then(async () => {
+      if (generation !== liveSkinUploadGeneration || !isMinecraftProcessActive()) return;
+      const skinState = readSkinLibraryState();
+      const activeSkin = skinState.activeSkin;
+      if (!activeSkin) return;
+      let savedUser = readSavedUserFile();
+      const loginSource = String(savedUser?.loginSource || '').trim().toLowerCase();
+      if (!savedUser?.accessToken || savedUser.accessToken === '0' || savedUser.accessToken === 'offline-token' || loginSource === 'offline') return;
+      try {
+        await uploadMinecraftSkin(savedUser.accessToken, activeSkin);
+      } catch (error) {
+        if (!isMinecraftUnauthorizedError(error) || loginSource !== 'official-sisu') throw error;
+        savedUser = await refreshOfficialMinecraftSession(savedUser);
+        if (generation !== liveSkinUploadGeneration || !isMinecraftProcessActive()) return;
+        await uploadMinecraftSkin(savedUser.accessToken, readSkinLibraryState().activeSkin || activeSkin);
+      }
+    })
+    .catch((error) => logger.warn('Live skin account sync failed', { error: serializeError(error) }));
 }
 
 function migrateLegacySelectedSkin() {
@@ -1005,56 +1147,12 @@ function writeCapeState(state) {
   return state;
 }
 
-async function cosmeticsApiRequest(pathname, options = {}) {
-  if (!COSMETICS_API_URL) return { success: false, configured: false, error: 'Cosmetics API is not configured.' };
-  let user = getCurrentUser();
-  if (!user?.accessToken || user.accessToken === 'offline-token') {
-    return { success: false, configured: true, error: 'Online cosmetics require a Microsoft Minecraft account.' };
-  }
-  try {
-    const send = (sessionToken) => fetchImpl(`${COSMETICS_API_URL}${pathname}`, {
-        ...options,
-        headers: { 'X-XClient-Session': sessionToken, ...(options.headers || {}) },
-        timeout: 10000
-      });
-    if (!cosmeticsBackendSessionToken) cosmeticsBackendSessionToken = await authenticateCosmeticsSession(user);
-    let response = await send(cosmeticsBackendSessionToken);
-    if (response.status === 401) {
-      cosmeticsBackendSessionToken = '';
-      user = getCurrentUser();
-      cosmeticsBackendSessionToken = await authenticateCosmeticsSession(user);
-      response = await send(cosmeticsBackendSessionToken);
-    }
-    const body = await response.json().catch(() => ({}));
-    return response.ok ? { success: true, configured: true, ...body } : {
-      success: false, configured: true, error: body?.error || `Cosmetics API rejected the request (${response.status}).`
-    };
-  } catch (error) {
-    return { success: false, configured: true, error: `Cosmetics API is unavailable: ${error.message}` };
-  }
-}
-
-async function authenticateCosmeticsSession(initialUser) {
-  let user = initialUser;
-  const authenticate = (account) => fetchImpl(`${COSMETICS_API_URL}/v1/auth/token`, {
-    method: 'POST', headers: { Authorization: `Bearer ${account.accessToken}` }, timeout: 10000
-  });
-  let completeResponse = await authenticate(user);
-  if (completeResponse.status === 401 && String(user.loginSource || '').toLowerCase() === 'official-sisu') {
-    user = await refreshOfficialMinecraftSession(user);
-    completeResponse = await authenticate(user);
-  }
-  const complete = await completeResponse.json().catch(() => ({}));
-  if (!completeResponse.ok || !complete.sessionToken) throw new Error(complete.error || `XClient authentication failed (${completeResponse.status}).`);
-  return String(complete.sessionToken);
-}
-
 async function getCapeConfig() {
   const state = readCapeState();
   const accountUuid = normalizeMinecraftUuid(getCurrentUser()?.uuid);
   const custom = state.customCapes.filter((cape) => !cape.ownerUuid || cape.ownerUuid === accountUuid).map((cape) => {
     const capePath = path.join(CAPES_DIR, cape.fileName);
-    return { ...cape, type: 'custom', owned: true, previewDataUrl: fs.existsSync(capePath) ? `data:image/png;base64,${fs.readFileSync(capePath).toString('base64')}` : '' };
+    return { ...cape, type: 'custom', owned: true, previewDataUrl: fs.existsSync(capePath) ? readImagePreview(capePath) : '' };
   }).filter((cape) => cape.previewDataUrl);
   const official = await getOwnedMinecraftCapes();
   const activeOfficial = official.find((cape) => cape.state === 'ACTIVE');
@@ -1075,11 +1173,20 @@ async function getCapeConfig() {
     state.activeCapeId = '';
     writeCapeState(state);
   }
+  const officialWithPreviews = official.map((cape) => {
+    const capePath = getOfficialCapeCachePath(cape.id);
+    return {
+      ...cape,
+      previewDataUrl: fs.existsSync(capePath)
+        ? readImagePreview(capePath)
+        : ''
+    };
+  });
   return {
     success: true,
     activeCapeId,
     custom,
-    official,
+    official: officialWithPreviews,
     canCreateCustomCapes: true
   };
 }
@@ -1192,8 +1299,7 @@ async function validateAndSaveCustomCape(dataUrl, name, useAsElytra = false, exi
     if (ownerUuid) state.activeCapes[ownerUuid] = existing.id;
     state.activeCapeId = '';
     writeCapeState(state);
-    const cloud = await syncCustomCapeOnline(buffer, capeName);
-    return { success: true, id: existing.id, updated: true, activated: true, cloudSynced: cloud.success, warning: cloud.success ? '' : cloud.error };
+    return { success: true, id: existing.id, updated: true, activated: true };
   }
   const id = `custom-${crypto.randomUUID()}`;
   const fileName = `${id}.png`;
@@ -1204,17 +1310,7 @@ async function validateAndSaveCustomCape(dataUrl, name, useAsElytra = false, exi
   if (ownerUuid) state.activeCapes[ownerUuid] = id;
   state.activeCapeId = '';
   writeCapeState(state);
-  const cloud = await syncCustomCapeOnline(buffer, capeName);
-  return { success: true, id, activated: true, cloudSynced: cloud.success, warning: cloud.success ? '' : cloud.error };
-}
-
-async function syncCustomCapeOnline(buffer, name = '') {
-  const capeType = /elite[\s_-]*ra/iu.test(String(name || '')) ? 'elite-ra' : 'xclient';
-  return cosmeticsApiRequest('/v1/me/cape', { method: 'PUT', headers: { 'Content-Type': 'image/png', 'X-Cape-Type': capeType }, body: buffer });
-}
-
-async function clearCustomCapeOnline() {
-  return cosmeticsApiRequest('/v1/me/cape', { method: 'DELETE' });
+  return { success: true, id, activated: true };
 }
 
 async function setActiveCape(capeId) {
@@ -1229,8 +1325,7 @@ async function setActiveCape(capeId) {
     delete state.activeCapes[accountUuid];
     state.activeCapeId = '';
     writeCapeState(state);
-    const cloud = await clearCustomCapeOnline();
-    return { success: true, cloudSynced: cloud.success, warning: cloud.success ? '' : cloud.error };
+    return { success: true };
   }
   const custom = state.customCapes.find((cape) => cape.id === id && (!cape.ownerUuid || cape.ownerUuid === accountUuid));
   if (custom) {
@@ -1239,8 +1334,7 @@ async function setActiveCape(capeId) {
     state.activeCapeId = '';
     writeCapeState(state);
     const capePath = path.join(CAPES_DIR, custom.fileName);
-    const cloud = fs.existsSync(capePath) ? await syncCustomCapeOnline(fs.readFileSync(capePath), custom.name) : { success: false, error: 'Cape file is missing.' };
-    return { success: true, cloudSynced: cloud.success, warning: cloud.success ? '' : cloud.error };
+    return { success: true };
   }
   const official = (await getOwnedMinecraftCapes()).find((cape) => cape.id === id);
   if (official) {
@@ -1279,8 +1373,7 @@ async function deleteCustomCape(capeId) {
     writeCapeState(state);
     return { success: false, error: `Cape texture could not be deleted: ${error.message}` };
   }
-  const cloud = wasActive ? await clearCustomCapeOnline() : { success: true };
-  return { success: true, unequipped: wasActive, cloudSynced: cloud.success, warning: cloud.success ? '' : cloud.error };
+  return { success: true, unequipped: wasActive };
 }
 
 function getActiveCapeLaunchConfig(accountUuid) {
@@ -1295,7 +1388,7 @@ function getActiveCapeLaunchConfig(accountUuid) {
 
 async function getSkinConfigWithAccountImport() {
   const currentConfig = getSkinConfig();
-  if (!currentConfig.success || (currentConfig.skins || []).length) {
+  if (!currentConfig.success) {
     return currentConfig;
   }
 
@@ -1306,10 +1399,30 @@ async function getSkinConfigWithAccountImport() {
     return currentConfig;
   }
 
+  const loginSource = String(savedUser?.loginSource || '').trim().toLowerCase();
+  const isOfflineAccount = loginSource === 'offline' || String(savedUser?.accessToken || '') === 'offline-token';
+  if ((currentConfig.skins || []).length) {
+    return currentConfig;
+  }
+  if (isOfflineAccount) {
+    try {
+      const steveSkinPath = path.join(ASSETS_DIR, 'skins', 'steve.png');
+      const skinBuffer = fs.readFileSync(steveSkinPath);
+      return saveDownloadedSkinBuffer({
+        skinBuffer,
+        displayName: 'Steve',
+        sourcePath: 'x-client:default-steve',
+        variantHint: 'classic'
+      });
+    } catch (error) {
+      console.warn('Steve-Standardskin konnte nicht für den Offline-Account eingerichtet werden:', error.message);
+      return currentConfig;
+    }
+  }
+
   const uuid = normalizeMinecraftUuid(savedUser?.uuid);
   const username = normalizeMinecraftProfileName(savedUser?.username);
-  const loginSource = String(savedUser?.loginSource || '').trim().toLowerCase();
-  if (!uuid || !username || loginSource === 'offline') {
+  if (!uuid || !username) {
     return currentConfig;
   }
 
@@ -2005,6 +2118,22 @@ function removeSkinFile(skinId) {
   };
 }
 
+function renameSkin(skinId, name) {
+  const normalizedId = String(skinId || '').trim();
+  if (!normalizedId) return { success: false, error: 'Keine Skin-ID übergeben.' };
+
+  const skinState = readSkinLibraryState();
+  const skinIndex = skinState.skins.findIndex((entry) => entry.id === normalizedId);
+  if (skinIndex === -1) return { success: false, error: 'Skin wurde nicht gefunden.' };
+
+  const normalizedName = sanitizeSkinName(name);
+  if (!String(name || '').trim()) return { success: false, error: 'Bitte gib einen Skin-Namen ein.' };
+  const nextSkins = [...skinState.skins];
+  nextSkins[skinIndex] = { ...nextSkins[skinIndex], name: normalizedName, updatedAt: new Date().toISOString() };
+  persistSkinLibraryState(nextSkins, skinState.activeSkinId);
+  return { ...getSkinConfig(), message: `Skin in „${normalizedName}“ umbenannt.` };
+}
+
 function setSkinVariant(skinId, variant) {
   const normalizedId = String(skinId || '').trim();
   if (!normalizedId) {
@@ -2055,6 +2184,12 @@ function formatSkinApiError(statusCode, responseText) {
 async function uploadMinecraftSkin(accessToken, skinEntry) {
   const skinPath = getSkinLibraryFilePath(skinEntry.fileName);
   const skinBuffer = fs.readFileSync(skinPath);
+  const key = crypto.createHash('sha256').update(String(accessToken)).update('\0')
+    .update(sanitizeSkinVariant(skinEntry.variant)).update(skinBuffer).digest('hex');
+  return skinUploadRequests.run(key, () => uploadMinecraftSkinBuffer(accessToken, skinEntry, skinPath, skinBuffer));
+}
+
+async function uploadMinecraftSkinBuffer(accessToken, skinEntry, skinPath, skinBuffer) {
   const boundary = `----XLauncherSkin${Date.now().toString(16)}`;
   const variant = sanitizeSkinVariant(skinEntry.variant);
   const headerBuffer = Buffer.from(
@@ -2092,6 +2227,7 @@ async function uploadMinecraftSkin(accessToken, skinEntry) {
       });
     });
 
+    request.setTimeout(10000, () => request.destroy(new Error('Skin upload timed out')));
     request.on('error', reject);
     request.write(bodyBuffer);
     request.end();
@@ -2111,20 +2247,15 @@ async function syncActiveSkinForLaunch({ accessToken, isOfflineMode }) {
     };
   }
 
-  try {
-    await uploadMinecraftSkin(accessToken, skinState.activeSkin);
-    return {
-      applied: true,
-      localApplied: true,
-      skinName: skinState.activeSkin.name
-    };
-  } catch (error) {
+  // The local skin is already available to the game through launch config.
+  // Upload in the background so a slow skin service cannot hold the game launch.
+  void uploadMinecraftSkin(accessToken, skinState.activeSkin).catch((error) => {
     console.warn('Skin sync warning:', error);
-    return {
-      localApplied: true,
-      warning: `Der aktive Skin "${skinState.activeSkin.name}" konnte nicht auf dein Konto hochgeladen werden, wird aber lokal im X Client gesetzt: ${error.message}`
-    };
-  }
+  });
+  return {
+    localApplied: true,
+    skinName: skinState.activeSkin.name
+  };
 }
 
 function formatSkinLaunchMessage(skinSyncResult) {
@@ -2133,11 +2264,11 @@ function formatSkinLaunchMessage(skinSyncResult) {
   }
 
   if (skinSyncResult.applied) {
-    return ` Skin "${skinSyncResult.skinName}" wurde vor dem Start auf dein Konto gesetzt und lokal im X Client vorbereitet.`;
+    return ` Skin "${skinSyncResult.skinName}" wurde vor dem Start auf dein Konto gesetzt und lokal im X Launcher vorbereitet.`;
   }
 
   if (skinSyncResult.localApplied && skinSyncResult.skinName) {
-    return ` Skin "${skinSyncResult.skinName}" wird lokal im X Client gesetzt.`;
+    return ` Skin "${skinSyncResult.skinName}" wird lokal im X Launcher gesetzt.`;
   }
 
   if (skinSyncResult.warning) {
@@ -2149,6 +2280,7 @@ function formatSkinLaunchMessage(skinSyncResult) {
 
 function getActiveSkinLaunchConfig() {
   const skinState = readSkinLibraryState();
+  writeLiveSkinState(skinState.skins, skinState.activeSkinId);
   const activeSkin = skinState.activeSkin;
   if (!activeSkin) {
     return null;
@@ -2168,71 +2300,120 @@ function getActiveSkinLaunchConfig() {
 }
 
 async function setSelectedVersion(versionId) {
+  const activePack = getActivePack();
+  if (activePack) {
+    return setPackVersion(activePack, versionId);
+  }
+  return setStandardVersion(versionId);
+}
+
+async function setPackVersion(pack, versionId) {
   const requestedVersionId = String(versionId || '').trim();
+  const packId = String(pack?.id || '').trim();
+  if (!packId) {
+    return { success: false, error: 'Kein Profil ausgewählt.' };
+  }
   if (!requestedVersionId) {
     return { success: false, error: 'Keine Version ausgewählt.' };
   }
 
-  if (isFabricVersionId(requestedVersionId) && !isFullFabricReleaseVersionId(requestedVersionId)) {
-    return { success: false, error: 'Es können nur normale Minecraft-Vollversionen ausgewählt werden.' };
-  }
+  // Prüfen ob es eine Minecraft-Version ist (mit oder ohne Fabric)
+  const isMinecraftVersion = isFullMinecraftReleaseName(requestedVersionId);
+  const isFabricVersion = isFabricVersionId(requestedVersionId);
 
-  const activePack = getActivePack();
-  if (!activePack || !isProfileVersionAllowed(requestedVersionId)) {
+  if (!isMinecraftVersion && !isFabricVersion) {
+    return { success: false, error: 'Keine gültige Minecraft-Version.' };
+  }
+  if (!isProfileVersionAllowed(requestedVersionId)) {
     return { success: false, error: getProfileMinecraftVersionsError() };
   }
 
-  persistEffectiveSelectedVersionId(requestedVersionId);
-  const localVersion = readLocalVersion(requestedVersionId);
-  const syncResult = isFabricVersionId(requestedVersionId)
-    ? await syncManagedModsForVersion(requestedVersionId, {
-        refreshAll: true,
-        refreshDisabledProjects: true,
-        preserveMods: true
-      })
-    : { warnings: [] };
+  // Wenn es eine reine Minecraft-Version ist, prüfen ob Fabric verfügbar ist
+  let finalVersionId = requestedVersionId;
+  let isVanilla = false;
+
+  if (isMinecraftVersion && !isFabricVersion) {
+    isVanilla = true;
+  } else if (isFabricVersion) {
+    if (!isFullFabricReleaseVersionId(requestedVersionId)) {
+      return { success: false, error: 'Es können nur normale Minecraft-Vollversionen ausgewählt werden.' };
+    }
+    if (!isProfileFabricVersionAllowed(requestedVersionId)) {
+      return { success: false, error: getProfileMinecraftVersionsError() };
+    }
+    isVanilla = false;
+  }
+
+  const packSnapshot = { ...pack, versionId: finalVersionId, isVanilla };
+
+  const result = await performManualVersionChange(finalVersionId, {
+    persistSelection: (selectedVersionId) => persistPackVersionId(packId, selectedVersionId, isVanilla),
+    modContext: getPackModContext(packSnapshot),
+    activePack: packSnapshot,
+    isVanilla
+  });
+  if (!result.success) return result;
 
   return {
     success: true,
-    selectedVersionId: requestedVersionId,
-    installed: Boolean(localVersion),
-    syncPending: false,
-    warning: formatManagedModsWarning(syncResult.warnings)
+    selectedVersionId: result.selectedVersionId,
+    isVanilla,
+    installed: Boolean(readLocalVersion(result.selectedVersionId)),
+    syncPending: result.syncPending,
+    warning: result.warning || ''
   };
 }
 
 async function setStandardVersion(versionId) {
+  if (getActivePack()) {
+    return { success: false, error: 'Aktiviere zuerst den Launcher-Standard, um die Minecraft-Version zu ändern.' };
+  }
   const requestedVersionId = String(versionId || '').trim();
   if (!requestedVersionId) {
     return { success: false, error: 'Keine Version ausgewählt.' };
   }
 
-  if (!isFabricVersionId(requestedVersionId)) {
-    return { success: false, error: 'Es können nur Fabric-Versionen ausgewählt werden.' };
-  }
+  // Prüfen ob es eine Minecraft-Version ist (mit oder ohne Fabric)
+  const isMinecraftVersion = isFullMinecraftReleaseName(requestedVersionId);
+  const isFabricVersion = isFabricVersionId(requestedVersionId);
 
-  if (!isFullFabricReleaseVersionId(requestedVersionId)) {
-    return { success: false, error: 'Es können nur normale Minecraft-Vollversionen ausgewählt werden.' };
+  if (!isMinecraftVersion && !isFabricVersion) {
+    return { success: false, error: 'Keine gültige Minecraft-Version.' };
   }
-
-  if (!isSupportedFabricVersionAllowed(requestedVersionId)) {
+  if (!isSupportedMinecraftVersion(getMinecraftVersionName(requestedVersionId))) {
     return { success: false, error: getSupportedMinecraftVersionsError() };
   }
 
-  persistStandardSelectedVersionId(requestedVersionId);
-  const localVersion = readLocalVersion(requestedVersionId);
-  const standardContext = getStandardModContext(requestedVersionId);
-  const syncResult = await syncManagedModsForVersion(requestedVersionId, {
-    modContext: standardContext,
-    refreshDisabledProjects: true
+  // Wenn es eine reine Minecraft-Version ist, prüfen ob Fabric verfügbar ist
+  let finalVersionId = requestedVersionId;
+  let isVanilla = false;
+
+  if (isMinecraftVersion && !isFabricVersion) {
+    isVanilla = true;
+  } else if (isFabricVersion) {
+    if (!isFullFabricReleaseVersionId(requestedVersionId)) {
+      return { success: false, error: 'Es können nur normale Minecraft-Vollversionen ausgewählt werden.' };
+    }
+    if (!isSupportedFabricVersionAllowed(requestedVersionId)) {
+      return { success: false, error: getSupportedMinecraftVersionsError() };
+    }
+    isVanilla = false;
+  }
+
+  const result = await performManualVersionChange(finalVersionId, {
+    persistSelection: persistStandardSelectedVersionId,
+    modContext: getStandardModContext(finalVersionId),
+    isVanilla
   });
+  if (!result.success) return result;
 
   return {
     success: true,
-    selectedVersionId: requestedVersionId,
-    installed: Boolean(localVersion),
-    syncPending: false,
-    warning: formatManagedModsWarning(syncResult.warnings)
+    selectedVersionId: result.selectedVersionId,
+    isVanilla,
+    installed: Boolean(readLocalVersion(result.selectedVersionId)),
+    syncPending: result.syncPending,
+    warning: result.warning || ''
   };
 }
 
@@ -2253,12 +2434,19 @@ function scheduleManagedModsSync(versionId, options = {}) {
 }
 
 async function selectPreferredFabricVersion() {
-  const localFabricVersion = getPreferredLocalFabricVersion(getEffectiveSelectedVersionId());
-  if (!localFabricVersion) {
+  if (getActivePack()) {
+    return { success: false, error: 'Fabric kann nur im Launcher-Standard geprüft oder geändert werden.' };
+  }
+  const selectedVersionId = getEffectiveSelectedVersionId();
+  if (!isFullFabricReleaseVersionId(selectedVersionId)) {
     return {
       success: false,
-      error: 'Es wurde keine lokale Fabric-Version gefunden.'
+      error: 'Bitte wähle zuerst selbst eine Minecraft-/Fabric-Version aus.'
     };
+  }
+  const localFabricVersion = readLocalVersion(selectedVersionId);
+  if (!localFabricVersion) {
+    return { success: false, error: `Die ausgewählte Fabric-Version ${selectedVersionId} ist noch nicht installiert. Bitte lade sie über die Versionsauswahl herunter.` };
   }
 
   const fabricJarPath = path.join(
@@ -2284,24 +2472,21 @@ async function selectPreferredFabricVersion() {
     };
   }
 
-  try {
-    await ensureFabricApiForMod(modContext, minecraftVersion, { forceRefresh: true });
-  } catch (error) {
-    return {
-      success: false,
-      error: `Fabric API konnte nicht für Minecraft ${minecraftVersion} installiert werden: ${error.message}`
-    };
+  const syncResult = await MODS_ENGINE.syncManagedModsForVersion(localFabricVersion.id, {
+    modContext,
+    refreshDisabledProjects: true,
+    operation: 'Mod-Installation'
+  });
+  if (syncResult.blocked) {
+    return { success: false, error: syncResult.blockedReason || 'Die Mods konnten nicht vollständig vorbereitet werden.' };
   }
-
-  persistEffectiveSelectedVersionId(localFabricVersion.id);
-  const syncResult = await syncManagedModsForVersion(localFabricVersion.id);
 
   return {
     success: true,
     selectedVersionId: localFabricVersion.id,
     jarPath: fabricJarPath,
     warning: formatManagedModsWarning(syncResult.warnings),
-    message: `Fabric ${getMinecraftVersionName(localFabricVersion.id, localFabricVersion.data)} wurde ausgewählt. Pfad: ${fabricJarPath}`
+    message: `Fabric ${getMinecraftVersionName(localFabricVersion.id, localFabricVersion.data)} wurde geprüft. Pfad: ${fabricJarPath}`
   };
 }
 
@@ -2311,6 +2496,17 @@ function getMicrosoftClientId() {
 
 function readSavedUserFile() {
   if (!fs.existsSync(USER_FILE)) {
+    const accountsState = readAccountsState();
+    const activeAccount = accountsState.accounts.find((account) => account.id === accountsState.activeAccountId);
+    const restoredUser = activeAccount?.user;
+    if (restoredUser?.username) {
+      ROBUSTNESS.writeJsonFileAtomic(USER_FILE, restoredUser, {
+        label: 'user-session',
+        backup: false,
+        metadata: { reason: 'restore-from-account-state' }
+      });
+      return setCurrentUser(restoredUser);
+    }
     clearCurrentUser();
     return null;
   }
@@ -2511,13 +2707,18 @@ function accountsConfigFromState(state) {
 
 function getAccountsConfig() {
   const savedUser = readSavedUserFile();
+  let state = readAccountsState();
   if (savedUser?.username) {
-    upsertSavedAccount(savedUser);
+    const account = normalizeAccountEntry({ user: savedUser });
+    const existing = account && state.accounts.find((entry) => entry.id === account.id);
+    if (account && (!existing || JSON.stringify(existing.user) !== JSON.stringify(account.user))) {
+      state = upsertSavedAccount(savedUser, { makeActive: false });
+    }
   }
-  return accountsConfigFromState(readAccountsState());
+  return accountsConfigFromState(state);
 }
 
-function upsertSavedAccount(userInfo) {
+function upsertSavedAccount(userInfo, { makeActive = true } = {}) {
   const account = normalizeAccountEntry({
     user: userInfo,
     updatedAt: new Date().toISOString()
@@ -2537,7 +2738,9 @@ function upsertSavedAccount(userInfo) {
     nextAccount,
     ...state.accounts.filter((entry) => entry.id !== account.id)
   ];
-  state.activeAccountId = account.id;
+  if (makeActive || !state.activeAccountId) {
+    state.activeAccountId = account.id;
+  }
   return writeAccountsState(state);
 }
 
@@ -2547,14 +2750,28 @@ function setActiveAccountId(accountId) {
   return writeAccountsState(state);
 }
 
-function switchAccount(accountId) {
+async function switchAccount(accountId) {
   const normalizedAccountId = String(accountId || '').trim();
   const state = readAccountsState();
   const account = state.accounts.find((entry) => entry.id === normalizedAccountId);
   if (!account) {
     return { success: false, error: 'Account was not found.' };
   }
-  const user = writeSavedUserFile(account.user, 'switch-account');
+  let nextUser = account.user;
+  if (String(nextUser?.loginSource || '').trim().toLowerCase() === 'official-sisu') {
+    try {
+      nextUser = await refreshOfficialMinecraftSession(nextUser);
+    } catch (error) {
+      return {
+        success: false,
+        requiresLogin: true,
+        user: account.user,
+        activeAccountId: normalizedAccountId,
+        error: error.message
+      };
+    }
+  }
+  const user = writeSavedUserFile(nextUser, 'switch-account');
   return {
     success: true,
     activeAccountId: normalizedAccountId,
@@ -2564,7 +2781,27 @@ function switchAccount(accountId) {
   };
 }
 
+function clearMicrosoftAuthCache(authCacheId) {
+  const normalizedCacheId = String(authCacheId || '').trim();
+  if (!normalizedCacheId || !fs.existsSync(AUTH_CACHE_DIR)) {
+    return;
+  }
+  const cachePrefix = crypto.createHash('sha1').update(normalizedCacheId, 'binary').digest('hex').slice(0, 6);
+  const cacheFilePattern = new RegExp(`^${cachePrefix}_[a-z0-9-]+-cache\\.json$`, 'iu');
+  for (const fileName of fs.readdirSync(AUTH_CACHE_DIR)) {
+    if (!cacheFilePattern.test(fileName)) {
+      continue;
+    }
+    try {
+      fs.unlinkSync(path.join(AUTH_CACHE_DIR, fileName));
+    } catch (error) {
+      logger.warn('Could not remove Microsoft auth cache file', { fileName, error: serializeError(error) });
+    }
+  }
+}
+
 function removeAccount(accountId) {
+  const options = arguments[1] && typeof arguments[1] === 'object' ? arguments[1] : {};
   const normalizedAccountId = String(accountId || '').trim();
   const state = readAccountsState();
   const removed = state.accounts.find((entry) => entry.id === normalizedAccountId);
@@ -2576,11 +2813,12 @@ function removeAccount(accountId) {
   const removedActive = state.activeAccountId === normalizedAccountId || savedUserAccountId === normalizedAccountId;
   state.accounts = state.accounts.filter((entry) => entry.id !== normalizedAccountId);
   let nextUser = removedActive ? null : savedUser;
+  clearMicrosoftAuthCache(removed.user?.authCacheId);
 
   if (removedActive) {
-    const nextActiveAccount = state.accounts
-      .slice()
-      .sort((left, right) => getVersionTimestamp(right.updatedAt) - getVersionTimestamp(left.updatedAt))[0] || null;
+    const nextActiveAccount = options.activateNext === false
+      ? null
+      : state.accounts.slice().sort((left, right) => getVersionTimestamp(right.updatedAt) - getVersionTimestamp(left.updatedAt))[0] || null;
     state.activeAccountId = nextActiveAccount?.id || '';
     let writtenState = writeAccountsState(state);
     if (nextActiveAccount) {
@@ -2617,6 +2855,34 @@ function removeAccount(accountId) {
     activeAccountId: config.activeAccountId,
     accounts: config.accounts,
     message: `${removed.username} was removed.`
+  };
+}
+
+function logoutCurrentAccount() {
+  const savedUser = readSavedUserFile();
+  const state = readAccountsState();
+  const currentAccountId = savedUser?.username
+    ? accountIdForUser(savedUser)
+    : String(state.activeAccountId || '').trim();
+
+  if (currentAccountId && state.accounts.some((account) => account.id === currentAccountId)) {
+    return removeAccount(currentAccountId, { activateNext: false });
+  }
+
+  clearMicrosoftAuthCache(savedUser?.authCacheId);
+  if (fs.existsSync(USER_FILE)) {
+    fs.unlinkSync(USER_FILE);
+  }
+  clearCurrentUser();
+  const writtenState = writeAccountsState({ ...state, activeAccountId: '' });
+  const config = accountsConfigFromState(writtenState);
+  return {
+    success: true,
+    removedActive: Boolean(currentAccountId),
+    user: null,
+    activeAccountId: '',
+    accounts: config.accounts,
+    message: 'Abgemeldet.'
   };
 }
 
@@ -3936,7 +4202,7 @@ function ensureHostedServerFirewallRule(server) {
   }
   const port = normalizeHostedServerPort(server.port, getHostedServerDefaultPort(server));
   const protocol = getHostedServerProtocol(server);
-  const ruleName = `X Client Minecraft ${getHostedServerSoftwareLabel(server)} ${protocol} ${port}`;
+  const ruleName = `X Launcher Minecraft ${getHostedServerSoftwareLabel(server)} ${protocol} ${port}`;
   try {
     const result = spawnSync('netsh', [
       'advfirewall',
@@ -3975,7 +4241,7 @@ function ensureHostedServerUpnpPortMapping(server) {
     return { attempted: false, success: false, reason: 'LAN-IP ist nicht IPv4.' };
   }
 
-  const description = `X Client Minecraft ${getHostedServerSoftwareLabel(server)} ${protocol} ${port}`.replace(/'/gu, '');
+  const description = `X Launcher Minecraft ${getHostedServerSoftwareLabel(server)} ${protocol} ${port}`.replace(/'/gu, '');
   const script = [
     "$ErrorActionPreference = 'Stop'",
     `$port = ${port}`,

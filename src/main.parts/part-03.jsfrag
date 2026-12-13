@@ -18,7 +18,7 @@
   const matches = Array.from(String(page || '').matchAll(/https:\/\/(?:www\.minecraft\.net\/bedrockdedicatedserver|minecraft\.azureedge\.net)\/bin-win\/bedrock-server-[^"'<>\s]+\.zip/giu));
   const downloadUrl = matches[matches.length - 1]?.[0] || '';
   if (!downloadUrl) {
-    throw new Error('Der offizielle Bedrock-Downloadlink konnte nicht automatisch gelesen werden. Öffne https://www.minecraft.net/en-us/download/server/bedrock, lade die Windows-ZIP herunter und entpacke sie in den Serverordner. Danach muss bedrock_server.exe im Serverordner liegen.');
+    throw new Error('Der offizielle Bedrock-Downloadlink konnte nicht automatisch gelesen werden. Ã–ffne https://www.minecraft.net/en-us/download/server/bedrock, lade die Windows-ZIP herunter und entpacke sie in den Serverordner. Danach muss bedrock_server.exe im Serverordner liegen.');
   }
   const versionMatch = downloadUrl.match(/bedrock-server-([0-9.]+)\.zip/iu);
   return {
@@ -82,7 +82,7 @@ function writeHostedServerFiles(state) {
   if (isHostedServerJava(state)) {
     ensureDir(getHostedServerModsDir(state));
   }
-  fs.writeFileSync(path.join(serverDir, 'eula.txt'), `# Accepted through X Client\n# ${new Date().toISOString()}\neula=${state.eulaAccepted ? 'true' : 'false'}\n`, 'utf8');
+  fs.writeFileSync(path.join(serverDir, 'eula.txt'), `# Accepted through X Launcher\n# ${new Date().toISOString()}\neula=${state.eulaAccepted ? 'true' : 'false'}\n`, 'utf8');
   const propertiesPath = path.join(serverDir, 'server.properties');
   const properties = isHostedServerBedrock(state)
     ? [
@@ -183,7 +183,7 @@ function checkHostedServerPortAvailable(port, state, currentServerId = '') {
   if (duplicate) {
     return {
       available: false,
-      error: `Port ${normalizedPort} wird bereits von ${duplicate.name} verwendet. Bitte wähle einen freien Port.`
+      error: `Port ${normalizedPort} wird bereits von ${duplicate.name} verwendet. Bitte wÃ¤hle einen freien Port.`
     };
   }
   return { available: true };
@@ -264,7 +264,7 @@ async function selectHostedServer(serverId) {
   return {
     ...(await getHostedServerStatus()),
     activeServerId: nextState.activeServerId,
-    message: `${selected.name} ist ausgewählt.`
+    message: `${selected.name} ist ausgewÃ¤hlt.`
   };
 }
 
@@ -276,11 +276,11 @@ async function deleteHostedServer(serverId) {
     return { success: false, error: 'Server wurde nicht gefunden.' };
   }
   if (getHostedServerRuntime(removed.id)) {
-    return { success: false, error: 'Dieser Server läuft gerade. Stoppe ihn zuerst.' };
+    return { success: false, error: 'Dieser Server lÃ¤uft gerade. Stoppe ihn zuerst.' };
   }
   const removedServerDir = getHostedServerDir(removed);
   if (!isPathInsideDirectory(HOSTED_SERVER_INSTANCES_DIR, removedServerDir)) {
-    return { success: false, error: 'Serverordner liegt außerhalb des Hosting-Verzeichnisses.' };
+    return { success: false, error: 'Serverordner liegt auÃŸerhalb des Hosting-Verzeichnisses.' };
   }
   const remaining = state.servers.filter((server) => server.id !== removed.id);
   const nextServer = remaining[0] || null;
@@ -293,7 +293,7 @@ async function deleteHostedServer(serverId) {
   }
   return {
     ...(await getHostedServerStatus()),
-    message: `${removed.name} und der Serverordner wurden gelöscht.`
+    message: `${removed.name} und der Serverordner wurden gelÃ¶scht.`
   };
 }
 
@@ -301,7 +301,7 @@ async function applyHostedServerOptions(options = {}) {
   let state = readHostedServerState();
   let selectedServer = getHostedServerById(state, options.serverId);
   if (!selectedServer) {
-    return { success: false, error: 'Bitte wähle zuerst einen Server aus.' };
+    return { success: false, error: 'Bitte wÃ¤hle zuerst einen Server aus.' };
   }
   const normalizedName = normalizeHostedServerName(options.name || selectedServer.name);
   if (!normalizedName) {
@@ -372,7 +372,7 @@ async function startHostedServer(options = {}) {
   if (getHostedServerRuntime(selectedServer.id)) {
     return {
       ...(await getHostedServerStatus()),
-      message: `${selectedServer.name} läuft bereits.`
+      message: `${selectedServer.name} lÃ¤uft bereits.`
     };
   }
   if (!selectedServer.eulaAccepted) {
@@ -385,7 +385,7 @@ async function startHostedServer(options = {}) {
   if (portInUse) {
     return {
       success: false,
-      error: `Port ${selectedServer.port} ${protocol} ist bereits belegt. Bitte wähle einen anderen Port oder stoppe die andere Anwendung.`
+      error: `Port ${selectedServer.port} ${protocol} ist bereits belegt. Bitte wÃ¤hle einen anderen Port oder stoppe die andere Anwendung.`
     };
   }
 
@@ -397,7 +397,7 @@ async function startHostedServer(options = {}) {
     ? await ensureHostedServerBedrock(selectedServer)
     : await ensureHostedServerJar(selectedServer);
   const javaInfo = isHostedServerJava(selectedServer)
-    ? getJavaDetails(installInfo.javaComponent, installInfo.requiredJava)
+    ? await getJavaDetails(installInfo.javaComponent, installInfo.requiredJava)
     : null;
   const updatedState = updateHostedServerInState(state, selectedServer.id, {
     resolvedMinecraftVersion: installInfo.minecraftVersion,
@@ -475,8 +475,8 @@ async function startHostedServer(options = {}) {
     firewall: firewallResult,
     upnp: upnpResult,
     message: upnpResult.success
-      ? `${softwareLabel} läuft. Freunde können mit der Domain joinen.`
-      : `${softwareLabel} läuft lokal. Router-Portfreigabe ist nötig.`
+      ? `${softwareLabel} lÃ¤uft. Freunde kÃ¶nnen mit der Domain joinen.`
+      : `${softwareLabel} lÃ¤uft lokal. Router-Portfreigabe ist nÃ¶tig.`
   };
 }
 
@@ -541,7 +541,7 @@ async function stopHostedServer(serverId = '') {
   return {
     ...status,
     stopping: stopped,
-    message: stopped ? 'Server wird gestoppt und speichert die Welt.' : 'Der lokale Server läuft nicht.'
+    message: stopped ? 'Server wird gestoppt und speichert die Welt.' : 'Der lokale Server lÃ¤uft nicht.'
   };
 }
 
@@ -567,7 +567,7 @@ async function sendHostedServerCommand(serverId = '', command = '') {
   const state = readHostedServerState();
   const targetServer = getHostedServerById(state, serverId);
   if (!targetServer) {
-    return { success: false, error: 'Bitte wähle zuerst einen Server aus.' };
+    return { success: false, error: 'Bitte wÃ¤hle zuerst einen Server aus.' };
   }
   const cleanCommand = String(command || '').replace(/[\r\n]+/gu, ' ').trim();
   if (!cleanCommand) {
@@ -575,7 +575,7 @@ async function sendHostedServerCommand(serverId = '', command = '') {
   }
   const runtime = getHostedServerRuntime(targetServer.id);
   if (!runtime?.process?.stdin) {
-    return { success: false, error: 'Dieser Server läuft nicht.' };
+    return { success: false, error: 'Dieser Server lÃ¤uft nicht.' };
   }
   try {
     runtime.process.stdin.write(`${cleanCommand}\n`);
@@ -597,7 +597,7 @@ async function openHostedServerFolder() {
   ensureDir(serverDir);
   const openError = await shell.openPath(serverDir);
   if (openError) {
-    return { success: false, error: `Server-Ordner konnte nicht geöffnet werden: ${openError}` };
+    return { success: false, error: `Server-Ordner konnte nicht geÃ¶ffnet werden: ${openError}` };
   }
   return { success: true, path: serverDir };
 }
@@ -606,13 +606,13 @@ async function openHostedServerModsFolder() {
   const state = readHostedServerState();
   const server = getHostedServerById(state);
   if (!server) {
-    return { success: false, error: 'Bitte wähle zuerst einen Server aus.' };
+    return { success: false, error: 'Bitte wÃ¤hle zuerst einen Server aus.' };
   }
   const modsDir = getHostedServerModsDir(server);
   ensureDir(modsDir);
   const openError = await shell.openPath(modsDir);
   if (openError) {
-    return { success: false, error: `Mods-Ordner konnte nicht geöffnet werden: ${openError}` };
+    return { success: false, error: `Mods-Ordner konnte nicht geÃ¶ffnet werden: ${openError}` };
   }
   return { success: true, path: modsDir };
 }
@@ -621,7 +621,7 @@ async function importHostedServerMods(filePaths = []) {
   const state = readHostedServerState();
   const server = getHostedServerById(state);
   if (!server) {
-    return { success: false, error: 'Bitte wähle zuerst einen Server aus.' };
+    return { success: false, error: 'Bitte wÃ¤hle zuerst einen Server aus.' };
   }
   const modsDir = getHostedServerModsDir(server);
   ensureDir(modsDir);
@@ -641,7 +641,7 @@ async function importHostedServerMods(filePaths = []) {
   }
   return {
     ...(await getHostedServerStatus()),
-    message: imported ? `${imported} Server-Mod${imported === 1 ? '' : 's'} hinzugefügt.` : 'Keine JAR-Mods importiert.'
+    message: imported ? `${imported} Server-Mod${imported === 1 ? '' : 's'} hinzugefÃ¼gt.` : 'Keine JAR-Mods importiert.'
   };
 }
 
@@ -661,7 +661,7 @@ async function installHostedServerModrinthMod(projectReference) {
   const state = readHostedServerState();
   const server = getHostedServerById(state);
   if (!server) {
-    return { success: false, error: 'Bitte erstelle oder wähle zuerst einen Hosting-Server aus.' };
+    return { success: false, error: 'Bitte erstelle oder wÃ¤hle zuerst einen Hosting-Server aus.' };
   }
   const projectId = getModrinthProjectId(projectReference);
   if (!projectId) {
@@ -676,7 +676,7 @@ async function installHostedServerModrinthMod(projectReference) {
     strictMinecraftVersion: true
   });
   if (!compatibleVersion) {
-    return { success: false, error: `Keine passende Fabric-Mod-Version für Minecraft ${minecraftVersion} gefunden.` };
+    return { success: false, error: `Keine passende Fabric-Mod-Version fÃ¼r Minecraft ${minecraftVersion} gefunden.` };
   }
   const primaryFile = getPrimaryProjectFile(compatibleVersion, 'mod');
   if (!primaryFile?.url) {
@@ -696,7 +696,7 @@ async function installHostedServerModrinthMod(projectReference) {
   const title = getModrinthProjectTitle(projectReference) || projectId;
   return {
     ...(await getHostedServerStatus()),
-    message: `${title} wurde zu ${server.hostName || server.name} hinzugefügt.`
+    message: `${title} wurde zu ${server.hostName || server.name} hinzugefÃ¼gt.`
   };
 }
 
@@ -704,7 +704,7 @@ async function removeHostedServerMod(fileName) {
   const state = readHostedServerState();
   const server = getHostedServerById(state);
   if (!server) {
-    return { success: false, error: 'Bitte wähle zuerst einen Server aus.' };
+    return { success: false, error: 'Bitte wÃ¤hle zuerst einen Server aus.' };
   }
   const modsDir = getHostedServerModsDir(server);
   const safeName = path.basename(String(fileName || '').trim());
@@ -768,7 +768,7 @@ async function importHostedServerMods(filePaths = []) {
 }
 
 async function installHostedServerModrinthMod(projectReference) {
-  return { success: false, error: 'Installiere Server-Plugins bitte im Hosting-Tab über Plugin hochladen.' };
+  return { success: false, error: 'Installiere Server-Plugins bitte im Hosting-Tab Ã¼ber Plugin hochladen.' };
 }
 
 async function removeHostedServerMod(fileName = '') {
@@ -776,17 +776,12 @@ async function removeHostedServerMod(fileName = '') {
 }
 
 async function readSavedUser() {
-  if (!fs.existsSync(USER_FILE)) {
-    if (FORCE_OFFLINE_MODE) {
-      return setCurrentUser(createOfflineUser('', null));
-    }
-    clearCurrentUser();
-    return null;
-  }
-
   try {
     const savedUser = readSavedUserFile();
     if (!savedUser) {
+      if (FORCE_OFFLINE_MODE) {
+        return setCurrentUser(createOfflineUser('', null));
+      }
       return null;
     }
     if (FORCE_OFFLINE_MODE) {
@@ -951,23 +946,26 @@ async function fetchJson(url, options = {}) {
   const attempts = Math.max(1, Number(retries) + 1);
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const response = await fetchWithTimeout(url, fetchOptions, timeoutMs);
+      const { response, body, data } = await fetchWithTimeout(url, fetchOptions, timeoutMs, async (response) => ({
+        response,
+        body: response.ok ? '' : await safeReadText(response),
+        data: response.ok ? await response.json() : null
+      }));
       if (!response.ok) {
-        const body = await safeReadText(response);
-        const error = new Error(`HTTP ${response.status} für ${url}${body ? `: ${body}` : ''}`);
+        const error = new Error(`HTTP ${response.status} fÃ¼r ${url}${body ? `: ${body}` : ''}`);
         error.statusCode = response.status;
         if (!isRetryableHttpStatus(response.status) || attempt >= attempts) {
           throw error;
         }
         lastError = error;
       } else {
-        return response.json();
+        return data;
       }
     } catch (error) {
       lastError = error;
       if (attempt >= attempts || (!isNetworkFetchError(error) && !isRetryableHttpStatus(error?.statusCode))) {
         const detail = error?.cause?.message || error?.message || String(error);
-        throw new Error(`Netzwerkfehler für ${url}: ${detail}`);
+        throw new Error(`Netzwerkfehler fÃ¼r ${url}: ${detail}`);
       }
     }
 
@@ -981,10 +979,10 @@ async function fetchJson(url, options = {}) {
   }
 
   const detail = lastError?.cause?.message || lastError?.message || String(lastError);
-  throw new Error(`Netzwerkfehler für ${url}: ${detail}`);
+  throw new Error(`Netzwerkfehler fÃ¼r ${url}: ${detail}`);
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 30000, readResponse = null) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const externalSignal = options.signal;
   const abortFromExternal = () => controller?.abort();
@@ -999,10 +997,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
   }, Math.max(1000, Number(timeoutMs) || 30000));
 
   try {
-    return await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       ...options,
       ...(controller ? { signal: controller.signal } : {})
     });
+    return readResponse ? await readResponse(response) : response;
   } finally {
     clearTimeout(timeout);
     externalSignal?.removeEventListener?.('abort', abortFromExternal);
@@ -1045,7 +1044,7 @@ async function checkServiceHealth() {
       id: 'downloads-disabled',
       ok: true,
       level: 'ok',
-      message: 'Downloads verfügbar.',
+      message: 'Downloads verfÃ¼gbar.',
       checkedAt
     });
   }
@@ -1096,72 +1095,256 @@ async function safeReadText(response) {
 }
 
 async function loginWithOfficialMicrosoftXboxLogin(options = {}) {
-  ensureDir(AUTH_CACHE_DIR);
-  const openedUrls = new Set();
-  const forceRefresh = Boolean(options.forceRefresh);
-  const authCacheId = String(options.authCacheId || '').trim() || 'x-launcher';
+  if (activeMicrosoftAuthFlow) {
+    focusMicrosoftLoginWindow();
+    return activeMicrosoftAuthFlow;
+  }
+  activeMicrosoftAuthFlow = performOfficialMicrosoftXboxLogin(options)
+    .finally(() => {
+      closeMicrosoftLoginWindow();
+      activeMicrosoftAuthFlow = null;
+    });
+  return activeMicrosoftAuthFlow;
+}
 
-  const openUrlOnce = async (url) => {
-    const normalizedUrl = String(url || '').trim();
-    if (!normalizedUrl || openedUrls.has(normalizedUrl)) {
+async function performOfficialMicrosoftXboxLogin(options = {}) {
+  ensureDir(AUTH_CACHE_DIR);
+  const authCacheId = String(options.authCacheId || '').trim() || 'x-launcher';
+  const authorizationRequest = createMicrosoftAuthorizationRequest(Titles.MinecraftJava);
+  microsoftLoginOAuthState = authorizationRequest.state;
+  microsoftLoginFlowActive = true;
+
+  const profilePromise = startMicrosoftLoginWorker(authCacheId, authorizationRequest.codeVerifier);
+  try {
+    await openMicrosoftLoginWindow(authorizationRequest.url);
+    return await profilePromise;
+  } catch (error) {
+    cancelMicrosoftLoginWorker?.(error);
+    throw error;
+  }
+}
+
+function startMicrosoftLoginWorker(authCacheId, codeVerifier) {
+  const worker = new Worker(path.join(__dirname, 'microsoft-login-worker.js'), {
+    workerData: {
+      authCacheId,
+      authCacheDirectory: AUTH_CACHE_DIR,
+      codeVerifier
+    }
+  });
+  microsoftLoginWorker = worker;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      if (microsoftLoginWorker === worker) microsoftLoginWorker = null;
+      if (cancelMicrosoftLoginWorker === cancel) cancelMicrosoftLoginWorker = null;
+      callback(value);
+    };
+    const cancel = (error = createMicrosoftLoginCancelledError()) => {
+      finish(reject, error);
+      worker.terminate().catch(() => {});
+    };
+
+    cancelMicrosoftLoginWorker = cancel;
+    worker.on('message', (message) => {
+      if (message?.type === 'success' && message.profile) {
+        finish(resolve, message.profile);
+      } else if (message?.type === 'failure') {
+        finish(reject, new Error(String(message.error || 'Microsoft-Anmeldung fehlgeschlagen.')));
+      }
+    });
+    worker.once('error', (error) => finish(reject, error));
+    worker.once('exit', (exitCode) => {
+      if (!settled && exitCode !== 0) {
+        finish(reject, new Error(`Microsoft-Login-Worker wurde mit Exit-Code ${exitCode} beendet.`));
+      } else if (!settled) {
+        finish(reject, new Error('Microsoft-Login wurde vorzeitig beendet.'));
+      }
+    });
+  });
+}
+
+function createMicrosoftLoginCancelledError() {
+  const error = new Error('Microsoft-Anmeldung wurde abgebrochen.');
+  error.code = 'MICROSOFT_LOGIN_CANCELLED';
+  return error;
+}
+
+function focusMicrosoftLoginWindow() {
+  if (!microsoftLoginWindow || microsoftLoginWindow.isDestroyed()) {
+    return false;
+  }
+  if (microsoftLoginWindow.isMinimized()) {
+    microsoftLoginWindow.restore();
+  }
+  microsoftLoginWindow.show();
+  microsoftLoginWindow.focus();
+  return true;
+}
+
+async function openMicrosoftLoginWindow(url) {
+  const normalizedUrl = String(url || '').trim();
+  if (!normalizedUrl || !/^https:\/\//iu.test(normalizedUrl)) {
+    throw new Error('Microsoft-Login konnte nicht sicher geÃ¶ffnet werden.');
+  }
+  if (focusMicrosoftLoginWindow()) {
+    return;
+  }
+
+  if (!microsoftLoginSession) {
+    const partition = `x-client-login-${crypto.randomUUID()}`;
+    microsoftLoginSession = session.fromPartition(partition, { cache: false });
+    microsoftLoginSession.on('select-webauthn-account', async (_event, details, callback) => {
+      const accounts = Array.isArray(details?.accounts) ? details.accounts : [];
+      let callbackCompleted = false;
+      const completeSelection = (credentialId) => {
+        if (callbackCompleted) return;
+        callbackCompleted = true;
+        callback(credentialId);
+      };
+      if (accounts.length === 1) {
+        completeSelection(accounts[0].credentialId);
+        return;
+      }
+      if (!accounts.length) {
+        completeSelection(null);
+        return;
+      }
+
+      const buttons = accounts.map((account) => String(account.name || 'Microsoft account'));
+      buttons.push('Cancel');
+      const options = {
+        type: 'question',
+        title: 'Choose Microsoft account',
+        message: 'Select the account for this sign-in.',
+        buttons,
+        cancelId: buttons.length - 1,
+        noLink: true
+      };
+      try {
+        const activeLoginWindow = microsoftLoginWindow && !microsoftLoginWindow.isDestroyed()
+          ? microsoftLoginWindow
+          : null;
+        const result = activeLoginWindow
+          ? await dialog.showMessageBox(activeLoginWindow, options)
+          : await dialog.showMessageBox(options);
+        completeSelection(result.response >= 0 && result.response < accounts.length
+          ? accounts[result.response].credentialId
+          : null);
+      } catch (_error) {
+        completeSelection(null);
+      }
+    });
+  }
+
+  microsoftLoginFlowActive = true;
+  const launcherIconPath = resolveLauncherIconPath();
+  const loginWindow = new BrowserWindow({
+    width: 520,
+    height: 720,
+    minWidth: 420,
+    minHeight: 560,
+    title: 'Microsoft / Xbox Login',
+    autoHideMenuBar: true,
+    show: false,
+    backgroundColor: '#111318',
+    ...(launcherIconPath ? { icon: launcherIconPath } : {}),
+    webPreferences: {
+      session: microsoftLoginSession,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  });
+  microsoftLoginWindow = loginWindow;
+  loginWindow.center();
+  loginWindow.webContents.setWindowOpenHandler(({ url: popupUrl }) => {
+    const popupHost = (() => {
+      try {
+        return new URL(String(popupUrl || '')).hostname;
+      } catch (_error) {
+        return '';
+      }
+    })();
+    if (/^https:\/\//iu.test(String(popupUrl || '')) && /(^|\.)(microsoft\.com|microsoftonline\.com|live\.com)$/iu.test(popupHost)) {
+      loginWindow.loadURL(popupUrl).catch((error) => logger.warn('Login navigation failed', { error: serializeError(error) }));
+    }
+    return { action: 'deny' };
+  });
+  let authorizationCodeSubmitted = false;
+  const handleOAuthRedirect = (event, details) => {
+    const redirectUrl = typeof details === 'string' ? details : details?.url;
+    let isOAuthRedirect = false;
+    try {
+      const candidate = new URL(String(redirectUrl || ''));
+      const expected = new URL(MICROSOFT_REDIRECT_URI);
+      isOAuthRedirect = candidate.origin === expected.origin && candidate.pathname === expected.pathname;
+    } catch (_error) {
+      isOAuthRedirect = false;
+    }
+    if (!isOAuthRedirect || authorizationCodeSubmitted) {
       return;
     }
 
-    openedUrls.add(normalizedUrl);
+    event.preventDefault();
+    authorizationCodeSubmitted = true;
     try {
-      await shell.openExternal(normalizedUrl);
+      const redirect = parseMicrosoftAuthorizationRedirect(redirectUrl, microsoftLoginOAuthState);
+      microsoftLoginOAuthState = '';
+      microsoftLoginWorker?.postMessage({ type: 'authorization-code', code: redirect.code });
     } catch (error) {
-      console.warn(`Konnte Browser-URL nicht öffnen (${normalizedUrl}):`, error.message);
+      cancelMicrosoftLoginWorker?.(error);
     }
   };
-
-  const authFlow = new Authflow(
-    authCacheId,
-    AUTH_CACHE_DIR,
-    {
-      flow: 'sisu',
-      authTitle: Titles.MinecraftJava,
-      deviceType: 'Win32',
-      forceRefresh
-    },
-    (deviceCodeResponse) => {
-      const verificationUri = String(deviceCodeResponse?.verification_uri || '').trim();
-      const userCode = String(deviceCodeResponse?.user_code || '').trim();
-      if (verificationUri.includes('microsoft.com/link') && userCode) {
-        openUrlOnce(`${verificationUri}${verificationUri.includes('?') ? '&' : '?'}otc=${encodeURIComponent(userCode)}`);
-      } else if (verificationUri) {
-        openUrlOnce(verificationUri);
-      }
+  loginWindow.webContents.on('will-redirect', handleOAuthRedirect);
+  loginWindow.webContents.on('will-navigate', handleOAuthRedirect);
+  loginWindow.on('close', () => {
+    if (microsoftLoginFlowActive) {
+      microsoftLoginFlowActive = false;
+      cancelMicrosoftLoginWorker?.(createMicrosoftLoginCancelledError());
     }
-  );
-
-  const javaToken = await authFlow.getMinecraftJavaToken({
-    fetchProfile: true,
-    fetchEntitlements: true
   });
+  loginWindow.on('closed', () => {
+    if (microsoftLoginWindow === loginWindow) {
+      microsoftLoginWindow = null;
+    }
+  });
+  loginWindow.once('ready-to-show', () => {
+    if (microsoftLoginWindow === loginWindow && !loginWindow.isDestroyed()) {
+      loginWindow.show();
+      loginWindow.focus();
+    }
+  });
+  loginWindow.loadURL(normalizedUrl).catch((error) => {
+    if (!loginWindow.isDestroyed() && microsoftLoginFlowActive) {
+      logger.warn('Login navigation failed', { error: serializeError(error) });
+      cancelMicrosoftLoginWorker?.(error);
+      loginWindow.close();
+    }
+  });
+}
 
-  const accessToken = String(javaToken?.token || '').trim();
-  if (!accessToken) {
-    throw new Error('Minecraft-Login fehlgeschlagen: Kein Access Token erhalten.');
+function closeMicrosoftLoginWindow() {
+  microsoftLoginFlowActive = false;
+  microsoftLoginOAuthState = '';
+  const cancelWorker = cancelMicrosoftLoginWorker;
+  if (cancelWorker) {
+    cancelWorker(createMicrosoftLoginCancelledError());
   }
-
-  const profile = javaToken?.profile;
-  if (profile?.id && profile?.name) {
-    return {
-      accessToken,
-      uuid: profile.id,
-      username: profile.name,
-      microsoftAccessToken: ''
-    };
+  const loginWindow = microsoftLoginWindow;
+  microsoftLoginWindow = null;
+  if (loginWindow && !loginWindow.isDestroyed()) {
+    loginWindow.destroy();
   }
-
-  const fallbackProfile = await fetchMinecraftProfile(accessToken);
-  return {
-    accessToken,
-    uuid: fallbackProfile.uuid,
-    username: fallbackProfile.username,
-    microsoftAccessToken: ''
-  };
+  const loginSession = microsoftLoginSession;
+  microsoftLoginSession = null;
+  if (loginSession) {
+    Promise.allSettled([loginSession.clearStorageData(), loginSession.clearCache()]).catch(() => {});
+  }
 }
 
 function isMinecraftUnauthorizedError(error) {
@@ -1171,16 +1354,52 @@ function isMinecraftUnauthorizedError(error) {
 }
 
 async function refreshOfficialMinecraftSession(savedUser = null) {
+  if (officialMinecraftSessionRefreshPromise) {
+    return officialMinecraftSessionRefreshPromise;
+  }
+
+  const refreshPromise = refreshOfficialMinecraftSessionOnce(savedUser);
+  officialMinecraftSessionRefreshPromise = refreshPromise;
+  try {
+    return await refreshPromise;
+  } finally {
+    if (officialMinecraftSessionRefreshPromise === refreshPromise) {
+      officialMinecraftSessionRefreshPromise = null;
+    }
+  }
+}
+
+async function refreshOfficialMinecraftSessionOnce(savedUser = null) {
   try {
     const authCacheId = String(savedUser?.authCacheId || '').trim() || 'x-launcher';
-    const profile = await loginWithOfficialMicrosoftXboxLogin({ forceRefresh: true, authCacheId });
+    const { Authflow } = require('prismarine-auth');
+    const authFlow = new Authflow(
+      authCacheId,
+      AUTH_CACHE_DIR,
+      {
+        flow: 'sisu',
+        authTitle: Titles.MinecraftJava,
+        deviceType: 'Win32'
+      },
+      () => {
+        throw new Error('Der gespeicherte Microsoft-Login ist nicht mehr gÃ¼ltig.');
+      }
+    );
+    const javaToken = await authFlow.getMinecraftJavaToken({
+      fetchProfile: true,
+      fetchEntitlements: true
+    });
+    const profile = javaToken?.profile;
+    if (!javaToken?.token || !profile?.id || !profile?.name) {
+      throw new Error('Das gespeicherte Minecraft-Profil konnte nicht erneuert werden.');
+    }
     const userInfo = {
-      username: profile.username,
+      username: profile.name,
       email: savedUser?.email || null,
-      uuid: profile.uuid,
+      uuid: profile.id,
       loginTime: new Date().toISOString(),
-      accessToken: profile.accessToken,
-      microsoftAccessToken: profile.microsoftAccessToken || '',
+      accessToken: javaToken.token,
+      microsoftAccessToken: savedUser?.microsoftAccessToken || '',
       userType: 'msa',
       loginSource: 'official-sisu',
       tokenSource: 'prismarine-auth',
@@ -1193,9 +1412,81 @@ async function refreshOfficialMinecraftSession(savedUser = null) {
   }
 }
 
+function createMinecraftSessionRefreshBridge() {
+  const secret = crypto.randomBytes(32).toString('hex');
+  const server = http.createServer(async (request, response) => {
+    if (request.method !== 'POST' || request.url !== '/refresh-session'
+        || request.headers['x-xlauncher-secret'] !== secret) {
+      response.writeHead(404).end();
+      return;
+    }
+    try {
+      const user = await refreshOfficialMinecraftSession(await readSavedUser());
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(JSON.stringify({ username: user.username, uuid: user.uuid, accessToken: user.accessToken }));
+    } catch (error) {
+      response.writeHead(401, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(JSON.stringify({ error: String(error?.message || 'Session konnte nicht erneuert werden.') }));
+    }
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.removeListener('error', reject);
+      resolve({ server, port: server.address().port, secret });
+    });
+  });
+}
+
 async function fetchMinecraftProfile(accessToken) {
+  const tokenHash = crypto.createHash('sha256').update(String(accessToken || '')).digest('hex');
+  const profileUuid = ADMIN_DIRECTORY.normalizeUuid(getCurrentUser()?.uuid);
+  const cacheKey = `${profileUuid}|${tokenHash}`;
+  const now = Date.now();
+  const cached = minecraftLaunchProfileCache.get(cacheKey);
+  if (cached?.promise) return cached.promise;
+  if (cached?.profile && now - cached.validatedAt < 5 * 60 * 1000
+      && (!cached.expiresAt || cached.expiresAt > now + 30 * 1000)) {
+    return { ...cached.profile };
+  }
+
+  const entry = { tokenHash, accessToken, profile: null, validatedAt: 0, expiresAt: 0, promise: null };
+  entry.promise = fetchMinecraftProfileOnce(accessToken);
+  minecraftLaunchProfileCache.set(cacheKey, entry);
+  try {
+    const profile = await entry.promise;
+    entry.profile = profile;
+    entry.validatedAt = Date.now();
+    entry.expiresAt = getMinecraftAccessTokenExpiry(accessToken);
+    entry.promise = null;
+    while (minecraftLaunchProfileCache.size > 8) {
+      minecraftLaunchProfileCache.delete(minecraftLaunchProfileCache.keys().next().value);
+    }
+    return { ...profile };
+  } catch (error) {
+    if (minecraftLaunchProfileCache.get(cacheKey) === entry) minecraftLaunchProfileCache.delete(cacheKey);
+    throw error;
+  }
+}
+
+function getMinecraftAccessTokenExpiry(accessToken) {
+  try {
+    const payload = String(accessToken || '').split('.')[1];
+    if (!payload) return 0;
+    const expiration = Number(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))?.exp || 0);
+    return expiration > 0 ? expiration * 1000 : 0;
+  } catch (_error) {
+    return 0;
+  }
+}
+
+async function fetchMinecraftProfileOnce(accessToken) {
   const profile = await fetchJson('https://api.minecraftservices.com/minecraft/profile', {
     allowedHosts: TRUSTED_MINECRAFT_SERVICE_HOSTS,
+    // Launch must not sit through the generic 30-second, three-attempt API
+    // retry policy. Network failures already have a saved-profile fallback.
+    retries: 0,
+    timeoutMs: 6000,
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/json'
@@ -1204,6 +1495,15 @@ async function fetchMinecraftProfile(accessToken) {
 
   if (!profile.id || !profile.name) {
     throw new Error('Dieser Microsoft-Account besitzt kein Minecraft Java Edition Profil.');
+  }
+
+  // This successful authenticated profile lookup is the same identity check
+  // used moments later to grant in-game account permissions. Reuse it instead
+  // of issuing a second serial request during process setup.
+  const profileUuid = ADMIN_DIRECTORY.normalizeUuid(profile.id);
+  const currentUuid = ADMIN_DIRECTORY.normalizeUuid(getCurrentUser()?.uuid);
+  if (profileUuid && profileUuid === currentUuid) {
+    verifiedMinecraftSessions.set(profileUuid, Date.now());
   }
 
   return {
@@ -1225,11 +1525,11 @@ async function getPreferredVersionMeta(javaMajorVersion) {
     }
   }
 
-  throw new Error(`Keine kompatible Minecraft-Version für Java ${javaMajorVersion} gefunden.`);
+  throw new Error(`Keine kompatible Minecraft-Version fÃ¼r Java ${javaMajorVersion} gefunden.`);
 }
 
 async function getAvailableVersions() {
-  const configuredVersionId = getEffectiveSelectedVersionId();
+  const preferredVersionId = getEffectiveSelectedVersionId();
   let releaseMetaByVersion = new Map();
   try {
     releaseMetaByVersion = await fetchMinecraftReleaseMetaByVersion();
@@ -1238,16 +1538,16 @@ async function getAvailableVersions() {
   }
 
   const localVersions = readAllLocalVersions().filter((localVersion) => isFabricVersionId(localVersion.id));
-  const localVersionsByGameVersion = new Map();
+  const localVersionsById = new Map();
 
   for (const localVersion of localVersions) {
     const minecraftVersion = getMinecraftVersionName(localVersion.id, localVersion.data);
-    if (!minecraftVersion || !isFullMinecraftReleaseName(minecraftVersion) || !isProfileMinecraftVersion(minecraftVersion)) {
+    if (!minecraftVersion || !isFullMinecraftReleaseName(minecraftVersion) || !isProfileVersionAllowed(minecraftVersion)) {
       continue;
     }
 
     const releaseMeta = releaseMetaByVersion.get(minecraftVersion) || {};
-    const entry = {
+    localVersionsById.set(localVersion.id, {
       id: localVersion.id,
       name: minecraftVersion,
       minecraftVersion,
@@ -1259,19 +1559,18 @@ async function getAvailableVersions() {
       source: 'local',
       inheritsFrom: localVersion.data.inheritsFrom || minecraftVersion,
       javaMajorVersion: localVersion.data.javaVersion?.majorVersion || null
-    };
-    const existing = localVersionsByGameVersion.get(minecraftVersion);
-    if (!existing || isPreferredFabricEntry(entry, existing, configuredVersionId)) {
-      localVersionsByGameVersion.set(minecraftVersion, entry);
-    }
+    });
   }
 
   const versions = [];
 
   try {
-    const remoteVersions = await getRemoteFabricVersions({ releaseMetaByVersion });
+    const remoteVersions = await getRemoteFabricVersions({
+      releaseMetaByVersion,
+      preferredVersionId
+    });
     for (const remoteVersion of remoteVersions) {
-      const localVersion = localVersionsByGameVersion.get(remoteVersion.minecraftVersion);
+      const localVersion = localVersionsById.get(remoteVersion.id);
       versions.push(localVersion
         ? {
             ...localVersion,
@@ -1280,52 +1579,70 @@ async function getAvailableVersions() {
             javaMajorVersion: remoteVersion.javaMajorVersion || localVersion.javaMajorVersion
           }
         : remoteVersion);
-      localVersionsByGameVersion.delete(remoteVersion.minecraftVersion);
+      localVersionsById.delete(remoteVersion.id);
     }
   } catch (_error) {
     // If remote loading fails, local Fabric versions are still enough.
   }
 
-  versions.push(...Array.from(localVersionsByGameVersion.values()));
-  if (isProfileFabricVersionAllowed(configuredVersionId) && !versions.some((version) => version.id === configuredVersionId)) {
+  versions.push(...Array.from(localVersionsById.values()));
+  const configuredVersionId = getEffectiveSelectedVersionId();
+  if (isProfileVersionAllowed(configuredVersionId) && !versions.some((version) => version.id === configuredVersionId)) {
     const configuredFabricVersion = parseFabricVersionId(configuredVersionId);
     const localVersion = readLocalVersion(configuredVersionId);
-    const releaseMeta = releaseMetaByVersion.get(configuredFabricVersion.minecraftVersion) || {};
+    const configuredMinecraftVersion = configuredFabricVersion?.minecraftVersion || configuredVersionId;
+    const releaseMeta = releaseMetaByVersion.get(configuredMinecraftVersion) || {};
     versions.push({
       id: configuredVersionId,
-      name: configuredFabricVersion.minecraftVersion,
-      minecraftVersion: configuredFabricVersion.minecraftVersion,
-      loaderVersion: configuredFabricVersion.loaderVersion,
-      type: 'fabric',
+      name: configuredMinecraftVersion,
+      minecraftVersion: configuredMinecraftVersion,
+      loaderVersion: configuredFabricVersion?.loaderVersion || '',
+      type: configuredFabricVersion ? 'fabric' : 'vanilla',
       releaseTime: releaseMeta.releaseTime || localVersion?.data?.releaseTime || localVersion?.data?.time || '',
       releaseOrder: Number.isFinite(releaseMeta.releaseOrder) ? releaseMeta.releaseOrder : Number.MAX_SAFE_INTEGER,
       installed: Boolean(localVersion),
       source: localVersion ? 'local' : 'selected',
-      inheritsFrom: localVersion?.data?.inheritsFrom || configuredFabricVersion.minecraftVersion,
+      inheritsFrom: localVersion?.data?.inheritsFrom || configuredMinecraftVersion,
       javaMajorVersion: localVersion?.data?.javaVersion?.majorVersion || null
     });
   }
 
   const annotatedVersions = versions
-    .filter((version) => isProfileMinecraftVersion(version.minecraftVersion || getMinecraftVersionName(version.id)))
+    .filter((version) => isProfileVersionAllowed(version.minecraftVersion || getMinecraftVersionName(version.id)))
     .map((version) => {
       const minecraftVersion = version.minecraftVersion || getMinecraftVersionName(version.id);
       return {
         ...version,
         standardSupported: isSupportedMinecraftVersion(minecraftVersion),
-        profileSupported: isProfileMinecraftVersion(minecraftVersion)
+        profileSupported: isProfileVersionAllowed(minecraftVersion)
       };
     });
-  const activePack = getActivePack();
-  const selectionVersions = activePack
-    ? annotatedVersions
-    : annotatedVersions.filter((version) => version.standardSupported);
-  const selectedVersionId = resolveAvailableVersionSelection(configuredVersionId, selectionVersions);
-  if (!activePack && selectedVersionId && selectedVersionId !== configuredVersionId) {
-    persistStandardSelectedVersionId(selectedVersionId);
+  // Exactly one selectable entry per Minecraft release. The persisted entry is
+  // authoritative; otherwise prefer the compatible Fabric recommendation over
+  // a local alternative or the vanilla fallback.
+  const versionsByMinecraftRelease = new Map();
+  for (const version of annotatedVersions) {
+    const minecraftVersion = String(version.minecraftVersion || getMinecraftVersionName(version.id) || '').trim();
+    const current = versionsByMinecraftRelease.get(minecraftVersion);
+    const versionPriority = version.id === configuredVersionId
+      ? 4
+      : (version.type === 'fabric' && version.source === 'remote' ? 3 : (version.type === 'fabric' ? 2 : 1));
+    const currentPriority = current?.id === configuredVersionId
+      ? 4
+      : (current?.type === 'fabric' && current?.source === 'remote' ? 3 : (current?.type === 'fabric' ? 2 : 1));
+    if (!current || versionPriority > currentPriority) {
+      versionsByMinecraftRelease.set(minecraftVersion, version);
+    }
   }
+  // Never replace a user's persisted Minecraft selection just because a new
+  // remote Fabric release appears (or an old release is temporarily absent).
+  // A fallback is only a display value for a first-run configuration.
+  const selectedVersionId = configuredVersionId;
 
-  const sortedVersions = annotatedVersions.sort(compareAvailableFabricVersions);
+  const sortedVersions = Array.from(versionsByMinecraftRelease.values()).sort((left, right) => compareMinecraftVersionNames(
+    left?.minecraftVersion || getMinecraftVersionName(left?.id),
+    right?.minecraftVersion || getMinecraftVersionName(right?.id)
+  ));
 
   return {
     success: true,
@@ -1339,73 +1656,194 @@ async function getAvailableVersions() {
 async function downloadVersion(versionId) {
   const selectedVersionId = String(versionId || '').trim();
   if (!selectedVersionId) {
-    return { success: false, error: 'Keine Version ausgewählt.' };
+    return { success: false, error: 'Keine Version ausgewÃ¤hlt.' };
   }
 
   if (!isFabricVersionId(selectedVersionId)) {
-    return { success: false, error: 'Es können nur Fabric-Versionen heruntergeladen werden.' };
+    return { success: false, error: 'Es kÃ¶nnen nur Fabric-Versionen heruntergeladen werden.' };
   }
 
   if (!isFullFabricReleaseVersionId(selectedVersionId)) {
-    return { success: false, error: 'Es können nur normale Minecraft-Vollversionen heruntergeladen werden.' };
+    return { success: false, error: 'Es kÃ¶nnen nur normale Minecraft-Vollversionen heruntergeladen werden.' };
   }
 
-  const activePack = getActivePack();
-  if (activePack ? !isProfileFabricVersionAllowed(selectedVersionId) : !isSupportedFabricVersionAllowed(selectedVersionId)) {
-    return { success: false, error: activePack ? getProfileMinecraftVersionsError() : getSupportedMinecraftVersionsError() };
+  if (getActivePack()) {
+    return { success: false, error: 'Die Minecraft-Version kann nur im Launcher-Standard heruntergeladen oder geÃ¤ndert werden.' };
+  }
+  if (!isSupportedFabricVersionAllowed(selectedVersionId)) {
+    return { success: false, error: getSupportedMinecraftVersionsError() };
   }
 
   const localVersion = readLocalVersion(selectedVersionId);
-  if (localVersion) {
-    persistEffectiveSelectedVersionId(selectedVersionId);
-    const syncResult = await syncManagedModsForVersion(selectedVersionId, {
-      refreshAll: true,
-      refreshDisabledProjects: !getActivePack()
-    });
-    return {
-      success: true,
-      selectedVersionId,
-      warning: formatManagedModsWarning(syncResult.warnings),
-      message: `Fabric ${getMinecraftVersionName(selectedVersionId, localVersion.data)} ist bereits installiert.`
-    };
-  }
-
-  const fabricVersion = parseFabricVersionId(selectedVersionId);
-  if (!fabricVersion) {
-    return {
-      success: false,
-      error: `Fabric-Version ${selectedVersionId} konnte nicht gelesen werden.`
-    };
-  }
-
-  const versionData = await fetchFabricProfileVersionData(fabricVersion.minecraftVersion, fabricVersion.loaderVersion);
-  await prepareVersion(selectedVersionId, versionData);
-  persistEffectiveSelectedVersionId(selectedVersionId);
-  const syncResult = await syncManagedModsForVersion(selectedVersionId, {
-    refreshAll: true,
-    refreshDisabledProjects: !getActivePack()
+  const result = await performManualVersionChange(selectedVersionId, {
+    downloadCore: true,
+    persistSelection: persistStandardSelectedVersionId,
+    modContext: getStandardModContext(selectedVersionId)
   });
-
+  if (!result.success) return result;
+  const minecraftVersion = getMinecraftVersionName(selectedVersionId, readLocalVersion(selectedVersionId)?.data);
   return {
     success: true,
-    selectedVersionId,
-    warning: formatManagedModsWarning(syncResult.warnings),
-    message: `Fabric ${fabricVersion.minecraftVersion} wurde heruntergeladen und ausgewählt.`
+    selectedVersionId: result.selectedVersionId,
+    syncPending: result.syncPending,
+    warning: result.warning || '',
+    message: localVersion
+      ? `Fabric ${minecraftVersion} ist bereits installiert.`
+      : `Fabric ${minecraftVersion} wurde heruntergeladen und ausgewÃ¤hlt.`
   };
+}
+
+const versionChangeJobs = new Map();
+
+function scheduleVersionChangeDownloads(modContext, candidates) {
+  const key = modContext.stateFile;
+  const job = {};
+  versionChangeJobs.set(key, job);
+  const isCurrent = () => versionChangeJobs.get(key) === job && (modContext.packId
+    ? readPacksState().packs.some(pack => pack.id === modContext.packId && pack.versionId === modContext.versionId)
+    : getSelectedVersionId() === modContext.versionId);
+
+  void (async () => {
+    try {
+      while (isCurrent()) {
+        if (!isMinecraftMutationLocked({ modContext })) {
+          try {
+            await MODS_ENGINE.runOperation('VersionChange-Apply', modContext, async operationTracker => {
+              const pending = candidates || (await MODS_ENGINE.applyCachedVersionChange(modContext, { operationTracker })).candidates;
+              const downloads = await MODS_ENGINE.downloadVersionChangeMods(modContext, pending, isCurrent);
+              if (!candidates) sendActiveModFolderChanged({ type: 'mods' });
+              if (!downloads.length || !isCurrent()) return;
+              await MODS_ENGINE.applyCachedVersionChange(modContext, { operationTracker, downloads });
+              sendActiveModFolderChanged({ type: 'mods' });
+            }, { Silent: true });
+            return;
+          } catch (error) {
+            if (error.code !== 'MOD_OPERATION_IN_PROGRESS') throw error;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 1500).unref());
+      }
+    } catch (error) {
+      logger.warn('Automatic version change downloads could not be applied', {
+        versionId: modContext.versionId, error: serializeError(error)
+      });
+    } finally {
+      if (versionChangeJobs.get(key) === job) versionChangeJobs.delete(key);
+    }
+  })();
+}
+
+async function chooseFabricVersionForSwitch(requestedVersionId, modContext) {
+  const requested = parseFabricVersionId(requestedVersionId);
+  if (!requested) return requestedVersionId;
+  const gameVersion = requested.minecraftVersion;
+  try {
+    const entries = await fetchJson(`${FABRIC_LOADER_VERSIONS_URL}/${encodeURIComponent(gameVersion)}`, {
+      allowedHosts: TRUSTED_FABRIC_META_HOSTS, retries: 0, timeoutMs: 850
+    });
+    const stable = (Array.isArray(entries) ? entries : []).filter(entry => entry?.loader?.stable === true
+      && /^\d+(?:\.\d+)+$/u.test(entry.loader.version)).map(entry => entry.loader.version);
+    const loader = MODS_ENGINE.chooseVersionChangeLoader(modContext, stable);
+    return loader ? createFabricVersionId(gameVersion, loader) : requestedVersionId;
+  } catch (_error) {
+    return requestedVersionId;
+  }
+}
+
+async function performManualVersionChange(versionId, options = {}) {
+  const requestedVersionId = String(versionId || '').trim();
+  const activePack = options.activePack || getActivePack();
+  const modContext = options.modContext || (activePack
+    ? getPackModContext({ ...activePack, versionId: requestedVersionId })
+    : getStandardModContext(requestedVersionId));
+  if (isMinecraftMutationLocked({ modContext })) {
+    return { success: false, error: 'Close Minecraft for this profile before changing its version.' };
+  }
+  const previousVersionId = getEffectiveSelectedVersionId();
+  const persistSelection = typeof options.persistSelection === 'function'
+    ? options.persistSelection
+    : persistEffectiveSelectedVersionId;
+
+  try {
+    const result = await MODS_ENGINE.runOperation('VersionChange', modContext, async (operationTracker) => {
+      versionChangeJobs.delete(modContext.stateFile);
+      const selectedVersionId = await chooseFabricVersionForSwitch(requestedVersionId, modContext);
+      const nextContext = activePack
+        ? getPackModContext({ ...activePack, versionId: selectedVersionId })
+        : getStandardModContext(selectedVersionId);
+      Object.assign(modContext, nextContext);
+      operationTracker.update({
+        Stage: 'PreparingMinecraftVersion',
+        CurrentMod: '',
+        Status: 'Running',
+        PreviousVersionId: previousVersionId,
+        TargetVersionId: selectedVersionId,
+        VersionId: selectedVersionId
+      });
+
+      let localVersion = readLocalVersion(selectedVersionId);
+      if (options.downloadCore && !localVersion) {
+        const resolvedVersion = await resolveSelectedVersion(selectedVersionId, { allowProfileVersions: true });
+        const versionData = resolvedVersion.data;
+        await prepareVersion(selectedVersionId, versionData);
+        localVersion = readLocalVersion(selectedVersionId);
+        if (!localVersion) {
+          throw new Error(`Minecraft ${getMinecraftVersionName(requestedVersionId, versionData)} konnte nicht vollstÃ¤ndig vorbereitet werden.`);
+        }
+      }
+
+      operationTracker.update({ Stage: 'CheckingMods', CurrentMod: '', Status: 'Running' });
+      const syncResult = await MODS_ENGINE.applyCachedVersionChange(modContext, { operationTracker });
+      persistSelection(selectedVersionId, Boolean(options.isVanilla));
+      syncOfficialLauncherProfiles();
+      operationTracker.update({ Stage: 'FinalVerification', CurrentMod: '', Status: 'Running' });
+      return {
+        success: true,
+        selectedVersionId,
+        candidates: syncResult.candidates,
+        syncPending: syncResult.candidates.length > 0,
+        warning: formatManagedModsWarning(syncResult.warnings)
+      };
+    }, {
+      PreviousVersionId: previousVersionId,
+      TargetVersionId: requestedVersionId
+    });
+    if (result.syncPending) scheduleVersionChangeDownloads(modContext, result.candidates);
+    if (!options.downloadCore && !readLocalVersion(result.selectedVersionId)) {
+      void resolveSelectedVersion(result.selectedVersionId, { allowProfileVersions: true })
+        .then(resolved => prepareVersion(resolved.id, resolved.data))
+        .catch(error => logger.warn('Could not prepare the selected Minecraft and Fabric version in the background', {
+          versionId: result.selectedVersionId, error: serializeError(error)
+        }));
+    }
+    const { candidates, ...response } = result;
+    return response;
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
 }
 
 async function resolveSelectedVersion(versionId, options = {}) {
   let requestedVersionId = String(versionId || '').trim();
+  if (!requestedVersionId) {
+    throw new Error('Keine Minecraft-Version ausgewÃ¤hlt. Bitte wÃ¤hle eine Version manuell aus.');
+  }
   const allowProfileVersions = Boolean(options.allowProfileVersions || getActivePack());
-  const versionIsAllowed = allowProfileVersions
-    ? isProfileVersionAllowed(requestedVersionId)
-    : isSupportedFabricVersionAllowed(requestedVersionId);
+  const parsedFabricVersion = parseFabricVersionId(requestedVersionId);
+  const versionIsAllowed = parsedFabricVersion
+    ? (allowProfileVersions
+        ? isProfileVersionAllowed(requestedVersionId)
+        : isSupportedFabricVersionAllowed(requestedVersionId))
+    : (isFullMinecraftReleaseName(requestedVersionId)
+        && (allowProfileVersions
+          ? isProfileVersionAllowed(requestedVersionId)
+          : isSupportedMinecraftVersion(requestedVersionId)));
   if (requestedVersionId && !versionIsAllowed) {
-    requestedVersionId = '';
+    throw new Error(`Die ausgewÃ¤hlte Minecraft-Version ${getMinecraftVersionName(requestedVersionId) || requestedVersionId} ist nicht verfÃ¼gbar. Bitte wÃ¤hle eine Version manuell aus.`);
   }
 
   const localVersion = requestedVersionId ? readLocalVersion(requestedVersionId) : null;
-  if (localVersion && (isFullFabricReleaseVersionId(requestedVersionId) || (allowProfileVersions && isFullMinecraftReleaseName(requestedVersionId)))) {
+  if (localVersion && (isFullFabricReleaseVersionId(requestedVersionId) || isFullMinecraftReleaseName(requestedVersionId))) {
     return {
       id: requestedVersionId,
       data: localVersion.data,
@@ -1424,7 +1862,7 @@ async function resolveSelectedVersion(versionId, options = {}) {
     };
   }
 
-  if (allowProfileVersions && isFullMinecraftReleaseName(requestedVersionId)) {
+  if (isFullMinecraftReleaseName(requestedVersionId)) {
     return {
       id: requestedVersionId,
       data: await fetchVanillaProfileVersionData(requestedVersionId),
@@ -1433,53 +1871,18 @@ async function resolveSelectedVersion(versionId, options = {}) {
     };
   }
 
-  const preferredLocalFabricVersion = getPreferredLocalFabricVersion(requestedVersionId);
-  if (preferredLocalFabricVersion
-      && (allowProfileVersions
-        ? isProfileMinecraftVersion(getMinecraftVersionName(preferredLocalFabricVersion.id, preferredLocalFabricVersion.data))
-        : isSupportedMinecraftVersion(getMinecraftVersionName(preferredLocalFabricVersion.id, preferredLocalFabricVersion.data)))) {
-    return {
-      id: preferredLocalFabricVersion.id,
-      data: preferredLocalFabricVersion.data,
-      installed: true,
-      source: 'local'
-    };
-  }
-
-  const availableVersions = await getAvailableVersions();
-  const fallbackCandidates = allowProfileVersions
-    ? (availableVersions.versions || []).filter((version) => version?.profileSupported !== false)
-    : (availableVersions.versions || []).filter((version) => version?.standardSupported !== false);
-  const fallbackVersionId = resolveAvailableVersionSelection(requestedVersionId, fallbackCandidates);
-  if (!fallbackVersionId) {
-    throw new Error('Keine Fabric-Version gefunden.');
-  }
-
-  const fallbackVersion = parseFabricVersionId(fallbackVersionId);
-  if (!fallbackVersion) {
-    return {
-      id: fallbackVersionId,
-      data: await fetchVanillaProfileVersionData(fallbackVersionId),
-      installed: Boolean(readLocalVersion(fallbackVersionId)),
-      source: readLocalVersion(fallbackVersionId) ? 'local' : 'remote'
-    };
-  }
-  return {
-    id: fallbackVersionId,
-    data: await fetchFabricProfileVersionData(fallbackVersion.minecraftVersion, fallbackVersion.loaderVersion),
-    installed: false,
-    source: 'remote'
-  };
+  throw new Error(`Die ausgewÃ¤hlte Minecraft-Version ${requestedVersionId} konnte nicht aufgelÃ¶st werden. Bitte wÃ¤hle eine verfÃ¼gbare Version manuell aus.`);
 }
 
 async function getLauncherStatus() {
   try {
     const selectedVersion = await resolveSelectedVersion(getEffectiveSelectedVersionId());
     const activePack = getActivePack();
+    const launcherConfig = readLauncherConfig();
     const versionData = await mergeInheritedVersion(selectedVersion.data);
     const selectedVersionId = selectedVersion.id;
-    const javaInfo = getJavaDetails(versionData.javaVersion?.component);
     const requiredJava = versionData.javaVersion?.majorVersion || 8;
+    const javaInfo = await getJavaDetails(versionData.javaVersion?.component, requiredJava);
 
     return {
       success: true,
@@ -1494,6 +1897,7 @@ async function getLauncherStatus() {
       selectedVersionInstalled: selectedVersion.installed,
       selectedVersionSource: selectedVersion.source,
       needsJavaUpgrade: javaInfo.majorVersion < requiredJava,
+      isVanilla: activePack?.isVanilla || launcherConfig.isVanilla || false,
       debugMode: logger.isDebugEnabled(),
       logFile: logger.getLogFilePath(),
       backupDir: BACKUP_DIR,
@@ -1521,7 +1925,7 @@ function setDebugMode(enabled) {
     success: true,
     debugMode,
     message: debugMode
-      ? 'Debug-Modus aktiviert. Ausführliche Logs werden geschrieben.'
+      ? 'Debug-Modus aktiviert. AusfÃ¼hrliche Logs werden geschrieben.'
       : 'Debug-Modus deaktiviert.'
   };
 }
@@ -1556,10 +1960,10 @@ async function runLauncherDiagnostics() {
     const config = readLauncherConfig();
     const configuredMinecraftDir = normalizeConfiguredMinecraftDirectory(config.minecraftPath);
     if (config.minecraftPath && !configuredMinecraftDir) {
-      report.warnings.push('Konfigurierter Minecraft-Pfad ist ungültig und wird ignoriert.');
+      report.warnings.push('Konfigurierter Minecraft-Pfad ist ungÃ¼ltig und wird ignoriert.');
     }
     ensureLauncherConfig();
-    report.repairs.push('Launcher-Konfiguration geprüft und bei Bedarf repariert.');
+    report.repairs.push('Launcher-Konfiguration geprÃ¼ft und bei Bedarf repariert.');
   });
 
   await runCheck('Profil- und Mod-State', async () => {
@@ -1569,7 +1973,7 @@ async function runLauncherDiagnostics() {
     ensureModsState(modContext);
     readPacksState();
     readModsState(modContext);
-    report.repairs.push('Profil- und Mod-State-Dateien geprüft.');
+    report.repairs.push('Profil- und Mod-State-Dateien geprÃ¼ft.');
   });
 
   await runCheck('Mod-Dateien', async () => {
@@ -1596,7 +2000,7 @@ async function runLauncherDiagnostics() {
     }
 
     for (const fileName of corrupted) {
-      report.issues.push(`${fileName}: beschädigte JAR erkannt.`);
+      report.issues.push(`${fileName}: beschÃ¤digte JAR erkannt.`);
     }
     for (const item of incompatible) {
       report.warnings.push(item);
@@ -1608,7 +2012,7 @@ async function runLauncherDiagnostics() {
       }
       const integrityIssue = getManagedVersionIntegrityIssue(versionEntry);
       if (integrityIssue) {
-        report.issues.push(`${project?.title || projectId}: verwaltete Library-Datei ist beschädigt (${integrityIssue}).`);
+        report.issues.push(`${project?.title || projectId}: verwaltete Library-Datei ist beschÃ¤digt (${integrityIssue}).`);
       }
     }
     report.warnings.push(...detectKnownModConflictWarnings(modContext, state, activeFiles));
@@ -1622,7 +2026,7 @@ async function runLauncherDiagnostics() {
       return;
     }
 
-    report.repairs.push(`Crash-Analyse geprüft: ${analysis.sourceName}`);
+    report.repairs.push(`Crash-Analyse geprÃ¼ft: ${analysis.sourceName}`);
     for (const finding of analysis.findings) {
       const text = `${finding.title}: ${finding.message}`;
       if (finding.severity === 'error') {
@@ -1634,13 +2038,13 @@ async function runLauncherDiagnostics() {
   });
 
   await runCheck('Java und Speicher', async () => {
-    const javaInfo = getJavaDetails();
+    const javaInfo = await getJavaDetails();
     const memory = process.memoryUsage();
     if (!javaInfo?.path) {
       report.warnings.push('Java konnte nicht eindeutig erkannt werden.');
     }
     if (memory.heapUsed > memory.heapTotal * 0.9) {
-      report.warnings.push('Node/Electron Heap ist fast vollständig belegt. Details stehen im Log.');
+      report.warnings.push('Node/Electron Heap ist fast vollstÃ¤ndig belegt. Details stehen im Log.');
     }
     report.memory = memory;
     report.java = {
@@ -1701,7 +2105,7 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
       'java-version',
       'error',
       'Falsche Java-Version',
-      'Minecraft oder eine Mod braucht eine neuere Java-Version. Prüfe Java in den Einstellungen und nutze für aktuelle Versionen Java 21.',
+      'Minecraft oder eine Mod braucht eine neuere Java-Version. PrÃ¼fe Java in den Einstellungen und nutze fÃ¼r aktuelle Versionen Java 21.',
       getFirstMatchingLine(content, /unsupportedclassversionerror|more recent version of the java runtime/iu)
     );
   }
@@ -1710,8 +2114,8 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
     addFinding(
       'missing-dependency',
       'error',
-      'Fehlende Mod-Abhängigkeit',
-      'Mindestens eine Mod braucht eine weitere Mod oder eine andere Version. Nutze im Mods-Tab "Alle prüfen", damit verwaltete Modrinth-Mods neu aufgelöst werden.',
+      'Fehlende Mod-AbhÃ¤ngigkeit',
+      'Mindestens eine Mod braucht eine weitere Mod oder eine andere Version. Wechsle im Mods-Tab die Fabric-Version, damit verwaltete Mods neu aufgelÃ¶st werden.',
       getFirstMatchingLine(content, /mod resolution failed|depends on|requires|missing.*dependenc|could not find required mod/iu)
     );
   }
@@ -1721,7 +2125,7 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
       'mod-conflict',
       'error',
       'Mod-Konflikt',
-      'Zwei oder mehr Mods sind wahrscheinlich nicht kompatibel. Entferne zuletzt installierte Mods oder lasse den Launcher die Modliste prüfen.',
+      'Zwei oder mehr Mods sind wahrscheinlich nicht kompatibel. Entferne zuletzt installierte Mods oder lasse den Launcher die Modliste prÃ¼fen.',
       getFirstMatchingLine(content, /incompatible mod|incompatible mods|breaks with|conflict|conflicting/iu)
     );
   }
@@ -1741,7 +2145,7 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
       'resourcepack',
       'warning',
       'Ressourcenpack-Problem',
-      'Ein Ressourcenpaket ist beschädigt oder nicht passend. Entferne es im Mods-Tab oder leere die Ressourcenpack-Auswahl in Minecraft.',
+      'Ein Ressourcenpaket ist beschÃ¤digt oder nicht passend. Entferne es im Mods-Tab oder leere die Ressourcenpack-Auswahl in Minecraft.',
       getFirstMatchingLine(content, /failed to load pack|pack\.mcmeta|resource\s*pack|incompatibleresourcepacks/iu)
     );
   }
@@ -1751,7 +2155,7 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
       'shader-render',
       'warning',
       'Shader/Grafik-Problem',
-      'Ein Shader oder Grafiktreiber kann den Start blockieren. Starte testweise ohne Shader und prüfe den shaderpacks-Ordner.',
+      'Ein Shader oder Grafiktreiber kann den Start blockieren. Starte testweise ohne Shader und prÃ¼fe den shaderpacks-Ordner.',
       getFirstMatchingLine(content, /shader|opengl|glfw|could not create window|failed to create window/iu)
     );
   }
@@ -1761,8 +2165,8 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
     addFinding(
       'suspect-mods',
       'warning',
-      'Verdächtige Mods',
-      `Im Log tauchen diese Mods in Fehlernähe auf: ${suspectMods.slice(0, 5).join(', ')}.`,
+      'VerdÃ¤chtige Mods',
+      `Im Log tauchen diese Mods in FehlernÃ¤he auf: ${suspectMods.slice(0, 5).join(', ')}.`,
       suspectMods.join(', ')
     );
   }
@@ -1772,7 +2176,7 @@ function analyzeMinecraftCrashReports(minecraftDir, modContext = getActiveModCon
       'unknown',
       'warning',
       'Crash gefunden',
-      'Es wurde ein Crashreport gefunden, aber kein bekanntes Muster erkannt. Öffne den Diagnose-Ordner und prüfe den Report manuell.',
+      'Es wurde ein Crashreport gefunden, aber kein bekanntes Muster erkannt. Ã–ffne den Diagnose-Ordner und prÃ¼fe den Report manuell.',
       getFirstMatchingLine(content, /exception|error|crash|failed/iu)
     );
   }
@@ -1878,13 +2282,8 @@ function isFullFabricReleaseVersionId(versionId) {
 
 function isSupportedMinecraftVersion(minecraftVersion) {
   const normalizedMinecraftVersion = String(minecraftVersion || '').trim();
-  if (!normalizedMinecraftVersion) {
-    return false;
-  }
-
-  return SUPPORTED_MINECRAFT_VERSION_SET.has(normalizedMinecraftVersion)
-    || (isFullMinecraftReleaseName(normalizedMinecraftVersion)
-      && compareMinecraftVersionNames(normalizedMinecraftVersion, STANDARD_MIN_MINECRAFT_VERSION) >= 0);
+  return isFullMinecraftReleaseName(normalizedMinecraftVersion)
+    && compareMinecraftVersionNames(normalizedMinecraftVersion, STANDARD_MIN_MINECRAFT_VERSION) >= 0;
 }
 
 function isProfileMinecraftVersion(minecraftVersion) {
@@ -1900,12 +2299,14 @@ function isSupportedFabricVersionAllowed(versionId) {
 
 function isProfileFabricVersionAllowed(versionId) {
   const fabricVersion = parseFabricVersionId(versionId);
-  return Boolean(fabricVersion && isProfileMinecraftVersion(fabricVersion.minecraftVersion));
+  return Boolean(fabricVersion && isProfileVersionAllowed(versionId));
 }
 
 function isProfileVersionAllowed(versionId) {
-  return isProfileFabricVersionAllowed(versionId)
-    || (isFullMinecraftReleaseName(versionId) && isProfileMinecraftVersion(versionId));
+  const fabricVersion = parseFabricVersionId(versionId);
+  const minecraftVersion = fabricVersion?.minecraftVersion || String(versionId || '').trim();
+  return isFullMinecraftReleaseName(minecraftVersion)
+    && compareMinecraftVersionNames(minecraftVersion, PROFILE_MIN_MINECRAFT_VERSION) >= 0;
 }
 
 async function fetchVanillaProfileVersionData(versionId) {
@@ -1920,11 +2321,11 @@ function getSupportedMinecraftVersionsLabel() {
 }
 
 function getSupportedMinecraftVersionsError() {
-  return `Dieser Launcher unterstützt Minecraft ${getSupportedMinecraftVersionsLabel()}.`;
+  return `Dieser Launcher unterstÃ¼tzt Minecraft ${getSupportedMinecraftVersionsLabel()}.`;
 }
 
 function getProfileMinecraftVersionsError() {
-  return `Profile unterstützen Fabric-Versionen ab Minecraft ${PROFILE_MIN_MINECRAFT_VERSION}.`;
+  return `Profile unterstÃ¼tzen Fabric-Versionen ab Minecraft ${PROFILE_MIN_MINECRAFT_VERSION}.`;
 }
 
 function isFabricApiHiddenForMinecraftVersion(minecraftVersion) {
@@ -2090,20 +2491,28 @@ async function getRemoteFabricVersions(options = {}) {
     .filter((entry) => entry.stable
       && releaseMetaByVersion.has(entry.version)
       && isFullMinecraftReleaseName(entry.version)
-      && isProfileMinecraftVersion(entry.version))
+      && isProfileVersionAllowed(entry.version))
     .sort((left, right) => getReleaseOrderValue(releaseMetaByVersion.get(left.version)) - getReleaseOrderValue(releaseMetaByVersion.get(right.version)))
     .slice(0, releaseLimit);
 
-  const fabricEntries = await Promise.all(stableFabricVersions.map(async (entry) => {
+  const fabricEntries = (await Promise.all(stableFabricVersions.map(async (entry) => {
     try {
       const loaders = await fetchJson(`${FABRIC_LOADER_VERSIONS_URL}/${encodeURIComponent(entry.version)}`, { allowedHosts: TRUSTED_FABRIC_META_HOSTS });
-      const selectedLoader = (loaders || []).find((loaderEntry) => loaderEntry.loader?.stable) || loaders[0];
-      if (!selectedLoader?.loader?.version) {
-        return null;
-      }
-
+      const preferredFabric = parseFabricVersionId(options.preferredVersionId);
+      const compatibleLoaders = (loaders || []).filter((loaderEntry) => (
+        String(loaderEntry?.loader?.version || '').trim()
+      ));
+      // The endpoint is already scoped to this Minecraft release. Keep one
+      // stable/recommended loader per release so the UI cannot show duplicate
+      // Minecraft versions. Preserve the exact persisted loader when it is
+      // still offered for that release.
+      const selectedLoader = compatibleLoaders.find((loaderEntry) => (
+        preferredFabric?.minecraftVersion === entry.version
+          && String(loaderEntry?.loader?.version || '').trim() === preferredFabric.loaderVersion
+      )) || compatibleLoaders.find((loaderEntry) => loaderEntry?.loader?.stable === true)
+        || compatibleLoaders[0];
       const releaseMeta = releaseMetaByVersion.get(entry.version) || {};
-      return {
+      return selectedLoader ? [{
         id: `fabric-loader-${selectedLoader.loader.version}-${entry.version}`,
         name: entry.version,
         minecraftVersion: entry.version,
@@ -2115,16 +2524,16 @@ async function getRemoteFabricVersions(options = {}) {
         source: 'remote',
         inheritsFrom: entry.version,
         javaMajorVersion: null
-      };
+      }] : [];
     } catch (_error) {
-      return null;
+      return [];
     }
-  }));
+  }))).flat();
 
-  const availableEntries = fabricEntries.filter(Boolean);
+  const availableEntries = fabricEntries.filter((entry) => entry?.id && entry.loaderVersion);
   const coveredMinecraftVersions = new Set(availableEntries.map((entry) => entry.minecraftVersion));
   const vanillaFallbacks = Array.from(releaseMetaByVersion.entries())
-    .filter(([minecraftVersion]) => isProfileMinecraftVersion(minecraftVersion) && !coveredMinecraftVersions.has(minecraftVersion))
+    .filter(([minecraftVersion]) => isProfileVersionAllowed(minecraftVersion) && !coveredMinecraftVersions.has(minecraftVersion))
     .map(([minecraftVersion, releaseMeta]) => ({
       id: minecraftVersion,
       name: minecraftVersion,
@@ -2145,14 +2554,108 @@ async function fetchFabricProfileVersionData(minecraftVersion, loaderVersion) {
   const normalizedMinecraftVersion = String(minecraftVersion || '').trim();
   const normalizedLoaderVersion = String(loaderVersion || '').trim();
   if (!normalizedMinecraftVersion || !normalizedLoaderVersion) {
-    throw new Error('Fabric-Version konnte nicht aufgelöst werden.');
+    throw new Error('Fabric-Version konnte nicht aufgelÃ¶st werden.');
   }
 
   const profileUrl = `${FABRIC_LOADER_VERSIONS_URL}/${encodeURIComponent(normalizedMinecraftVersion)}/${encodeURIComponent(normalizedLoaderVersion)}/profile/json`;
   return fetchJson(profileUrl, { allowedHosts: TRUSTED_FABRIC_META_HOSTS });
 }
 
-async function prepareVersion(versionId, versionData, options = {}) {
+function logMinecraftLaunchStage(stage, startedAt, details = {}) {
+  logger.info('Minecraft launch stage timing', {
+    stage,
+    elapsedMs: Number(process.hrtime.bigint() - startedAt) / 1e6,
+    ...details
+  });
+}
+
+async function measureMinecraftLaunchStage(stage, operation, details = {}) {
+  const startedAt = process.hrtime.bigint();
+  try {
+    return await operation();
+  } finally {
+    logMinecraftLaunchStage(stage, startedAt, details);
+  }
+}
+
+const minecraftVersionPreparationPromises = new Map();
+const minecraftJavaDetailsCache = new Map();
+const minecraftPreparedVersionCache = new Map();
+let minecraftRuntimeChangeGeneration = 0;
+let minecraftRuntimeWatchers = [];
+let minecraftRuntimeWatchersAttempted = false;
+let minecraftRuntimeWatchersReady = false;
+
+function ensureMinecraftRuntimeChangeWatchers() {
+  if (minecraftRuntimeWatchersAttempted) return minecraftRuntimeWatchersReady;
+  minecraftRuntimeWatchersAttempted = true;
+  const runtimeRoots = [
+    path.join(DEFAULT_MINECRAFT_DIR, 'assets'),
+    path.join(DEFAULT_MINECRAFT_DIR, 'libraries'),
+    path.join(DEFAULT_MINECRAFT_DIR, 'versions')
+  ];
+  if (runtimeRoots.some((root) => !fs.existsSync(root))) return false;
+  const watchers = [];
+  try {
+    for (const root of runtimeRoots) {
+      const watcher = fs.watch(root, { recursive: true }, () => {
+        minecraftRuntimeChangeGeneration += 1;
+        minecraftPreparedVersionCache.clear();
+      });
+      watcher.on('error', () => {
+        minecraftRuntimeChangeGeneration += 1;
+        minecraftPreparedVersionCache.clear();
+        minecraftRuntimeWatchersReady = false;
+        for (const activeWatcher of minecraftRuntimeWatchers) activeWatcher.close();
+        minecraftRuntimeWatchers = [];
+      });
+      watcher.unref?.();
+      watchers.push(watcher);
+    }
+    minecraftRuntimeWatchers = watchers;
+    minecraftRuntimeWatchersReady = true;
+  } catch (_error) {
+    for (const watcher of watchers) watcher.close();
+    minecraftRuntimeWatchers = [];
+    minecraftRuntimeWatchersReady = false;
+  }
+  return minecraftRuntimeWatchersReady;
+}
+
+function prepareVersion(versionId, versionData, options = {}) {
+  const normalizedVersionId = String(versionId || versionData?.id || '').trim();
+  const forceRefresh = Boolean(options.forceRefresh);
+  const key = `${normalizedVersionId}:${forceRefresh ? 'refresh' : 'normal'}`;
+  const watchersReady = ensureMinecraftRuntimeChangeWatchers();
+  if (forceRefresh) {
+    minecraftRuntimeChangeGeneration += 1;
+    minecraftPreparedVersionCache.clear();
+  } else if (watchersReady) {
+    const cached = minecraftPreparedVersionCache.get(normalizedVersionId);
+    if (cached && cached.generation === minecraftRuntimeChangeGeneration) return Promise.resolve(cached.result);
+  }
+
+  const existing = minecraftVersionPreparationPromises.get(key);
+  if (existing) return existing;
+
+  const preparation = prepareVersionOnce(normalizedVersionId, versionData, options);
+  minecraftVersionPreparationPromises.set(key, preparation);
+  preparation.then(
+    (result) => {
+      if (minecraftVersionPreparationPromises.get(key) === preparation) minecraftVersionPreparationPromises.delete(key);
+      if (!forceRefresh && watchersReady) {
+        minecraftPreparedVersionCache.set(normalizedVersionId, {
+          result,
+          generation: minecraftRuntimeChangeGeneration
+        });
+      }
+    },
+    () => { if (minecraftVersionPreparationPromises.get(key) === preparation) minecraftVersionPreparationPromises.delete(key); }
+  );
+  return preparation;
+}
+
+async function prepareVersionOnce(versionId, versionData, options = {}) {
   const forceRefresh = Boolean(options.forceRefresh);
   const mergedData = sanitizeVersionData(await mergeInheritedVersion(versionData));
   const versionDir = path.join(DEFAULT_MINECRAFT_DIR, 'versions', versionId);
@@ -2169,7 +2672,7 @@ async function prepareVersion(versionId, versionData, options = {}) {
   // mean reading several gigabytes from disk before Java is even spawned. The
   // complete preparation below still performs the integrity checks on installs
   // and repairs; this fast path only accepts a locally complete runtime layout.
-  if (!forceRefresh && isPreparedVersionReusable(versionId, mergedData, nativesDir)) {
+  if (!forceRefresh && await isPreparedVersionReusable(versionId, mergedData, nativesDir)) {
     return {
       id: versionId,
       data: mergedData,
@@ -2178,11 +2681,15 @@ async function prepareVersion(versionId, versionData, options = {}) {
     };
   }
 
-  const loggingConfigPath = await prepareLoggingConfiguration(mergedData, { force: forceRefresh });
-
-  await ensureVersionJarFiles(versionId, versionData, mergedData, new Set(), { force: forceRefresh });
-  await installLibraries(mergedData, nativesDir, { force: forceRefresh });
-  await downloadAssets(mergedData.assetIndex, { forceIndex: forceRefresh });
+  const preparation = await Promise.allSettled([
+    prepareLoggingConfiguration(mergedData, { force: forceRefresh }),
+    ensureVersionJarFiles(versionId, versionData, mergedData, new Set(), { force: forceRefresh }),
+    installLibraries(mergedData, nativesDir, { force: forceRefresh }),
+    downloadAssets(mergedData.assetIndex, { forceIndex: forceRefresh })
+  ]);
+  const failure = preparation.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  const loggingConfigPath = preparation[0].value;
 
   return {
     id: versionId,
@@ -2200,7 +2707,7 @@ function getExistingLoggingConfigurationPath(versionData) {
   return path.join(DEFAULT_MINECRAFT_DIR, 'assets', 'log_configs', fileId);
 }
 
-function isPreparedVersionReusable(versionId, versionData, nativesDir) {
+async function isPreparedVersionReusable(versionId, versionData, nativesDir) {
   try {
     const classpathEntries = buildClasspath(versionId, versionData)
       .split(path.delimiter)
@@ -2213,7 +2720,7 @@ function isPreparedVersionReusable(versionId, versionData, nativesDir) {
     const assetIndexId = String(versionData?.assetIndex?.id || '').trim();
     if (assetIndexId) {
       const assetIndexPath = path.join(DEFAULT_MINECRAFT_DIR, 'assets', 'indexes', `${assetIndexId}.json`);
-      if (!isAssetIndexComplete(assetIndexPath)) {
+      if (!await isAssetIndexComplete(assetIndexPath)) {
         return false;
       }
     }
@@ -2236,31 +2743,10 @@ function isPreparedVersionReusable(versionId, versionData, nativesDir) {
   }
 }
 
-function isAssetIndexComplete(assetIndexPath) {
-  if (!fs.existsSync(assetIndexPath)) {
-    return false;
-  }
-
-  try {
-    const indexData = JSON.parse(fs.readFileSync(assetIndexPath, 'utf8'));
-    for (const asset of Object.values(indexData.objects || {})) {
-      const hash = String(asset?.hash || '').trim();
-      if (!/^[a-f0-9]{40}$/iu.test(hash)) {
-        return false;
-      }
-      const objectPath = path.join(DEFAULT_MINECRAFT_DIR, 'assets', 'objects', hash.slice(0, 2), hash);
-      if (!fs.existsSync(objectPath)) {
-        return false;
-      }
-      const expectedSize = Number(asset.size || 0);
-      if (expectedSize > 0 && fs.statSync(objectPath).size !== expectedSize) {
-        return false;
-      }
-    }
-    return true;
-  } catch (_error) {
-    return false;
-  }
+async function isAssetIndexComplete(assetIndexPath) {
+  // Asset indexes can contain many thousands of entries. More concurrent stats
+  // shorten the normal warm launch check while still verifying every object.
+  return checkAssetInventory(assetIndexPath, path.join(DEFAULT_MINECRAFT_DIR, 'assets', 'objects'), { concurrency: 32 });
 }
 
 async function ensureVersionJarFiles(versionId, versionData, mergedData, visited = new Set(), options = {}) {
@@ -2295,7 +2781,7 @@ async function ensureVersionJarFiles(versionId, versionData, mergedData, visited
 
   const parentVersionData = await loadVersionData(parentJarVersionId);
   if (!parentVersionData) {
-    throw new Error(`Basis-JAR für ${effectiveVersionId} wurde nicht gefunden.`);
+    throw new Error(`Basis-JAR fÃ¼r ${effectiveVersionId} wurde nicht gefunden.`);
   }
 
   await ensureVersionJarFiles(parentJarVersionId, parentVersionData, parentVersionData, visited, options);
@@ -2489,6 +2975,8 @@ function defaultJvmArguments() {
 }
 
 async function installLibraries(versionData, nativesDir, options = {}) {
+  const downloads = new Map();
+  const nativeArchives = [];
   for (const library of versionData.libraries || []) {
     if (!isLibraryAllowed(library.rules)) {
       continue;
@@ -2497,26 +2985,36 @@ async function installLibraries(versionData, nativesDir, options = {}) {
     const artifactInfo = resolveLibraryArtifact(library);
     if (artifactInfo?.url && artifactInfo.path) {
       const artifactPath = path.join(DEFAULT_MINECRAFT_DIR, 'libraries', artifactInfo.path);
-      await downloadFile(artifactInfo.url, artifactPath, {
+      downloads.set(artifactPath, { url: artifactInfo.url, filePath: artifactPath,
         expectedSha1: String(artifactInfo.sha1 || '').trim(),
         expectedSize: Number(artifactInfo.size || 0),
-        force: Boolean(options.force),
-        allowedHosts: TRUSTED_LIBRARY_DOWNLOAD_HOSTS
+        force: Boolean(options.force), allowedHosts: TRUSTED_LIBRARY_DOWNLOAD_HOSTS
       });
     }
 
     const nativeDownload = resolveNativeDownload(library);
     if (nativeDownload?.url && nativeDownload.path) {
       const archivePath = path.join(DEFAULT_MINECRAFT_DIR, 'libraries', nativeDownload.path);
-      await downloadFile(nativeDownload.url, archivePath, {
+      downloads.set(archivePath, { url: nativeDownload.url, filePath: archivePath,
         expectedSha1: String(nativeDownload.sha1 || '').trim(),
         expectedSize: Number(nativeDownload.size || 0),
-        force: Boolean(options.force),
-        allowedHosts: TRUSTED_LIBRARY_DOWNLOAD_HOSTS
+        force: Boolean(options.force), allowedHosts: TRUSTED_LIBRARY_DOWNLOAD_HOSTS
       });
-      await extractNativeArchive(archivePath, nativesDir, library.extract?.exclude || []);
+      nativeArchives.push({ archivePath, exclude: library.extract?.exclude || [] });
     }
   }
+
+  const jobs = [...downloads.values()];
+  let nextJob = 0;
+  const worker = async () => {
+    while (nextJob < jobs.length) {
+      const job = jobs[nextJob++];
+      await downloadFile(job.url, job.filePath, job);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, () => worker()));
+  // Extract sequentially because native archives can target the same directory.
+  for (const archive of nativeArchives) await extractNativeArchive(archive.archivePath, nativesDir, archive.exclude);
 }
 
 async function downloadAssets(assetIndex, options = {}) {
@@ -2616,44 +3114,37 @@ function resolveNativeDownload(library) {
   return library.downloads?.classifiers?.[classifierKey] || null;
 }
 
-async function extractNativeArchive(archivePath, destinationDir, excludedPrefixes) {
-  const fileBuffer = fs.readFileSync(archivePath);
-  let offset = 0;
-
-  while (offset < fileBuffer.length) {
-    const signature = fileBuffer.readUInt32LE(offset);
-    if (signature !== 0x04034b50) {
-      break;
+async function extractNativeArchive(archivePath, destinationDir, excludedPrefixes = []) {
+  const archive = getZipCentralDirectoryEntries(archivePath);
+  const planned = [];
+  let total = 0;
+  for (const entry of archive.entries) {
+    const name = String(entry.name || '').replace(/\\/g, '/');
+    if (name.endsWith('/') || excludedPrefixes.some(prefix => name.startsWith(prefix))) continue;
+    if (!name || path.isAbsolute(name) || /^[a-z]:/iu.test(name) || name.includes(':') || name.split('/').includes('..')) {
+      throw new Error(`Unsicherer Pfad im Native-Archiv: ${name}`);
     }
-
-    const compressionMethod = fileBuffer.readUInt16LE(offset + 8);
-    const compressedSize = fileBuffer.readUInt32LE(offset + 18);
-    const fileNameLength = fileBuffer.readUInt16LE(offset + 26);
-    const extraLength = fileBuffer.readUInt16LE(offset + 28);
-    const fileName = fileBuffer.slice(offset + 30, offset + 30 + fileNameLength).toString('utf8').replace(/\\/g, '/');
-    const dataStart = offset + 30 + fileNameLength + extraLength;
-    const dataEnd = dataStart + compressedSize;
-    const fileData = fileBuffer.slice(dataStart, dataEnd);
-
-    const unsafeEntry = path.isAbsolute(fileName) || fileName.split('/').includes('..');
-    const shouldSkip = unsafeEntry
-      || fileName.endsWith('/')
-      || excludedPrefixes.some((prefix) => fileName.startsWith(prefix));
-    if (!shouldSkip) {
-      const targetPath = path.join(destinationDir, fileName);
-      if (!isPathInsideDirectory(destinationDir, targetPath)) {
-        offset = dataEnd;
-        continue;
-      }
-      ensureDir(path.dirname(targetPath));
-      if (compressionMethod === 0) {
-        fs.writeFileSync(targetPath, fileData);
-      } else if (compressionMethod === 8) {
-        fs.writeFileSync(targetPath, zlib.inflateRawSync(fileData));
-      }
+    total += entry.uncompressedSize;
+    if (!Number.isSafeInteger(total) || total > 512 * 1024 * 1024 || entry.uncompressedSize > 128 * 1024 * 1024) {
+      throw new Error('Native-Archiv ?berschreitet die erlaubte Entpackgr??e.');
     }
-
-    offset = dataEnd;
+    planned.push({ entry, name });
+  }
+  ensureDir(destinationDir);
+  const root = fs.realpathSync(destinationDir);
+  for (const { entry, name } of planned) {
+    const target = path.resolve(destinationDir, name);
+    if (!isPathInsideDirectory(destinationDir, target)) throw new Error('Native-Ziel liegt au?erhalb des Laufzeitordners.');
+    ensureDir(path.dirname(target));
+    if (!isPathInsideDirectory(root, fs.realpathSync(path.dirname(target))) && fs.realpathSync(path.dirname(target)) !== root) {
+      throw new Error('Native-Ziel verweist au?erhalb des Laufzeitordners.');
+    }
+    const data = readZipEntryBufferFromArchive(archive, entry);
+    if (data.length !== entry.uncompressedSize) throw new Error(`Unvollst?ndiger Native-Eintrag: ${name}`);
+    const temp = `${target}.tmp-${process.pid}`;
+    fs.writeFileSync(temp, data, { flag: 'wx' });
+    try { fs.renameSync(temp, target); }
+    finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
   }
 }
 
@@ -2699,10 +3190,14 @@ function shouldReuseDownloadedFile(destinationPath, options = {}) {
 
 async function downloadFile(url, destinationPath, options = {}) {
   if (shouldReuseDownloadedFile(destinationPath, options)) {
+    logger.info('Reused verified download', { destinationPath });
     return;
   }
 
   ensureDir(path.dirname(destinationPath));
+  let downloadHost = '';
+  try { downloadHost = new URL(url).hostname; } catch (_error) { /* URL validation below reports the error */ }
+  logger.info('Download started', { downloadHost, destinationPath });
   const attempts = Math.max(1, Number(options.retries ?? 2) + 1);
   let lastError = null;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -2712,7 +3207,7 @@ async function downloadFile(url, destinationPath, options = {}) {
     } catch (error) {
       lastError = error;
       logger.warn('Download attempt failed', {
-        url,
+        downloadHost,
         destinationPath,
         attempt,
         attempts,
@@ -2725,7 +3220,7 @@ async function downloadFile(url, destinationPath, options = {}) {
     }
   }
 
-  throw lastError || new Error(`Download fehlgeschlagen für ${url}`);
+  throw lastError || new Error(`Download von ${downloadHost || 'unbekannter Quelle'} fehlgeschlagen.`);
 }
 
 async function downloadFileOnce(url, destinationPath, options = {}, redirectCount = 0) {
@@ -2737,7 +3232,7 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
   }
 
   if (redirectCount > 5) {
-    throw new Error(`Zu viele Weiterleitungen für ${url}`);
+    throw new Error(`Zu viele Weiterleitungen beim Download von ${new URL(url).hostname}.`);
   }
 
   const tempPath = `${destinationPath}.download-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -2770,7 +3265,7 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
 
       if (response.statusCode !== 200) {
         response.resume();
-        const error = new Error(`Download fehlgeschlagen (${response.statusCode}) für ${url}`);
+        const error = new Error(`Download von ${new URL(url).hostname} fehlgeschlagen (${response.statusCode}).`);
         error.statusCode = response.statusCode;
         cleanupAndReject(error);
         return;
@@ -2781,8 +3276,9 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
       const declaredContentLength = Number(response.headers['content-length'] || 0);
       response.on('data', (chunk) => {
         downloadedBytes += chunk.length;
+        BACKGROUND_TASKS.downloadProgress(destinationPath, downloadedBytes, declaredContentLength || Number(options.expectedSize || 0));
         if (maxBytes > 0 && downloadedBytes > maxBytes) {
-          request.destroy(new Error(`Download überschreitet die maximale Größe für ${path.basename(destinationPath)}.`));
+          request.destroy(new Error(`Download Ã¼berschreitet die maximale GrÃ¶ÃŸe fÃ¼r ${path.basename(destinationPath)}.`));
         }
       });
       response.pipe(file);
@@ -2795,7 +3291,7 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
           const requiredSize = expectedSize > 0 ? expectedSize : declaredContentLength;
           if (requiredSize > 0 && downloadedBytes !== requiredSize) {
             settled = true;
-            const error = new Error(`Download unvollständig für ${path.basename(destinationPath)}: erwartet ${requiredSize} Bytes, erhalten ${downloadedBytes}.`);
+            const error = new Error(`Download unvollstÃ¤ndig fÃ¼r ${path.basename(destinationPath)}: erwartet ${requiredSize} Bytes, erhalten ${downloadedBytes}.`);
             fs.unlink(tempPath, () => reject(error));
             return;
           }
@@ -2806,7 +3302,7 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
     });
 
     request.on('timeout', () => {
-      request.destroy(new Error(`Download-Timeout nach ${Number(options.timeoutMs) || 30000}ms für ${url}`));
+      request.destroy(new Error(`Download-Timeout nach ${Number(options.timeoutMs) || 30000}ms bei ${new URL(url).hostname}.`));
     });
     request.on('error', cleanupAndReject);
     file.on('error', cleanupAndReject);
@@ -2814,19 +3310,23 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
 
   const integrity = verifyFileIntegrity(tempPath, getDownloadIntegrityOptions(destinationPath, options));
   if (!integrity.ok) {
-    try {
-      fs.unlinkSync(tempPath);
-    } catch (_error) {
-      // ignore cleanup failure before surfacing the integrity error
-    }
-    throw new Error(`Download-Integrität fehlgeschlagen für ${path.basename(destinationPath)}: ${formatIntegrityIssues(integrity)}`);
+    await fs.promises.unlink(tempPath).catch(() => {});
+    throw new Error(`Download-IntegritÃ¤t fehlgeschlagen fÃ¼r ${path.basename(destinationPath)}: ${formatIntegrityIssues(integrity)}`);
   }
+  logger.info('Downloaded file verified', {
+    destinationPath,
+    size: integrity.size,
+    sha1: integrity.sha1 || '',
+    sha512: integrity.sha512 || ''
+  });
 
+  const replacementPath = `${destinationPath}.replace-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  let previousMoved = false;
   if (fs.existsSync(destinationPath)) {
     if (options.backupExisting) {
       try {
         ROBUSTNESS.createFileBackup(destinationPath, 'before-download-replace', {
-          url,
+          downloadHost: new URL(url).hostname,
           expectedSha1: String(options.expectedSha1 || '').trim().toLowerCase(),
           expectedSha512: String(options.expectedSha512 || '').trim().toLowerCase(),
           expectedSize: Number(options.expectedSize || 0)
@@ -2838,9 +3338,25 @@ async function downloadFileOnce(url, destinationPath, options = {}, redirectCoun
         });
       }
     }
-    fs.unlinkSync(destinationPath);
+    await fs.promises.rename(destinationPath, replacementPath);
+    previousMoved = true;
   }
-  fs.renameSync(tempPath, destinationPath);
+  try {
+    await fs.promises.rename(tempPath, destinationPath);
+  } catch (error) {
+    if (previousMoved) {
+      await fs.promises.rename(replacementPath, destinationPath).catch((restoreError) => {
+        logger.error('Could not restore previous download after atomic install failure', {
+          destinationPath,
+          error: serializeError(restoreError)
+        });
+      });
+    }
+    await fs.promises.unlink(tempPath).catch(() => {});
+    throw error;
+  }
+  if (previousMoved) await fs.promises.unlink(replacementPath).catch(() => {});
+  logger.info('Download completed and installed atomically', { downloadHost: new URL(url).hostname, destinationPath });
 }
 
 function isRetryableDownloadError(error) {
@@ -3034,35 +3550,38 @@ function startMinecraftWindowTitleSync(processId, title, launchLogPath) {
   if (process.platform !== 'win32' || !processId || !windowTitle) {
     return;
   }
+  const readyPath = path.join(CONFIG_DIR, `minecraft-window-${processId}.ready`);
+  const failedPath = `${readyPath}.failed`;
+  try { fs.unlinkSync(readyPath); } catch (_error) {}
+  try { fs.unlinkSync(failedPath); } catch (_error) {}
 
   const script = `
 $targetPid = [int]$env:X_MINECRAFT_WINDOW_PID
 $windowTitle = [string]$env:X_MINECRAFT_WINDOW_TITLE
+$readyPath = [string]$env:X_MINECRAFT_WINDOW_READY_PATH
 if (-not $targetPid -or -not $windowTitle) { exit 0 }
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public static class XLauncherWindowTitle {
-  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SetWindowText(IntPtr hWnd, string text);
 }
 "@
+$iteration = 0
 while ($true) {
   $process = Get-Process -Id $targetPid -ErrorAction SilentlyContinue
   if (-not $process) { break }
-  [XLauncherWindowTitle]::EnumWindows({
-    param([IntPtr]$handle, [IntPtr]$param)
-    [uint32]$windowPid = 0
-    [void][XLauncherWindowTitle]::GetWindowThreadProcessId($handle, [ref]$windowPid)
-    if ($windowPid -eq $targetPid -and [XLauncherWindowTitle]::IsWindowVisible($handle)) {
-      [void][XLauncherWindowTitle]::SetWindowText($handle, $windowTitle)
+  $handle = [IntPtr]$process.MainWindowHandle
+  if ($handle -ne [IntPtr]::Zero -and [XLauncherWindowTitle]::IsWindowVisible($handle) -and -not [XLauncherWindowTitle]::IsIconic($handle)) {
+    if ($readyPath -and -not (Test-Path -LiteralPath $readyPath)) {
+      [System.IO.File]::WriteAllText($readyPath, [DateTime]::UtcNow.ToString('o'))
     }
-    return $true
-  }, [IntPtr]::Zero) | Out-Null
-  Start-Sleep -Milliseconds 1000
+    if ($iteration -eq 0) { [void][XLauncherWindowTitle]::SetWindowText($handle, $windowTitle) }
+  }
+  $iteration = ($iteration + 1) % 10
+  Start-Sleep -Milliseconds 100
 }
 `;
 
@@ -3077,11 +3596,21 @@ while ($true) {
         env: {
           ...process.env,
           X_MINECRAFT_WINDOW_PID: String(processId),
-          X_MINECRAFT_WINDOW_TITLE: windowTitle
+          X_MINECRAFT_WINDOW_TITLE: windowTitle,
+          X_MINECRAFT_WINDOW_READY_PATH: readyPath,
+          X_MINECRAFT_WINDOW_FAILED_PATH: failedPath
         }
       }
     );
+    const markHelperFailed = (error) => {
+      try { fs.writeFileSync(failedPath, error?.message || 'Window detection helper stopped.', 'utf8'); } catch (_error) {}
+    };
+    helper.once('error', markHelperFailed);
+    helper.once('close', (code) => {
+      if (code !== 0 && !fs.existsSync(readyPath)) markHelperFailed(new Error(`PowerShell exited with code ${code}.`));
+    });
     helper.unref();
+    return { readyPath, failedPath };
   } catch (error) {
     try {
       fs.appendFileSync(launchLogPath, `\nFenstertitel-Helfer konnte nicht gestartet werden: ${error.message}\n`, 'utf8');
@@ -3091,57 +3620,167 @@ while ($true) {
   }
 }
 
-function getMinecraftRuntimeStatus() {
-  if (activeMinecraftProcess && activeMinecraftProcess.exitCode === null && !activeMinecraftProcess.killed) {
-    return { state: 'running', running: true, launching: false, pid: activeMinecraftProcess.pid || 0, source: 'launcher' };
-  }
+function getTrackedMinecraftRuntimeStatus() {
+  isMinecraftProcessActive();
+  const instances = [...minecraftProcesses.values()].map(instance => ({
+    profileId: instance.profileId,
+    profileName: instance.profileName,
+    pid: instance.child?.pid || 0,
+    state: instance.state || 'running'
+  }));
+  const reservations = [...minecraftLaunchReservations.values()].map(instance => ({
+    profileId: instance.profileId,
+    profileName: instance.profileName,
+    pid: 0,
+    state: 'launching'
+  }));
+  const running = instances.some(instance => instance.state === 'running');
+  const launching = reservations.length > 0 || instances.some(instance => instance.state === 'launching');
+  return {
+    state: running ? 'running' : launching ? 'launching' : 'idle',
+    running,
+    launching,
+    pid: instances[0]?.pid || 0,
+    instances: [...instances, ...reservations, ...minecraftStoppedInstances],
+    source: 'launcher'
+  };
+}
 
-  if (minecraftLaunchReserved) {
-    return { state: 'launching', running: false, launching: true, pid: 0, source: 'launcher' };
+function getMinecraftRuntimeStatus({ forceRefresh = false } = {}) {
+  const trackedStatus = getTrackedMinecraftRuntimeStatus();
+  if (trackedStatus.running || trackedStatus.launching) return trackedStatus;
+
+  if (minecraftCrashRepairPromise) {
+    return { ...trackedStatus, state: 'repairing', launching: true, repairing: true };
   }
 
   if (process.platform !== 'win32') {
-    return { state: 'idle', running: false, launching: false, pid: 0, source: '' };
+    return { ...trackedStatus, state: 'idle', running: false, launching: false, pid: 0, source: '' };
+  }
+  if (externalMinecraftStatusCache?.status?.running && isProcessIdActive(externalMinecraftStatusCache.status.pid)) {
+    return { ...externalMinecraftStatusCache.status, instances: [...trackedStatus.instances, { ...externalMinecraftStatusCache.status, profileName: 'Minecraft', state: 'running' }] };
+  }
+  if (externalMinecraftStatusCache && Date.now() - externalMinecraftStatusCache.checkedAt < 2000) {
+    const cached = externalMinecraftStatusCache.status;
+    return { ...cached, instances: [...trackedStatus.instances, ...(cached.running ? [{ ...cached, profileName: 'Minecraft', state: 'running' }] : [])] };
   }
 
-  try {
+  void refreshMinecraftRuntimeStatus();
+  const status = externalMinecraftStatusCache?.status || { state: 'idle', running: false, launching: false, pid: 0, source: '' };
+  return { ...status, instances: [...trackedStatus.instances, ...(status.running ? [{ ...status, profileName: 'Minecraft', state: 'running' }] : [])] };
+}
+
+async function refreshMinecraftRuntimeStatus() {
+  const trackedStatus = getTrackedMinecraftRuntimeStatus();
+  if (trackedStatus.running || trackedStatus.launching) return trackedStatus;
+  if (minecraftCrashRepairPromise) return { ...trackedStatus, state: 'repairing', launching: true, repairing: true };
+  if (process.platform !== 'win32') return { state: 'idle', running: false, launching: false, pid: 0, source: '' };
+  if (externalMinecraftStatusCheck) return externalMinecraftStatusCheck;
+
+  externalMinecraftStatusCheck = new Promise(resolve => {
     const script = [
       "$process = Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" |",
-      "Where-Object { $_.CommandLine -match 'net\\.minecraft\\.client\\.main\\.Main|minecraft-launcher.*-launch\\.args' } |",
+      "Where-Object { $_.CommandLine -match 'net\\.minecraft\\.client\\.main\\.Main|-launch\\.args|-Dxlauncher\\.' } |",
       'Select-Object -First 1 ProcessId;',
       'if ($process) { [Console]::Out.Write($process.ProcessId) }'
     ].join(' ');
-    const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 4000
-    }).trim();
-    const pid = Number(output);
-    if (Number.isInteger(pid) && pid > 0) {
-      return { state: 'running', running: true, launching: false, pid, source: 'system' };
-    }
-  } catch (error) {
-    logger.warn('Minecraft process detection failed', { error: serializeError(error) });
-  }
-
-  return { state: 'idle', running: false, launching: false, pid: 0, source: '' };
+    let output = '';
+    let settled = false;
+    const finish = status => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      externalMinecraftStatusCache = { checkedAt: Date.now(), status };
+      resolve(status);
+    };
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']
+    });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.once('error', error => {
+      logger.warn('Minecraft process detection failed', { error: serializeError(error) });
+      finish({ state: 'idle', running: false, launching: false, pid: 0, source: '' });
+    });
+    child.once('close', code => {
+      const pid = Number(output.trim());
+      finish(code === 0 && Number.isInteger(pid) && pid > 0
+        ? { state: 'running', running: true, launching: false, pid, source: 'system' }
+        : { state: 'idle', running: false, launching: false, pid: 0, source: '' });
+    });
+    const timeout = setTimeout(() => {
+      child.kill();
+      finish({ state: 'idle', running: false, launching: false, pid: 0, source: '' });
+    }, 4000);
+  }).finally(() => { externalMinecraftStatusCheck = null; });
+  return externalMinecraftStatusCheck;
 }
 
-async function startMinecraftProcess({ javaPath, versionId, versionData, minecraftDir, gameDir = '', modsDir, profile, nativesDir, launchTitle = '', launchServer = null, activeSkinLaunchConfig = null, sourceWindow = null }) {
-  sendMinecraftLaunchProgress(sourceWindow, 82, 'Java-Prozess wird gestartet');
+async function startMinecraftProcess({ javaPath, versionId, versionData, minecraftDir, gameDir = '', resourcepacksDir = '', modContext = null, modsDir, controlifyJarPath, profile, nativesDir, launchTitle = '', launchServer = null, activeSkinLaunchConfig = null, profileId = '', profileName = '', profileLaunch = false, launchRequestedAt = 0, sourceWindow = null }) {
+  const startProcessAt = process.hrtime.bigint();
+  sendMinecraftLaunchProgress(sourceWindow, 90, 'Java-Prozess wird gestartet');
   const classpath = buildClasspath(versionId, versionData);
+  logMinecraftLaunchStage('build-classpath', startProcessAt, { profileId, versionId, entries: classpath ? classpath.split(path.delimiter).length : 0 });
   const gameAssetsDir = path.join(minecraftDir, 'assets');
   const resolvedGameDir = String(gameDir || minecraftDir).trim() || minecraftDir;
+  if (getComparablePath(resolvedGameDir) !== getComparablePath(DEFAULT_MINECRAFT_DIR)) {
+    try {
+      const syncResult = synchronizeProfileSettings({
+        standardGameDir: DEFAULT_MINECRAFT_DIR,
+        profileGameDir: resolvedGameDir,
+        standardModsDir: getConfiguredStandardModsDir(),
+        profileModsDir: modsDir || path.join(resolvedGameDir, 'mods')
+      });
+      if (syncResult.optionLines || syncResult.configFiles) {
+        logger.info('Default Minecraft settings inherited by profile', {
+          profileDir: resolvedGameDir,
+          optionLines: syncResult.optionLines,
+          configFiles: syncResult.configFiles
+        });
+      }
+    } catch (error) {
+      logger.warn('Could not inherit default Minecraft settings in profile', {
+        profileDir: resolvedGameDir,
+        error: serializeError(error)
+      });
+    }
+  }
+  if (controlifyJarPath) {
+    const schema = findControlifySchema(controlifyJarPath, readZipEntry);
+    const controlifyConfig = prepareControlifyConfig(resolvedGameDir, schema);
+    if (controlifyConfig.changed) logger.info('Controlify config selected for the installed mod build', { profileId, ...controlifyConfig });
+  }
+  const resolvedResourcePacksDir = String(resourcepacksDir || path.join(resolvedGameDir, 'resourcepacks')).trim();
+  await measureMinecraftLaunchStage('restore-resource-pack-selection', () => restoreSelectedResourcePacksFromProfiles(modContext || {
+    gameDir: resolvedGameDir,
+    resourcepacksDir: resolvedResourcePacksDir
+  }), { profileId });
+  let resourcePackVersion = null;
+  for (const jarPath of collectVersionJarPaths(versionId, versionData)) {
+    const embeddedVersion = readZipTextEntry(jarPath, 'version.json');
+    if (!embeddedVersion) continue;
+    const packVersion = JSON.parse(embeddedVersion).pack_version;
+    const major = packVersion?.resource_major ?? packVersion?.resource;
+    if (Number.isInteger(major)) {
+      resourcePackVersion = { major, minor: packVersion.resource_minor || 0 };
+      break;
+    }
+  }
+  prepareSelectedResourcePacksForLaunch(resolvedGameDir, resolvedResourcePacksDir, resourcePackVersion);
   const defaultModsDir = path.join(resolvedGameDir, 'mods');
   const resolvedModsDir = String(modsDir || defaultModsDir).trim() || defaultModsDir;
   const profileSettingsPath = ensureProfileIngameSettingsFile(resolvedModsDir);
   const useExternalModsDir = getComparablePath(defaultModsDir) !== getComparablePath(resolvedModsDir);
-  const launchLogPath = path.join(CONFIG_DIR, 'last-launch.log');
+  const safeProfileId = String(profileId || '').replace(/[^\w.-]+/g, '_');
+  const launchLogPath = path.join(CONFIG_DIR, safeProfileId ? `last-launch-${safeProfileId}.log` : 'last-launch.log');
   const minecraftWindowTitle = normalizeMinecraftWindowTitle(launchTitle) || versionId;
   const quickPlayMultiplayer = launchServer?.host
     ? `${String(launchServer.host)}:${normalizeServerPort(launchServer.port)}`
     : '';
   const quickPlayPath = quickPlayMultiplayer ? createQuickPlayPath(launchServer) : '';
+  const sessionRefreshBridge = profile.userType === 'msa' && profile.accessToken && profile.accessToken !== '0'
+    ? await measureMinecraftLaunchStage('session-refresh-bridge', () => createMinecraftSessionRefreshBridge(), { profileId })
+    : null;
   const argumentFeatures = {
     has_custom_resolution: false,
     has_quick_plays_support: Boolean(quickPlayMultiplayer),
@@ -3189,6 +3828,7 @@ async function startMinecraftProcess({ javaPath, versionId, versionData, minecra
         `-Dxlauncher.skin.model=${activeSkinLaunchConfig.model === 'slim' ? 'slim' : 'classic'}`
       ]
     : [];
+  activeSkinJvmArgs.push(`-Dxlauncher.skin.live.path=${LIVE_SKIN_STATE_FILE}`);
   const activeCapeLaunchConfig = getActiveCapeLaunchConfig(profile.uuid);
   const activeCapeJvmArgs = activeCapeLaunchConfig?.path
     ? [`-Dxlauncher.cape.path=${activeCapeLaunchConfig.path}`, `-Dxlauncher.cape.id=${activeCapeLaunchConfig.id}`]
@@ -3200,25 +3840,25 @@ async function startMinecraftProcess({ javaPath, versionId, versionData, minecra
     'utf8'
   );
   activeCapeJvmArgs.push(`-Dxlauncher.cape.descriptor=${ACTIVE_CAPE_DESCRIPTOR_FILE}`);
+  const sessionRefreshJvmArgs = sessionRefreshBridge
+    ? [`-Dxlauncher.session.refresh.port=${sessionRefreshBridge.port}`, `-Dxlauncher.session.refresh.secret=${sessionRefreshBridge.secret}`]
+    : [];
   activeCapeJvmArgs.push(`-Dxlauncher.cape.uuid=${normalizeMinecraftUuid(profile.uuid)}`);
-  if (COSMETICS_API_URL) activeCapeJvmArgs.push(`-Dxclient.cosmeticsApi=${COSMETICS_API_URL}`);
-  const verifiedAccount = await hasVerifiedMinecraftSession();
+  const verifiedAccount = await measureMinecraftLaunchStage('account-permission-verification', () => hasVerifiedMinecraftSession(), { profileId });
   const verifiedAccountUuid = verifiedAccount ? normalizeMinecraftUuid(profile.uuid) : '';
   const verifiedXClientPermissions = verifiedAccount
-    ? ['xray', 'mobtrack'].filter((moduleId) => ADMIN_DIRECTORY.hasPermission(readAdminDirectory(), profile.uuid, `xclient_${moduleId}`))
+    ? ['adminmenu', 'xray', 'mobtrack'].filter((moduleId) => ADMIN_DIRECTORY.hasPermission(readAdminDirectory(), profile.uuid, `xclient_${moduleId}`))
     : [];
-  const jvmArgSource = [
+  const jvmArgSource = stripSlowStartupJvmDefaults([
     ...(useExternalModsDir ? [`-Dfabric.addMods=${resolvedModsDir}`] : []),
     `-Dxclient.accountUuid=${verifiedAccountUuid}`,
     `-Dxclient.permissions=${verifiedXClientPermissions.join(',')}`,
     ...activeSkinJvmArgs,
     ...activeCapeJvmArgs,
+    ...sessionRefreshJvmArgs,
     ...((versionData.arguments && versionData.arguments['default-user-jvm']) || []),
     ...((versionData.arguments && versionData.arguments.jvm) || defaultJvmArguments())
-  ].filter((argument) => {
-    const value = typeof argument === 'string' ? argument.trim() : '';
-    return value !== '-XX:+AlwaysPreTouch' && !value.startsWith('-Xms');
-  });
+  ]);
 
   const jvmArgs = normalizeArguments(jvmArgSource, placeholderValues);
     const loggingArgs = normalizeArguments(
@@ -3241,14 +3881,29 @@ async function startMinecraftProcess({ javaPath, versionId, versionData, minecra
     }
 
     const allArgs = [...jvmArgs, ...loggingArgs, versionData.mainClass, ...gameArgs];
-    const argFilePath = writeJavaArgumentFile(versionId, allArgs);
+    const removedSlowJvmDefaults = (versionData.arguments?.['default-user-jvm'] || [])
+      .reduce((count, entry) => count + (collectJvmArgumentValues(entry).filter((value) => /^-Xms/iu.test(value.trim()) || /^-XX:\+AlwaysPreTouch$/iu.test(value.trim())).length), 0);
+    logger.info('Minecraft JVM argument set prepared', {
+      profileId,
+      versionId,
+      argumentCount: allArgs.length,
+      removedSlowHeapDefaults: removedSlowJvmDefaults,
+      gc: allArgs.find((argument) => /^-XX:\+Use(?:Z|G)GC$/iu.test(argument)) || 'JVM default'
+    });
+    const argFilePath = writeJavaArgumentFile(versionId, allArgs, profileId);
     fs.writeFileSync(
       launchLogPath,
       `Java: ${javaPath}\nVersion: ${versionId}\nFenstertitel: ${minecraftWindowTitle}\nZeit: ${new Date().toISOString()}\nArgfile: ${argFilePath}\nSpielordner: ${resolvedGameDir}\nMods: ${resolvedModsDir}\nArgumente: ${allArgs.length}\n\nBefehl:\n${javaPath} @${argFilePath}\n\n--- Prozessausgabe ---\n`,
       'utf8'
     );
 
+    // Other launch preparation can synchronize profile settings after the
+    // initial pack preflight. Reconcile once more at the last possible point
+    // so Minecraft receives the saved vanilla resource-pack selection.
+    prepareSelectedResourcePacksForLaunch(resolvedGameDir, resolvedResourcePacksDir, resourcePackVersion);
     const logFd = fs.openSync(launchLogPath, 'a');
+    const spawnStartedAt = process.hrtime.bigint();
+    const resourcePackRelease = isFabricVersionId(versionId) ? createResourcePackRelease(CONFIG_DIR) : null;
     const child = spawn(javaPath, [`@${argFilePath}`], {
       cwd: resolvedGameDir,
       detached: true,
@@ -3256,75 +3911,221 @@ async function startMinecraftProcess({ javaPath, versionId, versionData, minecra
       windowsHide: true,
       env: {
         ...process.env,
-        X_LAUNCHER_PROFILE_SETTINGS_FILE: profileSettingsPath
+        X_LAUNCHER_PROFILE_SETTINGS_FILE: profileSettingsPath,
+        X_LAUNCHER_RESOURCE_PACK_RELEASE_FILE: resourcePackRelease?.requestPath || ''
       }
     });
+    const javaStartedAt = Date.now();
+    logger.info('Minecraft JVM process started', {
+      pid: child.pid || 0,
+      profileId,
+      versionId,
+      clickToJvmMs: launchRequestedAt ? javaStartedAt - launchRequestedAt : null,
+      spawnCallMs: Number(process.hrtime.bigint() - spawnStartedAt) / 1e6
+    });
+    void monitorMinecraftStartupMilestones(child, path.join(resolvedGameDir, 'logs', 'latest.log'), {
+      launchRequestedAt,
+      javaStartedAt,
+      profileId,
+      versionId
+    });
+    if (sessionRefreshBridge) child.once('exit', () => sessionRefreshBridge.server.close());
+    if (resourcePackRelease) {
+      child.once('exit', () => resourcePackRelease.close());
+      child.once('error', () => resourcePackRelease.close());
+    }
 
+    const profileKey = getMinecraftProfileKey(profileId);
+    minecraftProcesses.set(profileKey, {
+      child,
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      versionId,
+      gameDir: resolvedGameDir,
+      resourcePackRelease,
+      state: 'launching'
+    });
     activeMinecraftProcess = child;
     refreshAnonymousPresence();
-    minecraftLaunchReserved = false;
+    releaseMinecraftLaunchReservation(profileId);
     sendMinecraftLifecycleEvent('minecraft-process-created', {
       pid: child.pid,
-      startedAt: new Date().toISOString()
+      startedAt: new Date().toISOString(),
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      profileLaunch
     }, sourceWindow);
     child.unref();
-    startMinecraftWindowTitleSync(child.pid, minecraftWindowTitle, launchLogPath);
-    sendMinecraftLaunchProgress(sourceWindow, 90, 'Minecraft-Fenster wird aufgebaut');
-    const readyResult = await waitForMinecraftReady(child, launchLogPath, resolvedGameDir, logFd);
-    monitorMinecraftExit(child, launchLogPath, resolvedGameDir, sourceWindow);
+    const windowReadyPath = startMinecraftWindowTitleSync(child.pid, minecraftWindowTitle, launchLogPath);
+    sendMinecraftLaunchProgress(sourceWindow, 96, 'Minecraft-Fenster wird aufgebaut');
+    const exitMonitor = monitorMinecraftExit(child, launchLogPath, resolvedGameDir, sourceWindow, versionId, profileId, profileName, profileLaunch);
+    const readyWaitStartedAt = process.hrtime.bigint();
+    const readyResult = await waitForMinecraftReady(child, launchLogPath, resolvedGameDir, logFd, windowReadyPath, {
+      launchRequestedAt,
+      javaStartedAt,
+      profileId,
+      versionId
+    });
+    logMinecraftLaunchStage('minecraft-window-visible', readyWaitStartedAt, {
+      profileId,
+      versionId,
+      clickToWindowMs: launchRequestedAt ? Date.now() - launchRequestedAt : null
+    });
+    exitMonitor.markReadyForCrashRepair();
     sendMinecraftLifecycleEvent('minecraft-started', {
       pid: child.pid,
-      startedAt: new Date().toISOString()
+      startedAt: new Date().toISOString(),
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      profileLaunch
     }, sourceWindow);
   return readyResult;
 }
 
-function monitorMinecraftExit(child, launchLogPath, minecraftDir, sourceWindow = null) {
+function monitorMinecraftExit(child, launchLogPath, minecraftDir, sourceWindow = null, versionId = '', profileId = '', profileName = '', profileLaunch = false) {
   if (!child || child.exitCode !== null) {
-    return;
+    return { markReadyForCrashRepair() {} };
   }
 
+  const crashReportBaseline = getNewestCrashReportInfo(minecraftDir) || { filePath: '', mtimeMs: 0 };
+  let readyForCrashRepair = false;
   child.once('exit', (code, signal) => {
-    if (activeMinecraftProcess === child) {
-      activeMinecraftProcess = null;
-    }
+    const profileKey = getMinecraftProfileKey(profileId);
+    if (minecraftProcesses.get(profileKey)?.child === child) minecraftProcesses.delete(profileKey);
+    if (activeMinecraftProcess === child) activeMinecraftProcess = null;
+    isMinecraftProcessActive();
     refreshAnonymousPresence();
-    if (getLiveLauncherWindows().length === 0) app.quit();
-    minecraftLaunchReserved = false;
+    releaseMinecraftLaunchReservation(profileId);
     sendMinecraftLifecycleEvent('minecraft-closed', {
       pid: child.pid,
       code,
       signal,
-      exitedAt: new Date().toISOString()
+      exitedAt: new Date().toISOString(),
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      profileLaunch
     }, sourceWindow);
+    minecraftStoppedInstances.unshift({
+      pid: child.pid || 0,
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      state: 'stopped',
+      exitedAt: new Date().toISOString()
+    });
+    minecraftStoppedInstances.splice(20);
 
     const latestLogPath = path.join(minecraftDir, 'logs', 'latest.log');
     const exitLabel = signal ? `Signal ${signal}` : `Code ${code ?? 'unbekannt'}`;
     const latestExcerpt = readLaunchLogExcerpt(latestLogPath);
-    try {
-      fs.appendFileSync(
-        launchLogPath,
-        `\n--- Minecraft beendet nach Startfreigabe ---\nZeit: ${new Date().toISOString()}\nExit: ${exitLabel}${latestExcerpt ? `\nLatest.log Ende: ${latestExcerpt}` : ''}\n`,
-        'utf8'
-      );
-    } catch (_error) {
-      // The game has already exited; missing diagnostics should not affect the launcher.
-    } finally {
-      restoreDefaultModsOnce();
-    }
+    void (async () => {
+      try {
+        fs.appendFileSync(
+          launchLogPath,
+          `\n--- Minecraft beendet nach Startfreigabe ---\nZeit: ${new Date().toISOString()}\nExit: ${exitLabel}${latestExcerpt ? `\nLatest.log Ende: ${latestExcerpt}` : ''}\n`,
+          'utf8'
+        );
+      } catch (_error) {
+        // The game has already exited; missing diagnostics should not affect the launcher.
+      }
+
+      if (!readyForCrashRepair) {
+        // waitForMinecraftReady reports early failures to the launch retry flow,
+        // which already performs repair before it starts the next attempt.
+        return;
+      }
+
+      if (isUnexpectedMinecraftExit(code, signal)) {
+        minecraftCrashRepairPromise = repairMinecraftCrashAfterExit({
+          code,
+          signal,
+          minecraftDir,
+          versionId,
+          sourceWindow,
+          crashReportBaseline
+        });
+        try {
+          await minecraftCrashRepairPromise;
+        } finally {
+          minecraftCrashRepairPromise = null;
+        }
+        if (getLiveLauncherWindows().length === 0) app.quit();
+        return;
+      }
+
+      if (getLiveLauncherWindows().length === 0) app.quit();
+    })();
   });
-  child.once('error', () => {
-    if (activeMinecraftProcess === child) {
-      activeMinecraftProcess = null;
-    }
+  child.once('error', (error) => {
+    const profileKey = getMinecraftProfileKey(profileId);
+    if (minecraftProcesses.get(profileKey)?.child === child) minecraftProcesses.delete(profileKey);
+    if (activeMinecraftProcess === child) activeMinecraftProcess = null;
+    isMinecraftProcessActive();
     refreshAnonymousPresence();
-    if (getLiveLauncherWindows().length === 0) app.quit();
-    minecraftLaunchReserved = false;
+    releaseMinecraftLaunchReservation(profileId);
+    sendMinecraftLifecycleEvent('minecraft-closed', {
+      pid: child.pid,
+      code: null,
+      signal: '',
+      error: error?.message || '',
+      exitedAt: new Date().toISOString(),
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      profileLaunch
+    }, sourceWindow);
+    minecraftStoppedInstances.unshift({
+      pid: child.pid || 0,
+      profileId: String(profileId || ''),
+      profileName: String(profileName || 'Launcher-Standard'),
+      state: 'stopped',
+      exitedAt: new Date().toISOString()
+    });
+    minecraftStoppedInstances.splice(20);
   });
+  return {
+    markReadyForCrashRepair() {
+      readyForCrashRepair = true;
+      const instance = minecraftProcesses.get(getMinecraftProfileKey(profileId));
+      if (instance?.child === child) instance.state = 'running';
+    }
+  };
 }
 
 function normalizeArguments(argumentsList, replacements, features = {}) {
   return normalizeArgumentsWithFeatures(argumentsList, replacements, features);
+}
+
+function stripSlowStartupJvmDefaults(argumentsList = []) {
+  const isSlowStartupHeapOption = (value) => typeof value === 'string'
+    && (/^-Xms/iu.test(value.trim()) || /^-XX:\+AlwaysPreTouch$/iu.test(value.trim()));
+  const filtered = [];
+
+  for (const entry of argumentsList) {
+    if (typeof entry === 'string') {
+      if (!isSlowStartupHeapOption(entry)) filtered.push(entry);
+      continue;
+    }
+
+    if (!entry || typeof entry !== 'object' || entry.value === undefined) {
+      filtered.push(entry);
+      continue;
+    }
+
+    const wasArray = Array.isArray(entry.value);
+    const values = wasArray ? entry.value : [entry.value];
+    const retained = values.filter((value) => !isSlowStartupHeapOption(value));
+    if (!retained.length) continue;
+    filtered.push(retained.length === values.length
+      ? entry
+      : { ...entry, value: wasArray ? retained : retained[0] });
+  }
+
+  return filtered;
+}
+
+function collectJvmArgumentValues(entry) {
+  if (typeof entry === 'string') return [entry];
+  if (Array.isArray(entry?.value)) return entry.value.filter((value) => typeof value === 'string');
+  return typeof entry?.value === 'string' ? [entry.value] : [];
 }
 
 function hasQuickPlayMultiplayerArgument(argumentsList = []) {
@@ -3370,9 +4171,12 @@ function normalizeArgumentsWithFeatures(argumentsList, replacements, features) {
   return normalized.filter((value) => value && !value.includes('${'));
 }
 
-function writeJavaArgumentFile(versionId, args) {
+function writeJavaArgumentFile(versionId, args, profileId = '') {
   const safeVersionId = String(versionId || 'minecraft').replace(/[^\w.-]+/g, '_');
-  const argFilePath = path.join(CONFIG_DIR, `${safeVersionId}-launch.args`);
+  const safeProfileId = String(profileId || '').replace(/[^\w.-]+/g, '_');
+  const argFilePath = path.join(CONFIG_DIR, safeProfileId
+    ? `${safeVersionId}-${safeProfileId}-launch.args`
+    : `${safeVersionId}-launch.args`);
   const content = args.map((arg) => formatJavaArgFileArgument(arg)).join('\n');
   fs.writeFileSync(argFilePath, `${content}\n`, 'utf8');
   return argFilePath;
@@ -3389,8 +4193,89 @@ function formatJavaArgFileArgument(arg) {
     .replace(/"/g, '\\"')}"`;
 }
 
-async function waitForMinecraftReady(child, launchLogPath, minecraftDir, logFd) {
+function monitorMinecraftStartupMilestones(child, latestLogPath, context = {}) {
+  const startedAt = Date.now();
+  const milestones = [
+    ['fabric-loader-start', /Loading Minecraft .+ with Fabric Loader/i],
+    ['mod-list-ready', /Loading (\d+) mods?:/i],
+    ['resource-manager-reload', /Reloading ResourceManager:/i],
+    ['sound-engine-ready', /Sound engine started/i],
+    ['intro-finished-main-menu-transition', /\[ReimaginedIntro\].*Intro finished naturally/i]
+  ];
+  const seen = new Set();
+  let readOffset = 0;
+  let unfinishedLine = '';
+  let reading = false;
+  let stopped = false;
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    child.removeListener('exit', stop);
+    child.removeListener('error', stop);
+  };
+
+  const readNewLogData = async () => {
+    if (stopped || reading) return;
+    reading = true;
+    try {
+      const stats = await fs.promises.stat(latestLogPath);
+      if (stats.mtimeMs + 1000 < startedAt) return;
+      if (stats.size < readOffset) {
+        readOffset = 0;
+        unfinishedLine = '';
+      }
+      if (stats.size <= readOffset) return;
+      const byteCount = Math.min(stats.size - readOffset, 1024 * 1024);
+      const buffer = Buffer.allocUnsafe(byteCount);
+      const handle = await fs.promises.open(latestLogPath, 'r');
+      let bytesRead = 0;
+      try {
+        ({ bytesRead } = await handle.read(buffer, 0, byteCount, readOffset));
+      } finally {
+        await handle.close();
+      }
+      if (!bytesRead) return;
+      readOffset += bytesRead;
+      const text = unfinishedLine + buffer.toString('utf8', 0, bytesRead);
+      const lines = text.split(/\r?\n/u);
+      unfinishedLine = lines.pop() || '';
+      for (const line of lines) {
+        for (const [name, pattern] of milestones) {
+          if (seen.has(name)) continue;
+          const match = line.match(pattern);
+          if (!match) continue;
+          seen.add(name);
+          logger.info('Minecraft startup milestone', {
+            milestone: name,
+            elapsedSincePlayMs: context.launchRequestedAt ? Date.now() - context.launchRequestedAt : null,
+            elapsedSinceJvmMs: Date.now() - context.javaStartedAt,
+            modsInProfile: name === 'mod-list-ready' ? Number(match[1]) : undefined,
+            profileId: context.profileId || '',
+            versionId: context.versionId || ''
+          });
+        }
+      }
+    } catch (_error) {
+      // latest.log is created by Minecraft after the process starts.
+    } finally {
+      reading = false;
+    }
+  };
+
+  const timer = setInterval(() => { void readNewLogData(); }, 250);
+  timer.unref?.();
+  child.once('exit', stop);
+  child.once('error', stop);
+  void readNewLogData();
+  return stop;
+}
+
+async function waitForMinecraftReady(child, launchLogPath, minecraftDir, logFd, windowSignal = null, metrics = {}) {
   const launchStartedAt = Date.now();
+  const windowReadyPath = typeof windowSignal === 'string' ? windowSignal : windowSignal?.readyPath || '';
+  const windowFailedPath = typeof windowSignal === 'object' ? windowSignal?.failedPath || '' : '';
   const latestLogPath = path.join(minecraftDir, 'logs', 'latest.log');
   const readyPatterns = [
     /Reloading ResourceManager:/i,
@@ -3414,26 +4299,48 @@ async function waitForMinecraftReady(child, launchLogPath, minecraftDir, logFd) 
 
   try {
     const timeoutAt = Date.now() + 90000;
+    let logReadySeenAt = 0;
     while (Date.now() < timeoutAt) {
       if (childError) {
         throw childError;
       }
 
-      if (hasReadySignal(launchLogPath, readyPatterns, launchStartedAt) || hasReadySignal(latestLogPath, readyPatterns, launchStartedAt)) {
-        return { pid: child.pid, logPath: launchLogPath };
+      if (windowReadyPath && fs.existsSync(windowReadyPath)) {
+        return { pid: child.pid, logPath: launchLogPath, windowVisible: true };
       }
 
-      await delay(1000);
+      const windowDetectionFailed = windowFailedPath && fs.existsSync(windowFailedPath);
+      const logReady = hasReadySignal(launchLogPath, readyPatterns, launchStartedAt)
+        || hasReadySignal(latestLogPath, readyPatterns, launchStartedAt);
+      if (logReady && !logReadySeenAt) logReadySeenAt = Date.now();
+      if (logReady && (!windowReadyPath || windowDetectionFailed || Date.now() - logReadySeenAt >= 1500)) {
+        logger.info('Minecraft launch readiness signal observed', {
+          signal: 'game-log',
+          elapsedSincePlayMs: metrics.launchRequestedAt ? Date.now() - metrics.launchRequestedAt : null,
+          elapsedSinceJvmMs: metrics.javaStartedAt ? Date.now() - metrics.javaStartedAt : null,
+          profileId: metrics.profileId || '',
+          versionId: metrics.versionId || ''
+        });
+        return { pid: child.pid, logPath: launchLogPath, windowVisible: false };
+      }
+
+      await delay(windowReadyPath && !windowDetectionFailed ? 100 : 250);
     }
 
     if (childError) {
       throw childError;
     }
 
-    throw new Error(`Minecraft-Prozess läuft, hat aber innerhalb von 90 Sekunden kein Bereitschaftssignal geliefert. Fortschritt bleibt unter 100 %. Log: ${launchLogPath}`);
+    throw new Error(`Minecraft-Prozess lÃ¤uft, hat aber innerhalb von 90 Sekunden kein Bereitschaftssignal geliefert. Fortschritt bleibt unter 100 %. Log: ${launchLogPath}`);
   } finally {
     child.removeListener('error', onError);
     child.removeListener('exit', onExit);
+    if (windowReadyPath) {
+      try { fs.unlinkSync(windowReadyPath); } catch (_error) {}
+    }
+    if (windowFailedPath) {
+      try { fs.unlinkSync(windowFailedPath); } catch (_error) {}
+    }
     try {
       fs.closeSync(logFd);
     } catch (_error) {
@@ -3559,23 +4466,60 @@ function readLaunchLogExcerpt(logPath) {
   }
 }
 
-function getJavaDetails(preferredRuntimeComponent = '', requiredMajorVersion = 0) {
+async function getJavaDetails(preferredRuntimeComponent = '', requiredMajorVersion = 0) {
   const requiredVersion = Number(requiredMajorVersion) || 0;
-  const candidates = collectJavaCandidates(preferredRuntimeComponent);
+  const cacheKey = `${String(preferredRuntimeComponent || '').trim()}|${requiredVersion}`;
+  const cached = minecraftJavaDetailsCache.get(cacheKey);
+  if (cached) {
+    try {
+      const stats = await fs.promises.stat(cached.path);
+      if (stats.isFile() && stats.size === cached.fileSize && stats.mtimeMs === cached.fileMtimeMs
+          && (!requiredVersion || cached.majorVersion >= requiredVersion)) {
+        return { path: cached.path, majorVersion: cached.majorVersion, rawVersion: cached.rawVersion };
+      }
+    } catch (_error) {
+      // A missing or changed runtime invalidates the in-memory cache.
+    }
+    minecraftJavaDetailsCache.delete(cacheKey);
+  }
+
+  const cacheResult = async (details) => {
+    try {
+      const stats = await fs.promises.stat(details.path);
+      if (stats.isFile()) {
+        minecraftJavaDetailsCache.set(cacheKey, {
+          ...details,
+          fileSize: stats.size,
+          fileMtimeMs: stats.mtimeMs
+        });
+      }
+    } catch (_error) {
+      // Keep the successful version result, but re-check the runtime next time.
+    }
+    return details;
+  };
+
+  // Try Minecraft's bundled runtime and explicit JAVA_HOME first. Avoid the
+  // broad system search on the common path; it can enumerate many directories.
+  const preferredCandidates = await collectJavaCandidates(preferredRuntimeComponent, { fastOnly: true });
+  const candidates = [...preferredCandidates];
   const checked = [];
   const failed = [];
 
-  for (const binary of candidates) {
-    if (!binary || !fs.existsSync(binary)) {
-      continue;
-    }
-
+  const inspected = new Set();
+  const inspect = async (binary) => {
+    inspected.add(process.platform === 'win32' ? binary.toLowerCase() : binary);
     try {
-      const versionOutput = readJavaVersionOutput(binary);
+      const versionOutput = await readJavaVersionOutput(binary);
       const majorVersion = parseJavaMajorVersion(versionOutput);
       if (!majorVersion) {
         failed.push({ binary, reason: versionOutput.trim() });
-        continue;
+        return null;
+      }
+      const architecture = parseJavaArchitecture(versionOutput);
+      if (process.arch === 'x64' && architecture === 32) {
+        failed.push({ binary, reason: '32-bit Java cannot load this launcher 64-bit native libraries.' });
+        return null;
       }
 
       checked.push({
@@ -3583,34 +4527,59 @@ function getJavaDetails(preferredRuntimeComponent = '', requiredMajorVersion = 0
         majorVersion,
         rawVersion: versionOutput.trim()
       });
+      if (!requiredVersion || majorVersion >= requiredVersion) return await cacheResult(checked[checked.length - 1]);
     } catch (error) {
       failed.push({ binary, reason: error.message });
     }
+    return null;
+  };
+  for (const binary of candidates) {
+    const compatible = await inspect(binary);
+    if (compatible) return compatible;
+  }
+
+  // Only enumerate PATH and common installation folders when the bundled and
+  // explicitly configured runtimes are missing or incompatible.
+  const fallbackCandidates = await collectJavaCandidates(preferredRuntimeComponent);
+  for (const binary of fallbackCandidates) {
+    const key = process.platform === 'win32' ? binary.toLowerCase() : binary;
+    if (inspected.has(key)) continue;
+    const compatible = await inspect(binary);
+    if (compatible) return compatible;
   }
 
   const compatible = checked.find((entry) => !requiredVersion || entry.majorVersion >= requiredVersion);
   if (compatible) {
-    return compatible;
+    return cacheResult(compatible);
   }
 
   if (checked.length) {
     const best = [...checked].sort((left, right) => right.majorVersion - left.majorVersion)[0];
     if (requiredVersion) {
-      throw new Error(`Java ${requiredVersion} wird benötigt, gefunden wurde Java ${best.majorVersion} (${best.path}). Bitte installiere Java ${requiredVersion} oder neuer.`);
+      throw Object.assign(new Error('Java ' + requiredVersion + ' or newer is required; Java ' + best.majorVersion + ' was found at ' + best.path + '. Install a compatible Java runtime or select a Minecraft version that supports it.'), { code: 'JAVA_VERSION_UNSUPPORTED' });
     }
-    return best;
+    return cacheResult(best);
   }
 
   if (failed.length) {
     const detail = failed[0].reason ? ` Ausgabe: ${failed[0].reason}` : '';
-    throw new Error(`Java-Version konnte nicht erkannt werden.${detail}`);
+    throw Object.assign(new Error('Java version could not be detected.' + detail), { code: 'JAVA_RUNTIME_INVALID' });
   }
 
-  throw new Error('Java wurde nicht gefunden. Bitte installiere Java 21 oder setze JAVA_HOME.');
+  throw Object.assign(new Error('A compatible Java runtime was not found. Install Java ' + (requiredVersion || 21) + ' or newer, or set JAVA_HOME.'), { code: 'JAVA_RUNTIME_NOT_FOUND' });
 }
 
-function collectJavaCandidates(preferredRuntimeComponent = '') {
-  const candidates = [];
+function parseJavaArchitecture(versionOutput) {
+  const model = String(versionOutput || '').match(/sun\.arch\.data\.model\s*=\s*(32|64)/iu)?.[1];
+  if (model) return Number(model);
+  const arch = String(versionOutput || '').match(/os\.arch\s*=\s*([^\s]+)/iu)?.[1]?.toLowerCase();
+  if (arch && /^(?:x86|i[3-6]86|arm32)$/u.test(arch)) return 32;
+  if (arch && /^(?:amd64|x86_64|aarch64|arm64)$/u.test(arch)) return 64;
+  return 0;
+}
+
+async function collectJavaCandidates(preferredRuntimeComponent = '', options = {}) {
+  const candidates = getBundledMinecraftJava(preferredRuntimeComponent);
   const addCandidate = (candidate) => {
     const normalized = String(candidate || '').trim();
     if (!normalized) {
@@ -3620,25 +4589,15 @@ function collectJavaCandidates(preferredRuntimeComponent = '') {
     candidates.push(normalized);
   };
 
-  addCandidate(getBundledMinecraftJava(preferredRuntimeComponent));
-
   const javaHome = process.env.JAVA_HOME;
   if (javaHome) {
     addCandidate(path.join(javaHome, 'bin', 'java.exe'));
     addCandidate(path.join(javaHome, 'bin', 'javaw.exe'));
   }
+  if (options.fastOnly) return candidates;
 
-  for (const binaryName of ['java', 'javaw']) {
-    try {
-      const binaries = execFileSync('where', [binaryName], { encoding: 'utf8' })
-        .split(/\r?\n/)
-        .map((entry) => entry.trim())
-        .filter(Boolean);
-      binaries.forEach(addCandidate);
-    } catch (_error) {
-      // ignore
-    }
-  }
+  const pathResults = await Promise.all(['java.exe', 'javaw.exe'].map((binaryName) => findOnPath(binaryName)));
+  pathResults.flat().forEach(addCandidate);
 
   const commonRoots = [
     process.env.ProgramFiles,
@@ -3647,7 +4606,7 @@ function collectJavaCandidates(preferredRuntimeComponent = '') {
   ];
 
   for (const root of commonRoots) {
-    collectJavaCandidatesFromRoot(root).forEach(addCandidate);
+    (await collectJavaCandidatesFromRoot(root)).forEach(addCandidate);
   }
 
   const seen = new Set();
@@ -3661,11 +4620,9 @@ function collectJavaCandidates(preferredRuntimeComponent = '') {
   });
 }
 
-function collectJavaCandidatesFromRoot(rootDir) {
+async function collectJavaCandidatesFromRoot(rootDir) {
   const root = String(rootDir || '').trim();
-  if (!root || !fs.existsSync(root)) {
-    return [];
-  }
+  if (!root) return [];
 
   const candidates = [];
   const queue = [{ dir: root, depth: 0 }];
@@ -3675,10 +4632,10 @@ function collectJavaCandidatesFromRoot(rootDir) {
     const current = queue.shift();
     const javaPath = path.join(current.dir, 'bin', 'java.exe');
     const javawPath = path.join(current.dir, 'bin', 'javaw.exe');
-    if (fs.existsSync(javaPath)) {
+    if (await fileExistsAsync(javaPath)) {
       candidates.push(javaPath);
     }
-    if (fs.existsSync(javawPath)) {
+    if (await fileExistsAsync(javawPath)) {
       candidates.push(javawPath);
     }
 
@@ -3688,7 +4645,7 @@ function collectJavaCandidatesFromRoot(rootDir) {
 
     let entries = [];
     try {
-      entries = fs.readdirSync(current.dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(current.dir, { withFileTypes: true });
     } catch (_error) {
       continue;
     }
@@ -3709,51 +4666,67 @@ function collectJavaCandidatesFromRoot(rootDir) {
 }
 
 function getBundledMinecraftJava(preferredRuntimeComponent = '') {
-  const runtimeBase = path.join(
-    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
-    'Packages',
-    'Microsoft.4297127D64EC6_8wekyb3d8bbwe',
-    'LocalCache',
-    'Local',
-    'runtime'
-  );
-
-  if (!fs.existsSync(runtimeBase)) {
-    return null;
-  }
-
-  const runtimeDirs = fs.readdirSync(runtimeBase, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name);
-
-  const ordered = [
-    ...(preferredRuntimeComponent ? [preferredRuntimeComponent] : []),
-    ...runtimeDirs.filter((name) => name !== preferredRuntimeComponent)
+  const runtimeBases = [
+    path.join(DEFAULT_MINECRAFT_DIR, 'runtime'),
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Packages',
+      'Microsoft.4297127D64EC6_8wekyb3d8bbwe', 'LocalCache', 'Local', 'runtime')
   ];
-
-  for (const runtimeName of ordered) {
-    const javaPath = path.join(runtimeBase, runtimeName, 'windows-x64', runtimeName, 'bin', 'java.exe');
-    if (fs.existsSync(javaPath)) {
-      return javaPath;
+  const candidates = [];
+  for (const runtimeBase of runtimeBases) {
+    let runtimeNames = [];
+    try {
+      runtimeNames = fs.readdirSync(runtimeBase, { withFileTypes: true })
+        .filter(entry => entry.isDirectory()).map(entry => entry.name);
+    } catch { continue; }
+    const ordered = [...new Set([preferredRuntimeComponent, ...runtimeNames].filter(Boolean))];
+    for (const runtimeName of ordered) {
+      candidates.push(
+        path.join(runtimeBase, runtimeName, 'windows-x64', runtimeName, 'bin', 'java.exe'),
+        path.join(runtimeBase, runtimeName, 'windows-x64', 'bin', 'java.exe'),
+        path.join(runtimeBase, runtimeName, 'bin', 'java.exe')
+      );
     }
   }
-
-  return null;
+  return candidates.filter((candidate, index) => candidates.indexOf(candidate) === index && fs.existsSync(candidate));
 }
 
-function readJavaVersionOutput(binary) {
-  const result = spawnSync(binary, ['-version'], {
-    encoding: 'utf8',
-    windowsHide: true
+async function findOnPath(binaryName) {
+  if (process.platform !== 'win32') return [];
+  return new Promise(resolve => {
+    const child = spawn('where.exe', [binaryName], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let output = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => { output += chunk; });
+    const timeout = setTimeout(() => { child.kill(); resolve([]); }, 2000);
+    child.once('error', () => { clearTimeout(timeout); resolve([]); });
+    child.once('close', code => {
+      clearTimeout(timeout);
+      resolve(code === 0 ? output.split(/\r?\n/).map(value => value.trim()).filter(Boolean) : []);
+    });
   });
+}
 
-  if (result.error) {
-    throw result.error;
-  }
+async function fileExistsAsync(filePath) {
+  try { await fs.promises.access(filePath, fs.constants.F_OK); return true; } catch { return false; }
+}
 
-  const stdout = result.stdout ? String(result.stdout) : '';
-  const stderr = result.stderr ? String(result.stderr) : '';
-  return `${stdout}\n${stderr}`.trim();
+async function readJavaVersionOutput(binary) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, ['-XshowSettings:properties', '-version'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const timeout = setTimeout(() => { child.kill(); reject(new Error('Java version check timed out.')); }, 5000);
+    child.once('error', error => { clearTimeout(timeout); reject(error); });
+    child.once('close', code => {
+      clearTimeout(timeout);
+      const output = `${stdout}\n${stderr}`.trim();
+      if (!output) reject(new Error(`Java exited with code ${code}.`));
+      else resolve(output);
+    });
+  });
 }
 
 function parseJavaMajorVersion(versionOutput) {
@@ -3814,30 +4787,37 @@ function normalizeMinecraftWindowTitle(title) {
 }
 
 function getLaunchProfileWindowTitle(modContext = getActiveModContext()) {
-  if (modContext?.type === 'pack') {
-    return normalizeMinecraftWindowTitle(modContext.name) || 'Profil';
-  }
-
-  return 'Launcher-Standard';
+  const minecraftVersion = String(
+    modContext?.minecraftVersion
+    || getMinecraftVersionName(modContext?.versionId)
+    || ''
+  ).trim();
+  return normalizeMinecraftWindowTitle(`X Launcher${minecraftVersion ? ` ${minecraftVersion}` : ''}`);
 }
 
 function getStandardModContext(versionId = getSelectedVersionId()) {
   const resolvedVersionId = String(versionId || getSelectedVersionId()).trim();
+  const fabricVersion = parseFabricVersionId(resolvedVersionId);
+  const runtimeDependencyArchives = fabricVersion
+    ? [path.join(DEFAULT_MINECRAFT_DIR, 'libraries', 'net', 'fabricmc', 'fabric-loader', fabricVersion.loaderVersion, `fabric-loader-${fabricVersion.loaderVersion}.jar`)]
+    : [];
   return {
     type: 'global',
     name: 'Launcher-Standard',
     packId: '',
     versionId: resolvedVersionId,
     minecraftVersion: getMinecraftVersionName(resolvedVersionId),
-    loader: 'fabric',
-    loaderVersion: getFabricLoaderVersion(resolvedVersionId),
+    loader: fabricVersion ? 'fabric' : 'vanilla',
+    loaderVersion: fabricVersion?.loaderVersion || '',
     gameDir: DEFAULT_MINECRAFT_DIR,
     modsDir: getConfiguredStandardModsDir(),
     resourcepacksDir: RESOURCEPACKS_DIR,
     shaderpacksDir: SHADERPACKS_DIR,
     disabledModsDir: path.join(CONFIG_DIR, DISABLED_MODS_DIR_NAME),
+    hiddenModsBackupDir: path.join(BACKUP_DIR, sanitizePathSegment(getMinecraftVersionName(resolvedVersionId) || resolvedVersionId), 'hidden-mods'),
     stateFile: MODS_STATE_FILE,
-    libraryDir: MODS_LIBRARY_DIR
+    libraryDir: MODS_LIBRARY_DIR,
+    runtimeDependencyArchives
   };
 }
 
@@ -3846,69 +4826,30 @@ function getPackModContext(pack) {
   const modsDir = pack.modsDir || path.join(packDir, 'mods');
   const resourcepacksDir = pack.resourcepacksDir || path.join(packDir, 'resourcepacks');
   const shaderpacksDir = pack.shaderpacksDir || path.join(packDir, 'shaderpacks');
+  const fabricVersion = parseFabricVersionId(pack.versionId);
+  const runtimeDependencyArchives = fabricVersion
+    ? [path.join(DEFAULT_MINECRAFT_DIR, 'libraries', 'net', 'fabricmc', 'fabric-loader', fabricVersion.loaderVersion, `fabric-loader-${fabricVersion.loaderVersion}.jar`)]
+    : [];
   return {
     type: 'pack',
     name: pack.name,
     packId: pack.id,
     versionId: pack.versionId,
     minecraftVersion: getMinecraftVersionName(pack.versionId),
-    loader: 'fabric',
-    loaderVersion: getFabricLoaderVersion(pack.versionId),
+    loader: fabricVersion ? 'fabric' : 'vanilla',
+    loaderVersion: fabricVersion?.loaderVersion || '',
+    installStandardMods: Boolean(pack.installStandardMods),
+    installXClientPerformance: Boolean(pack.installXClientPerformance),
     gameDir: packDir,
     modsDir,
     resourcepacksDir,
     shaderpacksDir,
     disabledModsDir: path.join(packDir, DISABLED_MODS_DIR_NAME),
+    hiddenModsBackupDir: path.join(packDir, 'backup', sanitizePathSegment(getMinecraftVersionName(pack.versionId) || pack.versionId), 'hidden-mods'),
     stateFile: path.join(packDir, 'mods-state.json'),
-    libraryDir: path.join(packDir, 'mods-library')
+    libraryDir: path.join(packDir, 'mods-library'),
+    runtimeDependencyArchives
   };
-}
-
-function repairInstalledBundledMods() {
-  const contexts = [];
-  const selectedVersionId = getSelectedVersionId();
-  if (selectedVersionId) {
-    contexts.push(getStandardModContext(selectedVersionId));
-  }
-
-  for (const modContext of contexts) {
-    if (!modContext.minecraftVersion || !fs.existsSync(modContext.modsDir)) {
-      continue;
-    }
-
-    try {
-      ensureModsState(modContext);
-      ensureBundledRequiredModsForContext(modContext, modContext.minecraftVersion);
-    } catch (_error) {
-      // Keep startup resilient; launch-time sync will surface warnings.
-    }
-
-    const state = readModsState(modContext);
-    const disabledProjects = new Set(state.disabledProjects || []);
-    for (const requiredMod of REQUIRED_BUNDLED_MODS) {
-      if (disabledProjects.has(requiredMod.projectId)) {
-        continue;
-      }
-
-      const assetPath = getRequiredBundledModAssetPath(requiredMod, modContext.minecraftVersion);
-      if (!assetPath || !fs.existsSync(assetPath)) {
-        continue;
-      }
-
-      const targetPath = path.join(modContext.modsDir, getRequiredBundledModFileName(requiredMod, modContext.minecraftVersion));
-      if (!isPathInsideDirectory(modContext.modsDir, targetPath) || !fs.existsSync(targetPath)) {
-        continue;
-      }
-
-      try {
-        if (getFileSha1(assetPath) !== getFileSha1(targetPath)) {
-          fs.copyFileSync(assetPath, targetPath);
-        }
-      } catch (_error) {
-        // The regular mod sync can still repair this before launch.
-      }
-    }
-  }
 }
 
 function getFileSha1(filePath) {
@@ -4376,12 +5317,12 @@ function isRequiredBundledModCompatible(requiredMod, minecraftVersion) {
 }
 
 /**
- * Keeps an X Client build from ever reaching Fabric with the wrong game version.
+ * Keeps an X Launcher build from ever reaching Fabric with the wrong game version.
  * This also catches manually copied or stale JARs that are not tracked in
  * activeSync. Incompatible files are moved to the profile's recoverable
  * disabled-mod directory before the normal managed-mod sync runs.
  */
-function disableIncompatibleXClientFiles(modContext, minecraftVersion) {
+async function disableIncompatibleXClientFiles(modContext, minecraftVersion) {
   const normalizedMinecraftVersion = String(minecraftVersion || '').trim();
   const warnings = [];
   if (!normalizedMinecraftVersion || !fs.existsSync(modContext?.modsDir || '')) {
@@ -4399,7 +5340,7 @@ function disableIncompatibleXClientFiles(modContext, minecraftVersion) {
     }
 
     const manifestInfo = readFabricModManifest(filePath);
-    if (String(manifestInfo?.manifest?.id || '').trim().toLowerCase() !== 'x-client') {
+    if (!['x-client', 'x-launcher-menu'].includes(String(manifestInfo?.manifest?.id || '').trim().toLowerCase())) {
       continue;
     }
 
@@ -4410,16 +5351,16 @@ function disableIncompatibleXClientFiles(modContext, minecraftVersion) {
 
     const requirement = String(compatibility.requirement || '').trim() || 'unbekannt';
     const disabledPath = disableUnmanagedStandardModFile(filePath, modContext, {
-      reason: `X Client wurde automatisch deaktiviert, weil diese JAR nicht zu Minecraft ${normalizedMinecraftVersion} passt.`,
+      reason: `X Launcher wurde automatisch deaktiviert, weil diese JAR nicht zu Minecraft ${normalizedMinecraftVersion} passt.`,
       technicalEvidence: `fabric.mod.json depends.minecraft=${requirement}`
     });
     if (!disabledPath) {
-      warnings.push(`X Client: Die inkompatible Datei ${fileName} konnte nicht deaktiviert werden.`);
+      warnings.push(`X Launcher: Die inkompatible Datei ${fileName} konnte nicht deaktiviert werden.`);
       continue;
     }
 
-    warnings.push(`X Client: ${fileName} wurde für Minecraft ${normalizedMinecraftVersion} automatisch deaktiviert.`);
-    logger.warn('Incompatible X Client build auto-disabled', {
+    warnings.push(`X Launcher: ${fileName} wurde fÃ¼r Minecraft ${normalizedMinecraftVersion} automatisch deaktiviert.`);
+    logger.warn('Incompatible X Launcher build auto-disabled', {
       fileName,
       minecraftVersion: normalizedMinecraftVersion,
       requirement,
@@ -4427,6 +5368,22 @@ function disableIncompatibleXClientFiles(modContext, minecraftVersion) {
     });
   }
 
+  try {
+    const result = await nativeBackgroundService.request('reconcile-x-client', {
+      modsDir: modContext.modsDir,
+      disabledDir: getDisabledModsDir(modContext),
+      minecraftVersion: normalizedMinecraftVersion,
+      loader: String(modContext.loader || 'fabric')
+    });
+    const duplicateCount = Array.isArray(result?.duplicates) ? result.duplicates.length : 0;
+    const disabledCount = Array.isArray(result?.disabled) ? result.disabled.length : 0;
+    if (duplicateCount) warnings.push(`X Client: ${duplicateCount} duplicate file${duplicateCount === 1 ? '' : 's'} disabled.`);
+    if (String(modContext.loader || '').toLowerCase() === 'vanilla' && disabledCount) {
+      warnings.push(`${disabledCount} Fabric mod${disabledCount === 1 ? '' : 's'} disabled for Vanilla Minecraft.`);
+    }
+  } catch (error) {
+    logger.warn('Rust X Client reconciliation failed.', { minecraftVersion: normalizedMinecraftVersion, error: error.message });
+  }
   return warnings;
 }
 
@@ -4448,6 +5405,10 @@ function getRequiredBundledModSupportedVersions(requiredMod) {
 }
 
 function readZipTextEntry(zipPath, entryName) {
+  const nativeEntry = nativeFileLoader.getEntry(zipPath, entryName);
+  if (nativeEntry !== undefined) return nativeEntry.toString('utf8');
+  const entry = readZipEntry(zipPath, entryName);
+  if (entry !== undefined) return entry ? entry.toString('utf8') : '';
   const buffer = fs.readFileSync(zipPath);
   const normalizedEntryName = String(entryName || '').replace(/\\/g, '/');
   const minimumEndRecordSize = 22;
@@ -4523,7 +5484,7 @@ function getZipCentralDirectoryEntriesFromBuffer(buffer) {
   }
 
   if (endRecordOffset < 0) {
-    throw new Error('ZIP-Datei ist beschädigt oder unvollständig.');
+    throw new Error('ZIP-Datei ist beschÃ¤digt oder unvollstÃ¤ndig.');
   }
 
   const centralDirectorySize = buffer.readUInt32LE(endRecordOffset + 12);

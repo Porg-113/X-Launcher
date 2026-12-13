@@ -7,17 +7,16 @@ const { spawnSync } = require('child_process');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const BUILD_DIR = path.join(PROJECT_ROOT, 'build', 'x-launcher-menu');
-const OUTPUT_DIR = path.join(PROJECT_ROOT, 'assets', 'required-mods');
-const MINECRAFT_DIR = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), '.minecraft');
+const OUTPUT_DIR = path.resolve(process.env.X_LAUNCHER_MOD_OUTPUT_DIR || path.join(PROJECT_ROOT, 'assets', 'required-mods'));
+const PUBLIC_RELEASE_BUILD = process.argv.includes('--public-release');
+const MINECRAFT_DIR = process.env.MINECRAFT_HOME || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), '.minecraft');
 const LIBRARIES_DIR = path.join(MINECRAFT_DIR, 'libraries');
 const VERSIONS_DIR = path.join(MINECRAFT_DIR, 'versions');
-const MOD_VERSION = '1.0.159';
+const MOD_VERSION = '1.0.227';
 const MOD_ICON_SOURCE = path.join(PROJECT_ROOT, 'icons', 'icon.png');
 const MOD_MENU_BACKGROUND_SOURCE = path.join(PROJECT_ROOT, 'assets', 'x-client', 'menu-blur.png');
 const MOD_FAVORITE_ICON_SOURCE = path.join(PROJECT_ROOT, 'assets', 'x-client', 'icons', 'favorite-star.png');
 const MOD_PICTURES_ICON_SOURCE = path.join(PROJECT_ROOT, 'assets', 'x-client', 'icons', 'pictures-square.png');
-const MOD_KEY_SOUND_SOURCE = path.join(PROJECT_ROOT, 'assets', 'sounds', 'typersguild');
-const FFMPEG_PATH = path.join(PROJECT_ROOT, 'build', 'ffmpeg-tool', 'package', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
 
 function ensureDir(targetPath) {
   fs.mkdirSync(targetPath, { recursive: true });
@@ -85,14 +84,18 @@ function mavenNameToPath(name) {
 function resolveLibraryJar(library) {
   const artifactPath = library?.downloads?.artifact?.path;
   if (artifactPath) {
-    return path.join(LIBRARIES_DIR, artifactPath);
+    const localPath = path.join(LIBRARIES_DIR, artifactPath);
+    if (fs.existsSync(localPath)) return localPath;
+    return path.join(PROJECT_ROOT, 'mods', 'x-client-performance', 'build', 'ports', '26.4', 'libraries', artifactPath);
   }
   return mavenNameToPath(library?.name);
 }
 
 function getVersionClasspath(versionId) {
   const versionJsonPath = path.join(VERSIONS_DIR, versionId, `${versionId}.json`);
-  const versionJarPath = path.join(VERSIONS_DIR, versionId, `${versionId}.jar`);
+  const localVersionJarPath = path.join(VERSIONS_DIR, versionId, `${versionId}.jar`);
+  const preparedVersionJarPath = path.join(PROJECT_ROOT, 'mods', 'x-client-performance', 'build', 'ports', versionId, 'client.jar');
+  const versionJarPath = fs.existsSync(localVersionJarPath) ? localVersionJarPath : preparedVersionJarPath;
   if (!fs.existsSync(versionJsonPath) || !fs.existsSync(versionJarPath)) {
     throw new Error(`Minecraft ${versionId} is not installed in ${VERSIONS_DIR}`);
   }
@@ -174,17 +177,24 @@ function compileJavaFromSourceDirs(sourceDirs, classDir, classpath = []) {
   run('javac', args);
 }
 
-function getFabricApiClasspath(workDir) {
+function getFabricApiClasspath(workDir, minecraftVersion) {
   const modsDir = path.join(MINECRAFT_DIR, 'mods');
-  const fabricApi = fs.existsSync(modsDir)
-    ? fs.readdirSync(modsDir).filter((name) => /^fabric-api-.*26\.2.*\.jar$/i.test(name)).sort().pop()
-    : '';
-  if (!fabricApi) {
-    throw new Error('Fabric API for Minecraft 26.2 is not installed.');
+  const cacheDir = path.join(BUILD_DIR, 'fabric-api-cache');
+  const fabricApiPath = [modsDir, cacheDir]
+    .flatMap((directory) => fs.existsSync(directory)
+      ? fs.readdirSync(directory)
+        .filter((name) => name.startsWith('fabric-api-') && name.endsWith(`+${minecraftVersion}.jar`))
+        .sort()
+        .reverse()
+        .map((name) => path.join(directory, name))
+      : [])
+    .shift();
+  if (!fabricApiPath) {
+    throw new Error(`Fabric API for Minecraft ${minecraftVersion} is not installed.`);
   }
   const dependencyDir = path.join(workDir, 'fabric-api-dependencies');
   ensureDir(dependencyDir);
-  run('jar', ['--extract', '--file', path.join(modsDir, fabricApi)], { cwd: dependencyDir });
+  run('jar', ['--extract', '--file', fabricApiPath], { cwd: dependencyDir });
   return collectFiles(path.join(dependencyDir, 'META-INF', 'jars'), '.jar');
 }
 
@@ -202,17 +212,15 @@ function manifestFor(dependsMinecraft, entrypointClass) {
     schemaVersion: 1,
     id: 'x-client',
     version: MOD_VERSION,
-    name: 'X Client',
-    description: 'X Client menu with server-authorized admin tools.',
-    authors: ['X Client'],
+    name: 'X Client Mod',
+    authors: ['X Launcher'],
     icon: 'assets/x-client/icon.png',
     environment: '*',
     entrypoints: {
-      main: ['dev.xlauncher.client.XAdminFlightServer'],
       client: [entrypointClass]
     },
     mixins: [
-      'x-client.mixins.json'
+      'x-client.mixins.json', 'x-client-freecam.mixins.json'
     ],
     depends: {
       fabricloader: '>=0.18.0',
@@ -226,51 +234,71 @@ function manifestFor(dependsMinecraft, entrypointClass) {
 }
 
 function writeCommonResources(resourcesDir, dependsMinecraft, entrypointClass) {
+  writeFile(path.join(resourcesDir, 'Freecam.LICENSE'), fs.readFileSync(path.join(PROJECT_ROOT, 'assets', 'licenses', 'Freecam.LICENSE'), 'utf8'));
   writeFile(path.join(resourcesDir, 'fabric.mod.json'), manifestFor(dependsMinecraft, entrypointClass));
+  writeFile(path.join(resourcesDir, 'x-client-freecam.mixins.json'), JSON.stringify({
+    required: true,
+    package: 'dev.xlauncher.client.freecam.mixins',
+    compatibilityLevel: 'JAVA_21',
+    client: ['EntityMixin', 'LocalPlayerMixin', 'CameraMixin', 'BlockStateBaseMixin', 'GameRendererMixin', 'MinecraftMixin'],
+    injectors: { defaultRequire: 1 }
+  }, null, 2));
   writeFile(path.join(resourcesDir, 'x-client.mixins.json'), `${JSON.stringify({
     required: false,
     package: 'dev.xlauncher.client.mixin',
     compatibilityLevel: 'JAVA_21',
     client: [
-      'XLauncherGammaValidationMixin',
       'XLauncherFullbrightMixin',
-      'XLauncherLightmapStateMixin',
-      'XLauncherClientNightVisionMixin',
+      ...(dependsMinecraft === '26.4' ? [] : ['XLauncherLiquidFogMixin', 'XLauncherLiquidOverlayMixin']),
+      'XLauncherItemScaleMixin',
       'XLauncherTimerScreenMixin',
+      'XClientInventoryLockMixin',
+      'XClientSlotLockIconMixin',
+      'XClientWorldVisualMixin',
+      'XClientWorldClockMixin',
       'XLauncherLoginDisconnectMixin',
-      'XLauncherPlayDisconnectMixin',
       'XLauncherTitleCopyrightMixin',
       'XLauncherBlockOutlineMixin',
       'XLauncherFriendsKeyMixin',
       'XLauncherKeyboardMixin',
-      'XLauncherPauseScreenMixin',
-      'XLauncherSoundEngineMixin',
+      ...(dependsMinecraft === '26.4' ? [] : ['XLauncherPauseScreenMixin']),
+      'XLauncherDownloadedPackSourceMixin',
+      ...(dependsMinecraft === '26.4' ? [] : ['XLauncherSoundEngineMixin']),
       'XLauncherAttributeModifierSafetyMixin',
       'XLauncherPlayerSkinMixin',
       'XLauncherCapeLayerDebugMixin',
       'XLauncherWingsLayerMixin',
       'XLauncherOwnNameMixin',
       'XLauncherOwnNamePrefixMixin',
-      'XLauncherCameraMixin',
-      'XLauncherFreecamMouseMixin',
+      'XLauncherPlayerTabNameMixin',
+      'XLauncherTeamNameMixin',
+      'XLauncherProjectionMatrixMixin',
+      ...(dependsMinecraft === '26.3' ? ['XLauncherRenderSystemAccessor'] : []),
       'XLauncherWorldDataMixin',
-      'XLauncherRenderDistanceMixin'
+      'XLauncherRenderDistanceMixin',
+      'XLauncherChatComponentAccessor',
+      'XLauncherChatComponentMixin',
+      'XLauncherChatListenerMixin',
+      'XLauncherChatScreenMixin',
+      'XLauncherChatContextLayerMixin',
+      'XClientHitColorMixin',
+      ...(dependsMinecraft === '26.4' ? [] : ['XClientHitColorTextureMixin'])
     ],
     injectors: {
       defaultRequire: 0
     }
   }, null, 2)}\n`);
   writeFile(path.join(resourcesDir, 'assets', 'x-client', 'lang', 'en_us.json'), `${JSON.stringify({
-    'key.category.x-client.keybinds': 'X Client',
-    'key.xclient.menu': 'Open Menu',
+    'key.category.x-client.keybinds': 'XClient',
+    'key.xclient.menu': 'Open XClient Menu',
     'key.xclient.sprint': 'Sprint',
     'key.xclient.nobob': 'NoBob',
     'key.xclient.bright': 'Fullbright',
     'key.xclient.zoom': 'Zoom',
     'key.xclient.freecam': 'Free Cam',
-    'key.xclient.flight': 'Admin Flight',
     'key.xclient.blockoutline': 'Block Outline',
     'key.xclient.xray': 'Xray',
+    'key.xclient.seedxray': 'Seed X-Ray',
     'key.xclient.mobtrack': 'MobTrack',
     'key.xclient.autohit': 'Auto-Hit',
     'key.xclient.atribute': 'Atribute',
@@ -280,31 +308,34 @@ function writeCommonResources(resourcesDir, dependsMinecraft, entrypointClass) {
     'key.xclient.invisibility': 'Invisibility',
     'key.xclient.fps': 'FPS',
     'key.xclient.fakefps': 'Fake FPS',
+    'key.xclient.fakename': 'Fake Name',
     'key.xclient.coords': 'Coords',
     'key.xclient.nethercoords': 'Nether Coords',
     'key.xclient.direction': 'Direction & Biome',
     'key.xclient.keys': 'Keys Overlay',
     'key.xclient.cps': 'CPS',
     'key.xclient.armor': 'Armor Status',
+    'key.xclient.lock': 'Lock Item',
     'key.xclient.inventory': 'Inventory HUD',
     'key.xclient.combo': 'Combo Counter',
     'key.xclient.session': 'Session Stats',
     'key.xclient.crosshair': 'Crosshair',
     'key.xclient.clock': 'Clock',
     'key.xclient.timer': 'Timer',
+    'key.xclient.totemcounter': 'Totem Counter',
     'key.xclient.smartscreenshot': 'Smart Screenshot',
     'key.xclient.code': 'Code',
     'key.xclient.ui': 'UI Editor'
   }, null, 2)}\n`);
   writeFile(path.join(resourcesDir, 'assets', 'x-client', 'lang', 'de_de.json'), `${JSON.stringify({
-    'key.category.x-client.keybinds': 'X Client',
-    'key.xclient.menu': 'Menü öffnen',
+    'key.category.x-client.keybinds': 'XClient',
+    'key.xclient.menu': 'Open XClient Menü',
     'key.xclient.zoom': 'Zoom',
     'key.xclient.sprint': 'Sprint',
     'key.xclient.nobob': 'NoBob',
     'key.xclient.bright': 'Fullbright',
-    'key.xclient.flight': 'Admin Flight',
     'key.xclient.xray': 'Xray',
+    'key.xclient.seedxray': 'Seed X-Ray',
     'key.xclient.mobtrack': 'MobTrack',
     'key.xclient.autohit': 'Auto-Hit',
     'key.xclient.atribute': 'Atribute',
@@ -314,18 +345,21 @@ function writeCommonResources(resourcesDir, dependsMinecraft, entrypointClass) {
     'key.xclient.invisibility': 'Invisibility',
     'key.xclient.fps': 'FPS',
     'key.xclient.fakefps': 'Fake FPS',
-    'key.xclient.coords': 'Koordinaten',
+    'key.xclient.fakename': 'Fake Name',
+    'key.xclient.coords': 'Coordinates',
     'key.xclient.nethercoords': 'Nether Coords',
-    'key.xclient.direction': 'Richtung & Biom',
+    'key.xclient.direction': 'Direction & Biome',
     'key.xclient.keys': 'Keystrokes',
     'key.xclient.cps': 'CPS',
     'key.xclient.armor': 'Armor Status',
-    'key.xclient.inventory': 'Inventar HUD',
-    'key.xclient.combo': 'Combo-Zähler',
-    'key.xclient.session': 'Sitzungsstatistik',
+    'key.xclient.lock': 'Lock Item',
+    'key.xclient.inventory': 'Inventory HUD',
+    'key.xclient.combo': 'Combo Counter',
+    'key.xclient.session': 'Session Stats',
     'key.xclient.crosshair': 'Crosshair',
     'key.xclient.clock': 'Clock',
     'key.xclient.timer': 'Timer',
+    'key.xclient.totemcounter': 'Totem Counter',
     'key.xclient.smartscreenshot': 'Smart Screenshot',
     'key.xclient.code': 'Code',
     'key.xclient.ui': 'UI Editor'
@@ -334,6 +368,9 @@ function writeCommonResources(resourcesDir, dependsMinecraft, entrypointClass) {
   if (fs.existsSync(MOD_ICON_SOURCE)) {
     ensureDir(path.dirname(iconTarget));
     fs.copyFileSync(MOD_ICON_SOURCE, iconTarget);
+    const toastIconTarget = path.join(resourcesDir, 'assets', 'x-client', 'textures', 'gui', 'sprites', 'x_client_logo.png');
+    ensureDir(path.dirname(toastIconTarget));
+    fs.copyFileSync(MOD_ICON_SOURCE, toastIconTarget);
   }
   const backgroundTarget = path.join(resourcesDir, 'assets', 'x-client', 'textures', 'gui', 'menu_blur.png');
   if (fs.existsSync(MOD_MENU_BACKGROUND_SOURCE)) {
@@ -349,329 +386,118 @@ function writeCommonResources(resourcesDir, dependsMinecraft, entrypointClass) {
     ensureDir(path.dirname(target));
     fs.copyFileSync(source, target);
   }
-  const keySoundNames = ['alpaca', 'blackink', 'bluealps', 'boxnavy', 'cream', 'holypanda', 'mxblack', 'mxblue', 'mxbrown', 'redink', 'topre', 'turquoise'];
-  const soundDefinitions = {};
-  for (let index = 0; index < keySoundNames.length; index += 1) {
-    const name = keySoundNames[index];
-    const source = path.join(MOD_KEY_SOUND_SOURCE, `${name}.mp3`);
-    if (!fs.existsSync(source)) throw new Error(`Missing X Client key sound: ${source}`);
-    const target = path.join(resourcesDir, 'assets', 'x-client', 'sounds', 'keyboard', `${name}.ogg`);
-    ensureDir(path.dirname(target));
-    run(FFMPEG_PATH, ['-y', '-i', source, '-acodec', 'libvorbis', '-q:a', '5', target]);
-    soundDefinitions[`keyboard.${index + 1}`] = { sounds: [`x-client:keyboard/${name}`] };
-  }
-  writeFile(path.join(resourcesDir, 'assets', 'x-client', 'sounds.json'), `${JSON.stringify(soundDefinitions, null, 2)}\n`);
 }
 
 const commonSources = {
-  'dev/xlauncher/client/XAdminFlightProtocol.java': String.raw`
-package dev.xlauncher.client;
-
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.ByteBufCodecs;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
-
-public final class XAdminFlightProtocol {
-  public static final CustomPacketPayload.Type<FlightRequest> REQUEST_TYPE =
-      new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("x-client", "admin_flight_request"));
-  public static final CustomPacketPayload.Type<FlightAuthorization> AUTHORIZATION_TYPE =
-      new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("x-client", "admin_flight_authorization"));
-  public static final StreamCodec<RegistryFriendlyByteBuf, FlightRequest> REQUEST_CODEC = StreamCodec.composite(
-      ByteBufCodecs.BOOL, FlightRequest::enable, FlightRequest::new);
-  public static final StreamCodec<RegistryFriendlyByteBuf, FlightAuthorization> AUTHORIZATION_CODEC = StreamCodec.composite(
-      ByteBufCodecs.BOOL, FlightAuthorization::authorized, FlightAuthorization::new);
-
-  private XAdminFlightProtocol() {}
-
-  public record FlightRequest(boolean enable) implements CustomPacketPayload {
-    @Override public Type<? extends CustomPacketPayload> type() { return REQUEST_TYPE; }
-  }
-
-  public record FlightAuthorization(boolean authorized) implements CustomPacketPayload {
-    @Override public Type<? extends CustomPacketPayload> type() { return AUTHORIZATION_TYPE; }
-  }
-}
-`,
-  'dev/xlauncher/client/XAdminFlightServer.java': String.raw`
-package dev.xlauncher.client;
-
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.server.level.ServerPlayer;
-
-public final class XAdminFlightServer implements ModInitializer {
-  private static final Path FLIGHT_PERMISSION_FILE = FabricLoader.getInstance().getConfigDir().resolve("x-client-flight-players.txt");
-  private static final Set<UUID> AUTHORIZED = new HashSet<>();
-  private static final Map<UUID, Boolean> ORIGINAL_MAYFLY = new HashMap<>();
-  private static final Map<UUID, Boolean> ORIGINAL_FLYING = new HashMap<>();
-
-  @Override
-  public void onInitialize() {
-    PayloadTypeRegistry.serverboundPlay().register(XAdminFlightProtocol.REQUEST_TYPE, XAdminFlightProtocol.REQUEST_CODEC);
-    PayloadTypeRegistry.clientboundPlay().register(XAdminFlightProtocol.AUTHORIZATION_TYPE, XAdminFlightProtocol.AUTHORIZATION_CODEC);
-    ServerPlayNetworking.registerGlobalReceiver(XAdminFlightProtocol.REQUEST_TYPE, (payload, context) ->
-        context.server().execute(() -> handleRequest(context.server(), context.player(), payload.enable())));
-    ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> revoke(handler.player));
-  }
-
-  private static void handleRequest(net.minecraft.server.MinecraftServer server, ServerPlayer player, boolean enable) {
-    if (player == null) {
-        return;
-    }
-
-    UUID uuid = player.getUUID();
-
-    if (!enable) {
-        revoke(player);
-        ServerPlayNetworking.send(
-            player,
-            new XAdminFlightProtocol.FlightAuthorization(false)
-        );
-        return;
-    }
-
-    if (!isFlightAuthorized(server, uuid)) {
-        ServerPlayNetworking.send(
-            player,
-            new XAdminFlightProtocol.FlightAuthorization(false)
-        );
-        return;
-    }
-
-    ORIGINAL_MAYFLY.putIfAbsent(uuid, player.getAbilities().mayfly);
-    ORIGINAL_FLYING.putIfAbsent(uuid, player.getAbilities().flying);
-
-    AUTHORIZED.add(uuid);
-
-    player.getAbilities().mayfly = true;
-    player.getAbilities().flying = true;
-    player.onUpdateAbilities();
-
-    ServerPlayNetworking.send(
-        player,
-        new XAdminFlightProtocol.FlightAuthorization(true)
-    );
-}
-
-  private static void revoke(ServerPlayer player) {
-    if (player == null) return;
-    UUID uuid = player.getUUID();
-    if (!AUTHORIZED.remove(uuid)) return;
-    boolean original = ORIGINAL_MAYFLY.remove(uuid) == Boolean.TRUE;
-    boolean originalFlying = ORIGINAL_FLYING.remove(uuid) == Boolean.TRUE;
-    player.getAbilities().flying = originalFlying;
-    player.getAbilities().mayfly = original;
-    player.resetFallDistance();
-    player.onUpdateAbilities();
-  }
-
-  private static boolean isFlightAuthorized(net.minecraft.server.MinecraftServer server, UUID uuid) {
-    if (!server.isDedicatedServer()
-        && server.getSingleplayerProfile() != null
-      && uuid.equals(server.getSingleplayerProfile().id())) {
-      return true;
-    }
-    try {
-      if (!Files.exists(FLIGHT_PERMISSION_FILE)) return false;
-      String expected = uuid.toString().replace("-", "").toUpperCase(java.util.Locale.ROOT);
-      for (String rawLine : Files.readAllLines(FLIGHT_PERMISSION_FILE, StandardCharsets.UTF_8)) {
-        String line = rawLine.trim();
-        if (line.isEmpty() || line.startsWith("#")) continue;
-        String configured = line.replace("-", "").toUpperCase(java.util.Locale.ROOT);
-        if (expected.equals(configured)) return true;
-      }
-    } catch (IOException ignored) {
-      return false;
-    }
-    return false;
-  }
-}
-`,
-  'dev/xlauncher/client/AdminFlightModule.java': String.raw`
-package dev.xlauncher.client;
-
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.player.Abilities;
-import net.minecraft.world.phys.Vec3;
-
-final class AdminFlightModule {
-  private static Object sessionLevel;
-  private static boolean requested;
-  private static boolean authorized;
-  private static boolean applied;
-  private static boolean originalMayfly;
-  private static boolean originalFlying;
-  private static float originalFlyingSpeed;
-
-  private AdminFlightModule() {}
-
-  static void register() {
-    ClientPlayNetworking.registerGlobalReceiver(XAdminFlightProtocol.AUTHORIZATION_TYPE, (payload, context) ->
-        context.client().execute(() -> acceptAuthorization(context.client(), payload.authorized())));
-  }
-
-  static void tick(Minecraft client) {
-    if (client.level != sessionLevel) {
-      disable(client, false);
-      sessionLevel = client.level;
-      requested = false;
-      authorized = false;
-    }
-    LocalPlayer player = client.player;
-    boolean selected = MenuModules.enabled("flight");
-    if (player == null || client.level == null || !selected) {
-      disable(client, selected);
-      return;
-    }
-    if (!authorized) {
-      if (!requested && ClientPlayNetworking.canSend(XAdminFlightProtocol.REQUEST_TYPE)) {
-        requested = true;
-        ClientPlayNetworking.send(new XAdminFlightProtocol.FlightRequest(true));
-      }
-      return;
-    }
-    if (!applied) {
-      Abilities abilities = player.getAbilities();
-      originalMayfly = abilities.mayfly;
-      originalFlying = abilities.flying;
-      originalFlyingSpeed = abilities.getFlyingSpeed();
-      abilities.mayfly = true;
-      abilities.flying = true;
-      player.onUpdateAbilities();
-      applied = true;
-      notify(player, "X Client Flight: ON");
-    }
-    applyMovement(client, player);
-  }
-
-  static void moduleChanged(Minecraft client, boolean enabled) {
-    if (!enabled) disable(client, true);
-  }
-
-  private static void acceptAuthorization(Minecraft client, boolean value) {
-    authorized = value;
-    if (!value) rejectConfiguredModule(client, "X Client Flight authorization denied");
-  }
-
-  private static void applyMovement(Minecraft client, LocalPlayer player) {
-    double forward = (client.options.keyUp.isDown() ? 1.0D : 0.0D) - (client.options.keyDown.isDown() ? 1.0D : 0.0D);
-    double strafe = (client.options.keyRight.isDown() ? 1.0D : 0.0D) - (client.options.keyLeft.isDown() ? 1.0D : 0.0D);
-    double vertical = (client.options.keyJump.isDown() ? 1.0D : 0.0D) - (client.options.keyShift.isDown() ? 1.0D : 0.0D);
-    double length = Math.sqrt((forward * forward) + (strafe * strafe));
-    if (length > 1.0D) { forward /= length; strafe /= length; }
-    double yaw = Math.toRadians(player.getYRot());
-    double speed = MenuModules.flightSpeedBlocksPerTick();
-    double x = ((-Math.sin(yaw) * forward) + (Math.cos(yaw) * strafe)) * speed;
-    double z = ((Math.cos(yaw) * forward) + (Math.sin(yaw) * strafe)) * speed;
-    player.setDeltaMovement(new Vec3(x, vertical * speed, z));
-    player.fallDistance = 0.0D;
-    player.getAbilities().mayfly = true;
-    player.getAbilities().flying = true;
-  }
-
-  private static void rejectConfiguredModule(Minecraft client, String reason) {
-    MenuModules.setEnabledById("flight", false);
-    disable(client, false);
-    if (client.player != null) notify(client.player, "X Client Flight: OFF (" + reason + ")");
-  }
-
-  private static void disable(Minecraft client, boolean notifyOff) {
-    if (requested && client.player != null && ClientPlayNetworking.canSend(XAdminFlightProtocol.REQUEST_TYPE)) {
-      ClientPlayNetworking.send(new XAdminFlightProtocol.FlightRequest(false));
-    }
-    requested = false;
-    authorized = false;
-    LocalPlayer player = client.player;
-    if (applied && player != null) {
-      Abilities abilities = player.getAbilities();
-      abilities.flying = originalFlying;
-      abilities.mayfly = originalMayfly;
-      abilities.setFlyingSpeed(originalFlyingSpeed);
-      player.setDeltaMovement(Vec3.ZERO);
-      player.fallDistance = 0.0D;
-      player.onUpdateAbilities();
-      if (notifyOff) notify(player, "X Client Flight: OFF");
-    }
-    applied = false;
-  }
-
-  private static void notify(LocalPlayer player, String message) {
-    player.sendOverlayMessage(Component.literal(message));
-  }
-}
-`,
   'dev/xlauncher/client/XClientColorModes.java': String.raw`
 package dev.xlauncher.client;
 
 import java.awt.Color;
 import java.util.prefs.Preferences;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class XClientColorModes {
   public static final int MIN_OPACITY = 48;
   private static final Preferences PREFS = Preferences.userNodeForPackage(XClientColorModes.class);
+  private static final ConcurrentHashMap<String, Settings> SETTINGS = new ConcurrentHashMap<>();
+
+  // WindowsPreferences.get calls the registry. Read once, never while drawing each HUD element.
+  private static final class Settings {
+    final String key;
+    volatile Integer color;
+    volatile boolean rainbow;
+    volatile int opacity;
+    volatile Boolean option;
+
+    Settings(String key) {
+      this.key = key;
+      color = readColor(key);
+      rainbow = PREFS.getBoolean(key + ".rainbow", false);
+      opacity = Math.max(MIN_OPACITY, Math.min(255, PREFS.getInt(key + ".opacity", "hitcolor".equals(key) ? 77 : 255)));
+      String storedOption = PREFS.get(key + ".option", "");
+      option = "true".equalsIgnoreCase(storedOption) ? Boolean.TRUE
+          : "false".equalsIgnoreCase(storedOption) ? Boolean.FALSE : null;
+    }
+  }
+
+  private static Integer readColor(String key) {
+    try {
+      String value = PREFS.get(key + ".color", null);
+      return value == null ? null : Integer.valueOf(value);
+    } catch (NumberFormatException ignored) { return null; }
+  }
+
+  private static Settings settings(String target) {
+    String raw = target == null ? "color" : target;
+    Settings cached = SETTINGS.get(raw);
+    return cached != null ? cached : SETTINGS.computeIfAbsent(safe(raw), Settings::new);
+  }
 
   private XClientColorModes() {}
 
   public static int resolve(String target, int fallback) {
-    String key = safe(target);
-    int alpha = opacity(target);
-    if (PREFS.getBoolean(key + ".rainbow", false)) {
+    Settings value = settings(target);
+    int alpha = value.opacity;
+    if (value.rainbow) {
       float hue = (System.currentTimeMillis() % 6000L) / 6000.0F;
       return (alpha << 24) | (Color.HSBtoRGB(hue, 0.88F, 1.0F) & 0xFFFFFF);
     }
-    return (alpha << 24) | (PREFS.getInt(key + ".color", fallback) & 0xFFFFFF);
+    Integer color = value.color;
+    return (alpha << 24) | ((color == null ? fallback : color) & 0xFFFFFF);
   }
 
   public static int staticColor(String target, int fallback) {
-    return PREFS.getInt(safe(target) + ".color", fallback) & 0xFFFFFF;
+    Integer color = settings(target).color;
+    return (color == null ? fallback : color) & 0xFFFFFF;
   }
 
   public static void setColor(String target, int rgb) {
-    String key = safe(target);
-    PREFS.putInt(key + ".color", rgb & 0xFFFFFF);
-    PREFS.putBoolean(key + ".rainbow", false);
+    Settings value = settings(target);
+    value.color = rgb & 0xFFFFFF;
+    value.rainbow = false;
+    PREFS.putInt(value.key + ".color", value.color);
+    PREFS.putBoolean(value.key + ".rainbow", false);
   }
 
   public static boolean rainbow(String target) {
-    return PREFS.getBoolean(safe(target) + ".rainbow", false);
+    return settings(target).rainbow;
   }
 
   public static void setRainbow(String target, boolean enabled) {
-    PREFS.putBoolean(safe(target) + ".rainbow", enabled);
+    Settings value = settings(target);
+    value.rainbow = enabled;
+    PREFS.putBoolean(value.key + ".rainbow", enabled);
   }
 
   public static int opacity(String target) {
-    return Math.max(MIN_OPACITY, Math.min(255, PREFS.getInt(safe(target) + ".opacity", 255)));
+    return settings(target).opacity;
   }
 
   public static void setOpacity(String target, int value) {
-    PREFS.putInt(safe(target) + ".opacity", Math.max(MIN_OPACITY, Math.min(255, value)));
+    Settings entry = settings(target);
+    entry.opacity = Math.max(MIN_OPACITY, Math.min(255, value));
+    PREFS.putInt(entry.key + ".opacity", entry.opacity);
   }
 
   public static boolean option(String target, boolean fallback) {
-    return PREFS.getBoolean(safe(target) + ".option", fallback);
+    Boolean option = settings(target).option;
+    return option == null ? fallback : option;
   }
 
   public static void setOption(String target, boolean enabled) {
-    PREFS.putBoolean(safe(target) + ".option", enabled);
+    Settings value = settings(target);
+    value.option = enabled;
+    PREFS.putBoolean(value.key + ".option", enabled);
+  }
+
+  public static void reset(String target) {
+    String key = safe(target);
+    PREFS.remove(key + ".color");
+    PREFS.remove(key + ".rainbow");
+    PREFS.remove(key + ".opacity");
+    PREFS.remove(key + ".option");
+    SETTINGS.remove(key);
+    try { PREFS.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
   }
 
   private static String safe(String target) {
@@ -731,6 +557,88 @@ public final class NameTagSettings {
   }
 }
 `,
+  'dev/xlauncher/client/LocalDisplayName.java': String.raw`
+package dev.xlauncher.client;
+
+import java.util.Optional;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+
+/** Rewrites the local player's visible name without changing their profile or network packets. */
+public final class LocalDisplayName {
+  private LocalDisplayName() {
+  }
+
+  public static boolean active() {
+    return MenuModules.enabled("fakename") && !MenuModules.fakeName().isBlank();
+  }
+
+  public static String value() {
+    return active() ? MenuModules.fakeName() : realName();
+  }
+
+  public static Component replace(Component original) {
+    if (original == null || !active()) return original;
+    String real = realName();
+    if (real.isBlank() || tokenIndex(original.getString(), real) < 0) return original;
+
+    MutableComponent result = Component.empty();
+    original.visit((Style style, String text) -> {
+      result.append(Component.literal(replaceTokens(text, real, MenuModules.fakeName())).withStyle(style));
+      return Optional.empty();
+    }, Style.EMPTY);
+    return result;
+  }
+
+  public static boolean isLocalPlayer(java.util.UUID uuid) {
+    Minecraft client = Minecraft.getInstance();
+    return uuid != null && client.player != null && uuid.equals(client.player.getUUID());
+  }
+
+  private static String realName() {
+    Minecraft client = Minecraft.getInstance();
+    return client.player == null ? "" : client.player.getGameProfile().name();
+  }
+
+  private static String replaceTokens(String text, String real, String alias) {
+    String source = String.valueOf(text == null ? "" : text);
+    StringBuilder output = new StringBuilder(source.length() + Math.max(0, alias.length() - real.length()));
+    int cursor = 0;
+    while (cursor < source.length()) {
+      int index = tokenIndex(source, real, cursor);
+      if (index < 0) {
+        output.append(source, cursor, source.length());
+        break;
+      }
+      output.append(source, cursor, index).append(alias);
+      cursor = index + real.length();
+    }
+    return output.toString();
+  }
+
+  private static int tokenIndex(String text, String name) {
+    return tokenIndex(text, name, 0);
+  }
+
+  private static int tokenIndex(String text, String name, int fromIndex) {
+    for (int index = Math.max(0, fromIndex); index + name.length() <= text.length(); index++) {
+      if (!text.regionMatches(true, index, name, 0, name.length())) continue;
+      int before = index - 1;
+      int after = index + name.length();
+      boolean leftBoundary = before < 0 || !isNameCharacter(text.charAt(before));
+      boolean rightBoundary = after >= text.length() || !isNameCharacter(text.charAt(after));
+      if (leftBoundary && rightBoundary) return index;
+    }
+    return -1;
+  }
+
+  private static boolean isNameCharacter(char value) {
+    return value == '_' || Character.isLetterOrDigit(value);
+  }
+}
+`,
   'dev/xlauncher/client/LauncherTheme.java': String.raw`
 package dev.xlauncher.client;
 
@@ -753,7 +661,7 @@ public final class LauncherTheme {
   private static final String DEFAULT_APPEARANCE_MODE = "dark";
   // Theme files are launcher state, not frame state. Polling the filesystem at
   // refresh rate causes avoidable I/O jitter, especially on synced folders.
-  private static final long CHECK_INTERVAL_MS = 1000L;
+  private static final long CHECK_INTERVAL_MS = 100L;
   private static long lastCheckMs;
   private static long lastLiveModifiedMs = -2L;
   private static long lastConfigModifiedMs = -2L;
@@ -770,6 +678,7 @@ public final class LauncherTheme {
   }
 
   public static int accent() {
+    refresh();
     return accent;
   }
 
@@ -1005,6 +914,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -1020,10 +930,11 @@ final class MenuModules {
   private static final Pattern ZOOM_STRENGTH_PATTERN = Pattern.compile("\"zoomStrength\"\\s*:\\s*(\\d+)");
   private static final Pattern ZOOM_SMOOTHNESS_PATTERN = Pattern.compile("\"zoomSmoothness\"\\s*:\\s*(\\d+)");
   private static final Pattern BREAK_SPEED_PATTERN = Pattern.compile("\"breakSpeed\"\\s*:\\s*(\\d+)");
-  private static final Pattern FLIGHT_SPEED_PATTERN = Pattern.compile("\"flightSpeed\"\\s*:\\s*(\\d+)");
   private static final Pattern FAKE_FPS_PATTERN = Pattern.compile("\"fakeFps\"\\s*:\\s*(-?\\d+)");
-  private static final Pattern KEYBOARD_SOUND_PATTERN = Pattern.compile("\"keyboardSound\"\\s*:\\s*(\\d+)");
-  private static final Pattern KEYBOARD_VOLUME_PATTERN = Pattern.compile("\"keyboardVolume\"\\s*:\\s*(\\d+)");
+  private static final Pattern FAKE_NAME_PATTERN = Pattern.compile("\"fakeNameBase64\"\\s*:\\s*\"([A-Za-z0-9+/=]*)\"");
+  private static final Pattern FREECAM_SPEED_PATTERN = Pattern.compile("\"freecamSpeed\"\\s*:\\s*(\\d+)");
+  private static final Pattern CLIENT_WORLD_TIME_PATTERN = Pattern.compile("\"clientWorldTime\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern CLIENT_WORLD_WEATHER_PATTERN = Pattern.compile("\"clientWorldWeather\"\\s*:\\s*(-?\\d+)");
   private static final Pattern KEY_ENTRY_PATTERN = Pattern.compile("\"([^\"]+)\"\\s*:\\s*(-?\\d+)");
   private static final Pattern STRING_PATTERN = Pattern.compile("\"([^\"]+)\"");
   private static final int MOD_SHIFT = 1;
@@ -1037,52 +948,68 @@ final class MenuModules {
   static final int MAX_ZOOM_SMOOTHNESS = 100;
   static final int MIN_BREAK_SPEED = 25;
   static final int MAX_BREAK_SPEED = 800;
-  static final int MIN_FLIGHT_SPEED = 25;
-  static final int MAX_FLIGHT_SPEED = 500;
-  static final int MIN_KEYBOARD_VOLUME = 0;
-  static final int MAX_KEYBOARD_VOLUME = 100;
+  static final int MIN_FREECAM_SPEED = 20;
+  static final int MAX_FREECAM_SPEED = 800;
+  static final int MAX_CLIENT_WORLD_TIME = 23999;
+  static final int WEATHER_CLEAR = 0;
+  static final int WEATHER_RAIN = 1;
+  static final int WEATHER_THUNDER = 2;
+  private static final int DEFAULT_FREECAM_SPEED = 115;
   private static final int DEFAULT_ZOOM_STRENGTH = 300;
   private static final int DEFAULT_ZOOM_SMOOTHNESS = 32;
   private static final int DEFAULT_BREAK_SPEED = 100;
-  private static final int DEFAULT_FLIGHT_SPEED = 100;
+  private static final int DEFAULT_CLIENT_WORLD_TIME = 6000;
   private static final Set<String> unlocked = new LinkedHashSet<>();
   private static final Set<String> favorites = new LinkedHashSet<>();
-  private static final Set<String> OWNER_ONLY_MODULES = Set.of("mobtrack", "xray", "autohit", "atribute", "flight");
+  private static final Set<String> OWNER_ONLY_MODULES = Set.of("mobtrack", "xray", "seedxray", "soundxray", "autohit", "atribute", "grow");
   private static boolean loaded;
   private static int zoomStrength = DEFAULT_ZOOM_STRENGTH;
   private static int zoomSmoothness = DEFAULT_ZOOM_SMOOTHNESS;
   private static int breakSpeed = DEFAULT_BREAK_SPEED;
-  private static int flightSpeed = DEFAULT_FLIGHT_SPEED;
+  private static int freecamSpeed = DEFAULT_FREECAM_SPEED;
+  private static int clientWorldTime = DEFAULT_CLIENT_WORLD_TIME;
+  private static int clientWorldWeather = WEATHER_CLEAR;
   private static int fakeFps;
-  private static int keyboardSound = 1;
-  private static int keyboardVolume = 4;
+  private static String fakeName = "Player";
 
   static final Module[] MODULES = {
       new Module("sprint", "Sprint", "Sprint", "Sprintet beim Vorwärtslaufen automatisch, ohne die Sprinttaste zu halten.", true, true),
-      new Module("bright", "Fullbright", "Fullbright", "Erhellt Höhlen clientseitig mit Gamma, Night Vision und Lightmap-Boost.", true, true),
-      new Module("zoom", "Zoom", "Zoom", "Verbindet den X-Client-Key mit Infinite Zoom. Mausrad-Zoom kommt direkt von Infinite Zoom.", true, true),
+      new Module("bright", "Fullbright", "Fullbright", "Volle Helligkeit ohne Statuseffekt, Resource Pack oder Shader.", true, true),
+      new Module("itemscale", "Item Scale", "Hands", "Item-Groesse fuer Main Hand und Off Hand. 0 entspricht Minecraft.", false, false),
+      new Module("liquid", "Liquid", "Clear View", "Freie Sicht in Wasser und Lava.", true, true),
+      new Module("timeweather", "Zeit & Wetter", "Welt", "Stellt Zeit und Wetter lokal für dich ein; der Server bleibt unverändert.", true, false),
+      new Module("zoom", "Zoom", "Zoom", "Verbindet den X-Launcher-Key mit Infinite Zoom. Mausrad-Zoom kommt direkt von Infinite Zoom.", true, true),
       new Module("blockoutline", "Block Outline", "Outline", "Passt Farbe und Dicke der normalen Block-Markierung an.", true, false),
-      new Module("freecam", "Free Cam", "Freie Kamera", "Loest die Kamera lokal vom Spieler. WASD/Leertaste/Shift bewegen nur die Kamera; der Spieler bleibt am Server unveraendert.", true, true),
-      new Module("flight", "Admin Flight", "Authorized", "Server-authorized admin flight. Requires the X Admin Flight server companion and a server-granted UUID permission; WASD, Space and Shift control movement.", true, true),
-      new Module("xray", "Xray", "Erze", "Markiert ausgewaehlte Erze, Spawner, Spieler und Kisten aus bereits geladenen Server-Chunks. Reichweite und Ziele sind frei einstellbar.", true, true),
+      new Module("freecam", "Free Cam", "Freie Kamera", "Freie Kamera mit aus Freecam 1.5.1 uebernommenem Kamera- und Bewegungscode.", true, true),
+      new Module("seedxray", "Seed X-Ray", "Ores", "", true, true),
+      new Module("xray", "Xray", "Containers", "Highlights selected ores, storage containers and mob spawners using only block data already loaded by the client.", true, true),
+      new Module("soundxray", "Sound X-Ray", "Sounds", "", true, true),
       new Module("mobtrack", "MobTrack", "Target", "Keybind lockt Mob oder Spieler instant mit Höhe und gedämpftem Projektil-Vorhalten.", true, true, true),
-      new Module("autohit", "Auto-Hit", "Combat", "Greift Mobs oder Spieler im Fadenkreuz mit Vorwärtsimpuls und bei vollem Hit-Cooldown an.", true, true),
+      new Module("autohit", "Auto-Hit", "Combat", "Attacks mobs or players in the crosshair with forward momentum when the attack cooldown is full.", true, true),
       new Module("atribute", "Atribute", "Hotbar Hit", "Fuehrt beim Wechsel des ausgewaehlten Hotbar-Slots noch im selben Client-Tick einen normalen Linksklick aus.", true, true),
-      new Module("sounddisplay", "Sound Display", "Sounds", "Zeigt erkannte Spielgeräusche kurz und übersichtlich im HUD an.", true, false),
-      new Module("keysounds", "Key Sounds", "Keyboard", "Spielt bei jedem Tastendruck den ausgewählten mechanischen Tastatur-Sound ab.", true, false),
+      new Module("sounddisplay", "Sound Display", "Sounds", "Shows detected game sounds briefly and clearly in the HUD.", true, false),
       new Module("fps", "FPS", "Counter", "Zeigt deine aktuellen FPS oben links im HUD.", true, false),
       new Module("fakefps", "Fake FPS", "FPS Bonus", "Addiert den eingestellten Wert zur FPS-Anzeige.", true, false),
+      new Module("fakename", "Fake Name", "Nur lokal", "", true, false),
       new Module("coords", "Coords", "Coords", "Zeigt deine aktuelle X/Y/Z-Position im HUD.", true, false),
       new Module("nethercoords", "Nether Coords", "Portal", "Zeigt in der Overworld die passenden Nether-Koordinaten und im Nether die passenden Overworld-Koordinaten.", true, false),
       new Module("keys", "Keys", "Keys", "Zeigt WASD, Springen und Sneak live im HUD.", true, false),
       new Module("cps", "CPS", "Clicks", "Zählt linke Mausklicks pro Sekunde im HUD.", true, false),
       new Module("armor", "Armor Status", "Armor", "Zeigt echte Ruestungs-Items mit Haltbarkeit im HUD.", true, false),
+      new Module("effects", "Effects", "HUD", "Move and resize the vanilla status effect icons in the UI editor.", false, false),
+      new Module("hitcolor", "Hit Color", "Damage", "Choose the damage flash color for players.", true, false),
+      new Module("lock", "Lock", "Inventory", "Sperrt das Item unter dem Mauszeiger mit dem konfigurierten Keybind.", false, true),
+      new Module("grow", "Grow", "Plants", "Highlights large amethyst buds and outlines their chunks through blocks.", true, false),
       new Module("crosshair", "Crosshair", "Crosshair", "Eigenes pixelbares Crosshair mit Vorlagen und Reichweiten-Farbe.", true, false),
       new Module("clock", "Clock", "Clock", "Zeigt die lokale Uhrzeit im HUD.", true, false),
       new Module("uptimer", "Timer", "Timer", "Zaehlt ohne Hintergrund von null aufwaerts: Tage, Stunden, Minuten und Sekunden.", true, false),
+      new Module("totemcounter", "Totem Counter", "Counter", "Zeigt die Anzahl der Totems of Undying im Inventar.", true, false),
+      new Module("reconnect", "Reconnect", "Pause Menu", "Adds a Reconnect button that quickly rejoins the current world or server.", true, false),
       new Module("ui", "Editor", "Editor", "Positioniert HUD-Overlays per Drag auf dem Bildschirm.", false, false)
   };
   private static final java.util.Map<String, Module> MODULES_BY_ID = indexModules();
+  private static final Module[] STANDARD_MODULES = filterModules(false);
+  private static final Module[] ADMIN_MODULES = filterModules(true);
   private static Module[] cachedAvailableModules;
   private static int cachedPermissionMask = Integer.MIN_VALUE;
 
@@ -1115,6 +1042,26 @@ final class MenuModules {
     return available;
   }
 
+  /** Modules shown by the regular menu. Admin-only tools are never exposed here. */
+  static Module[] standardModules() {
+    load();
+    return STANDARD_MODULES;
+  }
+
+  /** Modules shown by the fixed-key admin menu. The permission check is deliberate. */
+  static Module[] adminModules() {
+    load();
+    return OwnerAccess.canOpenAdminMenu() ? ADMIN_MODULES : new Module[0];
+  }
+
+  private static Module[] filterModules(boolean adminOnly) {
+    java.util.ArrayList<Module> result = new java.util.ArrayList<>();
+    for (Module module : MODULES) {
+      if (OWNER_ONLY_MODULES.contains(module.id) == adminOnly) result.add(module);
+    }
+    return result.toArray(Module[]::new);
+  }
+
   /** Allocation-free lookup for tick and render hot paths. */
   static boolean enabled(String id) {
     load();
@@ -1129,6 +1076,8 @@ final class MenuModules {
     for (Module module : MODULES) result.put(module.id, module);
     return java.util.Collections.unmodifiableMap(result);
   }
+
+
 
   static Module toggle(int index) {
     load();
@@ -1194,6 +1143,17 @@ final class MenuModules {
 
   static Module setKeyCode(int index, int keyCode) {
     return setKeyCombo(index, keyCode, 0);
+  }
+
+  static Module setKeyComboById(String id, int keyCode, int keyModifiers) {
+    load();
+    Module module = byId(id);
+    if (module == null || !module.keyBindable) return module;
+    module.keyCode = keyCode;
+    module.keyModifiers = keyCode > 0 ? normalizeModifiersForKey(keyCode, keyModifiers) : 0;
+    module.keyDown = false;
+    save();
+    return module;
   }
 
   static boolean isFavorite(String id) {
@@ -1332,18 +1292,30 @@ final class MenuModules {
     save();
   }
 
-  static int flightSpeedPercent() {
-    load();
-    return clampFlightSpeed(flightSpeed);
-  }
 
-  static double flightSpeedBlocksPerTick() {
-    return flightSpeedPercent() / 100.0D;
-  }
 
-  static void setFlightSpeedPercent(int percent) {
+
+
+
+
+  static int freecamSpeedPercent() { load(); return clampFreecamSpeed(freecamSpeed); }
+  static double freecamSpeed() { return freecamSpeedPercent() / 100.0D; }
+  static void setFreecamSpeedPercent(int percent) { load(); freecamSpeed = clampFreecamSpeed(percent); save(); }
+
+  static int clientWorldTimeTicks() { load(); return clampClientWorldTime(clientWorldTime); }
+  static void setClientWorldTimeTicks(int ticks) {
     load();
-    flightSpeed = clampFlightSpeed(percent);
+    int next = clampClientWorldTime(ticks);
+    if (clientWorldTime == next) return;
+    clientWorldTime = next;
+    save();
+  }
+  static int clientWorldWeather() { load(); return clampClientWorldWeather(clientWorldWeather); }
+  static void setClientWorldWeather(int weather) {
+    load();
+    int next = clampClientWorldWeather(weather);
+    if (clientWorldWeather == next) return;
+    clientWorldWeather = next;
     save();
   }
 
@@ -1358,26 +1330,20 @@ final class MenuModules {
     save();
   }
 
-  static int keyboardSound() {
+  static String fakeName() {
     load();
-    return keyboardSound;
+    return fakeName;
   }
 
-  static void setKeyboardSound(int value) {
+  static void setFakeName(String value) {
     load();
-    keyboardSound = Math.max(1, Math.min(12, value));
+    String sanitized = sanitizeFakeName(value);
+    fakeName = isValidFakeName(sanitized) ? sanitized : "Player";
     save();
   }
 
-  static int keyboardVolumePercent() {
-    load();
-    return keyboardVolume;
-  }
-
-  static void setKeyboardVolumePercent(int percent) {
-    load();
-    keyboardVolume = clampKeyboardVolume(percent);
-    save();
+  static boolean isValidFakeName(String value) {
+    return value != null && value.matches("[A-Za-z0-9_]{3,16}");
   }
 
 
@@ -1493,19 +1459,27 @@ final class MenuModules {
       if (breakSpeedMatcher.find()) {
         breakSpeed = clampBreakSpeed(Integer.parseInt(breakSpeedMatcher.group(1)));
       }
-      Matcher flightSpeedMatcher = FLIGHT_SPEED_PATTERN.matcher(json);
-      if (flightSpeedMatcher.find()) {
-        flightSpeed = clampFlightSpeed(Integer.parseInt(flightSpeedMatcher.group(1)));
-      }
+
       Matcher fakeFpsMatcher = FAKE_FPS_PATTERN.matcher(json);
       if (fakeFpsMatcher.find()) {
         long parsed = Long.parseLong(fakeFpsMatcher.group(1));
         fakeFps = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, parsed));
       }
-      Matcher keyboardSoundMatcher = KEYBOARD_SOUND_PATTERN.matcher(json);
-      if (keyboardSoundMatcher.find()) keyboardSound = Math.max(1, Math.min(12, Integer.parseInt(keyboardSoundMatcher.group(1))));
-      Matcher keyboardVolumeMatcher = KEYBOARD_VOLUME_PATTERN.matcher(json);
-      if (keyboardVolumeMatcher.find()) keyboardVolume = clampKeyboardVolume(Integer.parseInt(keyboardVolumeMatcher.group(1)) > MAX_KEYBOARD_VOLUME ? MAX_KEYBOARD_VOLUME : Integer.parseInt(keyboardVolumeMatcher.group(1)));
+      Matcher freecamSpeedMatcher = FREECAM_SPEED_PATTERN.matcher(json);
+      if (freecamSpeedMatcher.find()) freecamSpeed = clampFreecamSpeed(Integer.parseInt(freecamSpeedMatcher.group(1)));
+      Matcher clientWorldTimeMatcher = CLIENT_WORLD_TIME_PATTERN.matcher(json);
+      if (clientWorldTimeMatcher.find()) clientWorldTime = clampClientWorldTime(Integer.parseInt(clientWorldTimeMatcher.group(1)));
+      Matcher clientWorldWeatherMatcher = CLIENT_WORLD_WEATHER_PATTERN.matcher(json);
+      if (clientWorldWeatherMatcher.find()) clientWorldWeather = clampClientWorldWeather(Integer.parseInt(clientWorldWeatherMatcher.group(1)));
+      Matcher fakeNameMatcher = FAKE_NAME_PATTERN.matcher(json);
+      if (fakeNameMatcher.find()) {
+        try {
+          String loadedFakeName = sanitizeFakeName(new String(Base64.getDecoder().decode(fakeNameMatcher.group(1)), StandardCharsets.UTF_8));
+          fakeName = isValidFakeName(loadedFakeName) ? loadedFakeName : "Player";
+        } catch (IllegalArgumentException ignored) {
+          fakeName = "Player";
+        }
+      }
       normalizeLoadedDefaults();
     } catch (IOException | RuntimeException ignored) {
       // Broken state should never prevent the menu from opening.
@@ -1516,9 +1490,9 @@ final class MenuModules {
     zoomStrength = clampZoomStrength(zoomStrength);
     zoomSmoothness = clampZoomSmoothness(zoomSmoothness);
     breakSpeed = clampBreakSpeed(breakSpeed);
-    flightSpeed = clampFlightSpeed(flightSpeed);
-    keyboardSound = Math.max(1, Math.min(12, keyboardSound));
-    keyboardVolume = clampKeyboardVolume(keyboardVolume);
+    freecamSpeed = clampFreecamSpeed(freecamSpeed);
+    clientWorldTime = clampClientWorldTime(clientWorldTime);
+    clientWorldWeather = clampClientWorldWeather(clientWorldWeather);
     for (Module module : MODULES) {
       if (OWNER_ONLY_MODULES.contains(module.id) && !OwnerAccess.hasPermission(module.id)) {
         module.enabled = false;
@@ -1597,7 +1571,8 @@ final class MenuModules {
           levels.append('"').append(module.id).append("\": ").append(clampEffectLevel(module.effectLevel));
         }
       }
-      Files.writeString(path, "{\n  \"enabled\": [" + enabled + "],\n  \"unlocked\": [" + unlockedIds + "],\n  \"favorites\": [" + favoritesJson + "],\n  \"keys\": {" + keys + "},\n  \"keyModifiers\": {" + keyModifiers + "},\n  \"levels\": {" + levels + "},\n  \"zoomStrength\": " + clampZoomStrength(zoomStrength) + ",\n  \"zoomSmoothness\": " + clampZoomSmoothness(zoomSmoothness) + ",\n  \"breakSpeed\": " + clampBreakSpeed(breakSpeed) + ",\n  \"flightSpeed\": " + clampFlightSpeed(flightSpeed) + ",\n  \"keyboardSound\": " + keyboardSound + ",\n  \"keyboardVolume\": " + clampKeyboardVolume(keyboardVolume) + ",\n  \"fakeFps\": " + fakeFps + "\n}\n", StandardCharsets.UTF_8);
+      String encodedFakeName = Base64.getEncoder().encodeToString(fakeName.getBytes(StandardCharsets.UTF_8));
+      Files.writeString(path, "{\n  \"enabled\": [" + enabled + "],\n  \"unlocked\": [" + unlockedIds + "],\n  \"favorites\": [" + favoritesJson + "],\n  \"keys\": {" + keys + "},\n  \"keyModifiers\": {" + keyModifiers + "},\n  \"levels\": {" + levels + "},\n  \"zoomStrength\": " + clampZoomStrength(zoomStrength) + ",\n  \"zoomSmoothness\": " + clampZoomSmoothness(zoomSmoothness) + ",\n  \"breakSpeed\": " + clampBreakSpeed(breakSpeed) + ",\n  \"freecamSpeed\": " + clampFreecamSpeed(freecamSpeed) + ",\n  \"clientWorldTime\": " + clampClientWorldTime(clientWorldTime) + ",\n  \"clientWorldWeather\": " + clampClientWorldWeather(clientWorldWeather) + ",\n  \"fakeFps\": " + fakeFps + ",\n  \"fakeNameBase64\": \"" + encodedFakeName + "\"\n}\n", StandardCharsets.UTF_8);
     } catch (IOException ignored) {
       // Settings persistence is optional.
     }
@@ -1623,12 +1598,23 @@ final class MenuModules {
     return Math.max(MIN_BREAK_SPEED, Math.min(MAX_BREAK_SPEED, percent));
   }
 
-  private static int clampFlightSpeed(int percent) {
-    return Math.max(MIN_FLIGHT_SPEED, Math.min(MAX_FLIGHT_SPEED, percent));
-  }
+  private static int clampFreecamSpeed(int percent) { return Math.max(MIN_FREECAM_SPEED, Math.min(MAX_FREECAM_SPEED, percent)); }
+  private static int clampClientWorldTime(int ticks) { return Math.max(0, Math.min(MAX_CLIENT_WORLD_TIME, ticks)); }
+  private static int clampClientWorldWeather(int weather) { return Math.max(WEATHER_CLEAR, Math.min(WEATHER_THUNDER, weather)); }
 
-  private static int clampKeyboardVolume(int percent) {
-    return Math.max(MIN_KEYBOARD_VOLUME, Math.min(MAX_KEYBOARD_VOLUME, percent));
+
+
+  private static String sanitizeFakeName(String value) {
+    StringBuilder result = new StringBuilder();
+    String input = String.valueOf(value == null ? "" : value).trim();
+    for (int index = 0; index < input.length() && result.length() < 16; index += 1) {
+      char character = input.charAt(index);
+      if ((character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z')
+          || (character >= '0' && character <= '9') || character == '_') {
+        result.append(character);
+      }
+    }
+    return result.toString();
   }
 
   private static int readInt(String json, Pattern pattern, int fallback) {
@@ -1718,19 +1704,28 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class OwnerAccess {
-  private static final String OWNER_UUID = "990911BD9C284FC69ED6A7C9E231C1F2";
+  private static final String OWNER_UUID = normalize(System.getenv("X_LAUNCHER_ADMIN_UUID"));
   private static long lastReadMs;
   private static String permissionState = "";
 
   private OwnerAccess() {}
 
   static boolean hasPermission() {
-    return OWNER_UUID.equals(normalize(System.getProperty("xclient.accountUuid", "")));
+    return !OWNER_UUID.isEmpty() && OWNER_UUID.equals(normalize(System.getProperty("xclient.accountUuid", "")));
+  }
+
+  static boolean canOpenAdminMenu() {
+    return hasPermission() || hasDelegatedPermission("adminmenu");
   }
 
   static boolean hasPermission(String moduleId) {
     if (hasPermission()) return true;
     String target = String.valueOf(moduleId == null ? "" : moduleId).trim().toLowerCase(Locale.ROOT);
+    if (target.equals("seedxray")) target = "xray";
+    return !target.isEmpty() && (hasDelegatedPermission("adminmenu") || hasDelegatedPermission(target));
+  }
+
+  private static boolean hasDelegatedPermission(String target) {
     refreshPermissions();
     String uuid = normalize(System.getProperty("xclient.accountUuid", ""));
     if (uuid.isEmpty() || target.isEmpty()) return false;
@@ -1778,7 +1773,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Applies address-specific X Client module rules without changing the user's
+ * Applies address-specific X Launcher module rules without changing the user's
  * persistent module choices. Rules live in x-client-server-rules.json.
  */
 public final class ServerModulePolicy {
@@ -1931,7 +1926,7 @@ public final class ServerModulePolicy {
     }
   }
 
-  private static String currentServerAddress(Object client) {
+  static String currentServerAddress(Object client) {
     if (client == null || fieldValue(client, "player", "field_1724") == null) {
       return "";
     }
@@ -2005,7 +2000,8 @@ public final class ServerModulePolicy {
     return Path.of(appData, ".minecraft-launcher", "x-client-server-rules.json");
   }
 }
-`,  'dev/xlauncher/client/GameTimer.java': String.raw`
+`,
+  'dev/xlauncher/client/GameTimer.java': String.raw`
 package dev.xlauncher.client;
 
 import java.io.IOException;
@@ -2349,7 +2345,7 @@ final class GameTimer {
       return Boolean.FALSE;
     }
     if (type == String.class) {
-      return "X Client Timer";
+      return "X Launcher Timer";
     }
     if (isComponentType(type)) {
       Object component = literalComponent("Timer abgelaufen");
@@ -2603,7 +2599,7 @@ final class ScreenshotGallery {
           scheduleLoad(retryDir, true);
         }
       }
-    }, "X Client Screenshot Gallery");
+    }, "X Launcher Screenshot Gallery");
     worker.setDaemon(true);
     worker.start();
   }
@@ -2696,7 +2692,7 @@ final class ScreenshotGallery {
         } finally {
           handle.loading = false;
         }
-      }, "X Client Screenshot Texture");
+      }, "X Launcher Screenshot Texture");
       worker.setDaemon(true);
       worker.start();
     }
@@ -2770,10 +2766,10 @@ final class ScreenshotGallery {
       Class<?>[] types = constructor.getParameterTypes();
       try {
         if (types.length == 2 && Supplier.class.isAssignableFrom(types[0]) && types[1].isInstance(nativeImage)) {
-          return constructor.newInstance((Supplier<String>) () -> "X Client Screenshot", nativeImage);
+          return constructor.newInstance((Supplier<String>) () -> "X Launcher Screenshot", nativeImage);
         }
         if (types.length == 2 && String.class.equals(types[0]) && types[1].isInstance(nativeImage)) {
-          return constructor.newInstance("X Client Screenshot", nativeImage);
+          return constructor.newInstance("X Launcher Screenshot", nativeImage);
         }
         if (types.length == 1 && types[0].isInstance(nativeImage)) {
           return constructor.newInstance(nativeImage);
@@ -2987,7 +2983,7 @@ final class ScreenshotGallery {
     if (entry == null || entry.path == null) {
       return;
     }
-    Thread worker = new Thread(() -> saveWithWindowsDialogBlocking(entry), "X Client Screenshot Save");
+    Thread worker = new Thread(() -> saveWithWindowsDialogBlocking(entry), "X Launcher Screenshot Save");
     worker.setDaemon(true);
     worker.start();
   }
@@ -2996,7 +2992,7 @@ final class ScreenshotGallery {
     if (entry == null || entry.path == null) {
       return;
     }
-    Thread worker = new Thread(() -> shareWithWindowsBlocking(entry), "X Client Screenshot Share");
+    Thread worker = new Thread(() -> shareWithWindowsBlocking(entry), "X Launcher Screenshot Share");
     worker.setDaemon(true);
     worker.start();
   }
@@ -3277,7 +3273,7 @@ final class AutoHitController {
 
   static void update(Object client, boolean enabled) {
     // Do not rely on menu visibility as the security boundary.
-    if (!enabled || !OwnerAccess.hasPermission() || client == null) {
+    if (!enabled || !OwnerAccess.canOpenAdminMenu() || client == null) {
       reset(client);
       return;
     }

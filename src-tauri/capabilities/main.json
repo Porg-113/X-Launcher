@@ -1,0 +1,5 @@
+{
+  "identifier": "main-ui",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-close", "core:webview:allow-create-webview-window"]
+}

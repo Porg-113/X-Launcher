@@ -26,6 +26,83 @@
   private static void box(GuiGraphicsExtractor g,int x,int y,int w,int h,int c){g.fill(x,y,x+w,y+1,c);g.fill(x,y+h-1,x+w,y+h,c);g.fill(x,y,x+1,y+h,c);g.fill(x+w-1,y,x+w,y+h,c);}
 }
 `,
+  'dev/xlauncher/client/HitColorSettings.java': String.raw`
+package dev.xlauncher.client;
+
+public final class HitColorSettings {
+  // Vanilla uses row 3 for red and row 10 for white. Row 6 is reserved for players.
+  public static final int OVERLAY_ROW = 6;
+  public static final int DEFAULT_COLOR = 0xFF0000;
+
+  private HitColorSettings() {}
+
+  public static int color() {
+    return XClientColorModes.resolve("hitcolor", DEFAULT_COLOR) & 0xFFFFFF;
+  }
+
+  public static int overlayPixel() {
+    // Minecraft's overlay alpha stores transparency, the picker stores opacity.
+    return ((255 - XClientColorModes.opacity("hitcolor")) << 24) | color();
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XClientHitColorMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.HitColorSettings;
+import dev.xlauncher.client.XLauncherMenuClient;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(LivingEntityRenderer.class)
+public abstract class XClientHitColorMixin {
+  @Inject(method = "getOverlayCoords(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)I", at = @At("HEAD"), cancellable = true, require = 1)
+  private static void xclient$playerHitColor(LivingEntityRenderState state, float whiteOverlay, CallbackInfoReturnable<Integer> callback) {
+    if (state instanceof AvatarRenderState && state.hasRedOverlay && XLauncherMenuClient.isModuleEnabled("hitcolor")) {
+      callback.setReturnValue(OverlayTexture.pack(OverlayTexture.u(whiteOverlay), HitColorSettings.OVERLAY_ROW));
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XClientHitColorTextureMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.HitColorSettings;
+import dev.xlauncher.client.XLauncherMenuClient;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+
+@Mixin(OverlayTexture.class)
+public abstract class XClientHitColorTextureMixin {
+  @Shadow private DynamicTexture texture;
+  @Unique private int xclient$lastHitPixel;
+  @Unique private boolean xclient$hitPixelInitialized;
+
+  @Inject(method = "getTextureView", at = @At("HEAD"), require = 1)
+  private void xclient$updateHitColor(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<?> callback) {
+    if (!XLauncherMenuClient.isModuleEnabled("hitcolor")) return;
+    int pixel = HitColorSettings.overlayPixel();
+    if (xclient$hitPixelInitialized && pixel == xclient$lastHitPixel) return;
+    var image = texture.getPixels();
+    if (image == null || image.isClosed()) return;
+    for (int x = 0; x < 16; x++) image.setPixel(x, HitColorSettings.OVERLAY_ROW, pixel);
+    texture.upload();
+    xclient$lastHitPixel = pixel;
+    xclient$hitPixelInitialized = true;
+  }
+}
+`,
   'dev/xlauncher/client/BlockOutlineSettings.java': String.raw`
 package dev.xlauncher.client;
 
@@ -126,132 +203,10 @@ public abstract class XLauncherTitleCopyrightMixin {
   }
 }
 `,
-  'dev/xlauncher/client/XClientJoinErrorScreen.java': String.raw`
-package dev.xlauncher.client;
-
-import java.lang.reflect.Field;
-import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.network.DisconnectionDetails;
-import net.minecraft.network.chat.Component;
-
-public final class XClientJoinErrorScreen extends Screen {
-  private static final Component TITLE = Component.literal("X-Client hat den Fehler behoben");
-  private static final Component DESCRIPTION = Component.literal("Die Verbindung wurde unterbrochen.");
-  private static ServerData lastServer;
-  private final Screen parent;
-  private final ServerData server;
-
-  private XClientJoinErrorScreen(Screen parent, ServerData server) {
-    super(TITLE);
-    this.parent = parent;
-    this.server = server;
-  }
-
-  public static void remember(ServerData server) {
-    if (server != null) lastServer = server;
-  }
-
-  public static Screen create(Screen parent, ServerData server, DisconnectionDetails details) {
-    remember(server);
-    if (details == null || !isHandledReason(details.reason()) || lastServer == null) return null;
-    return new XClientJoinErrorScreen(parent, lastServer);
-  }
-
-  public static Screen createForFailedLogin(Screen parent, ServerData server, DisconnectionDetails details) {
-    // ClientHandshakePacketListenerImpl always labels this callback with
-    // CommonComponents.CONNECT_FAILED ("Failed to connect to the server").
-    // That title is not part of DisconnectionDetails.reason(), so this exact
-    // login callback must be treated as the fourth handled case directly.
-    remember(server);
-    if (details == null || lastServer == null || !isHandledLoginReason(details.reason())) return null;
-    return new XClientJoinErrorScreen(parent, lastServer);
-  }
-
-  public static Screen createFromVanilla(Screen vanilla, ServerData server, DisconnectionDetails details) {
-    Screen parent = vanilla == null ? null : screenField(vanilla, "parent");
-    return create(parent, server, details);
-  }
-
-  @Override
-  protected void init() {
-    int buttonY = Math.min(height - 54, (height / 2) + 42);
-    addRenderableWidget(Button.builder(Component.literal("Reconnect"), button -> reconnect())
-        .bounds((width - 200) / 2, buttonY, 200, 20).build());
-    addRenderableWidget(Button.builder(Component.literal("Cancel"), button -> cancel())
-        .bounds((width - 200) / 2, buttonY + 24, 200, 20).build());
-  }
-
-  @Override
-  public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tickDelta) {
-    super.extractRenderState(graphics, mouseX, mouseY, tickDelta);
-    int centerY = Math.max(45, (height / 2) - 35);
-    graphics.centeredText(font, TITLE, width / 2, centerY, 0xFFFFFFFF);
-    graphics.centeredText(font, DESCRIPTION, width / 2, centerY + 26, 0xFFAAAAAA);
-  }
-
-  @Override
-  public boolean shouldCloseOnEsc() {
-    return false;
-  }
-
-  private void reconnect() {
-    // This is Minecraft's ordinary connection entry point. It performs the
-    // standard session/authentication handshake; no auth result is suppressed.
-    ServerAddress address = ServerAddress.parseString(server.ip);
-    ConnectScreen.startConnecting(parent == null ? this : parent, minecraft, address, server, false, null);
-  }
-
-  private void cancel() {
-    minecraft.gui.setScreen(parent);
-  }
-
-  private static boolean isHandledReason(Component component) {
-    String reason = component == null ? "" : component.getString().toLowerCase(Locale.ROOT);
-    return reason.contains("failed to log in: invalid session")
-        || reason.contains("ddos mitigation: please reconnect to the server")
-        || reason.contains("internal exception: java.net.socketexception: connection reset")
-        || reason.contains("failed to connect to the server");
-  }
-
-  private static boolean isHandledLoginReason(Component component) {
-    if (isHandledReason(component)) return true;
-    String reason = component == null ? "" : component.getString().toLowerCase(Locale.ROOT);
-    // These are client/network failures behind Minecraft's generic
-    // "Failed to connect to the server" heading. Any other text is kept as
-    // the server supplied it (for example bans, kicks and whitelist reasons).
-    return reason.contains("connection refused")
-        || reason.contains("connection timed out")
-        || reason.contains("timed out")
-        || reason.contains("unknown host")
-        || reason.contains("no route to host")
-        || reason.contains("network is unreachable")
-        || reason.contains("connection reset")
-        || reason.contains("closed channel")
-        || reason.contains("socketexception");
-  }
-
-  private static Screen screenField(Object target, String name) {
-    try {
-      Field field = target.getClass().getDeclaredField(name);
-      field.setAccessible(true);
-      Object value = field.get(target);
-      return value instanceof Screen screen ? screen : null;
-    } catch (Throwable ignored) {
-      return null;
-    }
-  }
-}
-`,
   'dev/xlauncher/client/mixin/XLauncherLoginDisconnectMixin.java': String.raw`
 package dev.xlauncher.client.mixin;
 
-import dev.xlauncher.client.XClientJoinErrorScreen;
+import dev.xlauncher.client.ReconnectController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl;
 import net.minecraft.client.multiplayer.ServerData;
@@ -267,40 +222,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class XLauncherLoginDisconnectMixin {
   @Shadow private Minecraft minecraft;
   @Shadow private ServerData serverData;
-  @Shadow private Screen parent;
 
-  @Inject(method = "onDisconnect", at = @At("HEAD"), cancellable = true, require = 1)
-  private void xclient$replaceLoginDisconnect(DisconnectionDetails details, CallbackInfo callback) {
-    Screen replacement = XClientJoinErrorScreen.createForFailedLogin(parent, serverData, details);
-    if (replacement != null) {
-      minecraft.gui.setScreen(replacement);
-      callback.cancel();
-    }
+  @Inject(method = "onDisconnect", at = @At("HEAD"), require = 1)
+  private void xclient$clearFailedReconnect(DisconnectionDetails details, CallbackInfo callback) {
+    ReconnectController.handleLoginFailure(minecraft, serverData, details == null ? null : details.reason());
   }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherPlayDisconnectMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
 
-import dev.xlauncher.client.XClientJoinErrorScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.network.DisconnectionDetails;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(ClientCommonPacketListenerImpl.class)
-public abstract class XLauncherPlayDisconnectMixin {
-  @Shadow protected ServerData serverData;
-
-  @Inject(method = "createDisconnectScreen", at = @At("RETURN"), cancellable = true, require = 1)
-  private void xclient$replacePlayDisconnect(DisconnectionDetails details, CallbackInfoReturnable<Screen> callback) {
-    Screen replacement = XClientJoinErrorScreen.createFromVanilla(callback.getReturnValue(), serverData, details);
-    if (replacement != null) callback.setReturnValue(replacement);
+  @Inject(method = "onDisconnect", at = @At("TAIL"), require = 1)
+  private void xclient$offerSessionRefresh(DisconnectionDetails details, CallbackInfo callback) {
+    ReconnectController.showInvalidSession(minecraft, serverData, details == null ? null : details.reason());
   }
 }
 `,
@@ -344,40 +274,26 @@ public abstract class XLauncherAttributeModifierSafetyMixin {
   }
 }
 `,
-  'dev/xlauncher/client/mixin/XLauncherCameraMixin.java': String.raw`
+  'dev/xlauncher/client/mixin/XLauncherProjectionMatrixMixin.java': String.raw`
 package dev.xlauncher.client.mixin;
 
-import dev.xlauncher.client.XLauncherMenuClient;
-import net.minecraft.client.Camera;
-import net.minecraft.client.DeltaTracker;
+import dev.xlauncher.client.EspRenderPipeline26;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
+import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(Camera.class)
-public abstract class XLauncherCameraMixin {
-  @Inject(method = "update", at = @At("RETURN"), require = 0)
-  private void xclient$detachedCamera(DeltaTracker deltaTracker, CallbackInfo callback) {
-    XLauncherMenuClient.applyDetachedCamera(this);
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherFreecamMouseMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import net.minecraft.client.MouseHandler;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-@Mixin(MouseHandler.class)
-public abstract class XLauncherFreecamMouseMixin {
-  @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"), cancellable = true, require = 0)
-  private void xclient$keepFreecamLookOffPlayer(CallbackInfo callback) {
-    if (XLauncherMenuClient.shouldLockPlayerLookForFreecam()) callback.cancel();
+@Mixin(ProjectionMatrixBuffer.class)
+public abstract class XLauncherProjectionMatrixMixin {
+  @Inject(
+      method = "getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/blaze3d/buffers/GpuBufferSlice;",
+      at = @At("HEAD"),
+      require = 0
+  )
+  private void xclient$captureEffectiveWorldProjection(Matrix4f matrix, CallbackInfoReturnable callback) {
+    EspRenderPipeline26.captureEffectiveProjection(matrix);
   }
 }
 `,
@@ -400,17 +316,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class XLauncherWorldDataMixin {
   @Inject(method = "setBlock", at = @At("RETURN"), require = 0)
   private void xclient$realBlockChanged(BlockPos pos, BlockState state, int flags, int recursionLeft, CallbackInfoReturnable<Boolean> callback) {
-    if (Boolean.TRUE.equals(callback.getReturnValue())) XLauncherMenuClient.onRealWorldDataChanged("block-update", pos.getX() >> 4, pos.getZ() >> 4);
+    if (Boolean.TRUE.equals(callback.getReturnValue())) XLauncherMenuClient.onRealWorldDataChanged("block-update", pos.getX() >> 4, pos.getZ() >> 4, (ClientLevel)(Object)this);
   }
 
   @Inject(method = "onChunkLoaded", at = @At("RETURN"), require = 0)
   private void xclient$realChunkLoaded(ChunkPos pos, CallbackInfo callback) {
-    XLauncherMenuClient.onRealWorldDataChanged("received", pos.x(), pos.z());
+    XLauncherMenuClient.onRealWorldDataChanged("received", pos.x(), pos.z(), (ClientLevel)(Object)this);
   }
 
   @Inject(method = "unload", at = @At("HEAD"), require = 0)
   private void xclient$realChunkUnloaded(LevelChunk chunk, CallbackInfo callback) {
-    XLauncherMenuClient.onRealWorldDataChanged("unloaded", chunk.getPos().x(), chunk.getPos().z());
+    XLauncherMenuClient.onRealWorldDataChanged("unloaded", chunk.getPos().x(), chunk.getPos().z(), (ClientLevel)(Object)this);
   }
 }
 `,
@@ -481,128 +397,6 @@ public abstract class XLauncherZoomScrollMixin {
   private void xclient$zoomScroll(long window, double horizontal, double vertical, CallbackInfo callback) {
     if (XLauncherMenuClient.handleZoomScroll(vertical)) {
       callback.cancel();
-    }
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherGammaValidationMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import java.util.Optional;
-import net.minecraft.client.OptionInstance;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(OptionInstance.UnitDouble.class)
-public abstract class XLauncherGammaValidationMixin {
-  @Inject(method = "validateValue(Ljava/lang/Double;)Ljava/util/Optional;", at = @At("HEAD"), cancellable = true, require = 0)
-  private void xclient$allowFullbrightGamma(Double value, CallbackInfoReturnable<Optional<Double>> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright() && value != null) {
-      callback.setReturnValue(Optional.of(value));
-    }
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherFullbrightMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import net.minecraft.client.renderer.Lightmap;
-import net.minecraft.client.renderer.state.LightmapRenderState;
-import net.minecraft.world.level.dimension.DimensionType;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(Lightmap.class)
-public abstract class XLauncherFullbrightMixin {
-  @Inject(method = "render", at = @At("HEAD"), require = 0)
-  private void xclient$forceLightmapState(LightmapRenderState state, CallbackInfo callback) {
-    if (!XLauncherMenuClient.shouldForceFullbright() || state == null) {
-      return;
-    }
-    state.needsUpdate = true;
-    state.blockFactor = 1.0F;
-    state.skyFactor = 1.0F;
-    state.brightness = 1.0F;
-    state.darknessEffectScale = 0.0F;
-    state.nightVisionEffectIntensity = 1.0F;
-    state.bossOverlayWorldDarkening = 0.0F;
-  }
-
-  @Inject(method = "getBrightness", at = @At("RETURN"), cancellable = true, require = 0)
-  private static void xclient$fullbrightDimension(DimensionType type, int lightLevel, CallbackInfoReturnable<Float> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright()) {
-      callback.setReturnValue(Float.valueOf(1.0F));
-    }
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherLightmapStateMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import net.minecraft.client.renderer.LightmapRenderStateExtractor;
-import net.minecraft.client.renderer.state.LightmapRenderState;
-import net.minecraft.world.entity.LivingEntity;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(LightmapRenderStateExtractor.class)
-public abstract class XLauncherLightmapStateMixin {
-  @Inject(method = "extract", at = @At("RETURN"), require = 0)
-  private void xclient$forceExtractedLightmap(LightmapRenderState state, float tickDelta, CallbackInfo callback) {
-    if (XLauncherMenuClient.shouldForceFullbright()) {
-      forceFullbright(state);
-    }
-  }
-
-  @Inject(method = "calculateDarknessScale", at = @At("RETURN"), cancellable = true, require = 0)
-  private void xclient$removeDarkness(LivingEntity entity, float tickDelta, float factor, CallbackInfoReturnable<Float> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright()) {
-      callback.setReturnValue(Float.valueOf(0.0F));
-    }
-  }
-
-  private static void forceFullbright(LightmapRenderState state) {
-    if (state == null) {
-      return;
-    }
-    state.needsUpdate = true;
-    state.blockFactor = 1.0F;
-    state.skyFactor = 1.0F;
-    state.brightness = 1.0F;
-    state.darknessEffectScale = 0.0F;
-    state.nightVisionEffectIntensity = 1.0F;
-    state.bossOverlayWorldDarkening = 0.0F;
-  }
-}
-`,
-  'dev/xlauncher/client/mixin/XLauncherClientNightVisionMixin.java': String.raw`
-package dev.xlauncher.client.mixin;
-
-import dev.xlauncher.client.XLauncherMenuClient;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.world.entity.LivingEntity;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-@Mixin(GameRenderer.class)
-public abstract class XLauncherClientNightVisionMixin {
-  @Inject(method = "getNightVisionScale", at = @At("HEAD"), cancellable = true, require = 0)
-  private static void xclient$clientNightVision(LivingEntity entity, float tickDelta, CallbackInfoReturnable<Float> callback) {
-    if (XLauncherMenuClient.shouldForceFullbright()) {
-      callback.setReturnValue(Float.valueOf(1.0F));
     }
   }
 }
@@ -795,6 +589,7 @@ public abstract class XLauncherOwnNameMixin {
 package dev.xlauncher.client.mixin;
 
 import dev.xlauncher.client.LauncherTheme;
+import dev.xlauncher.client.LocalDisplayName;
 import dev.xlauncher.client.NameTagSettings;
 import dev.xlauncher.client.SocialManager;
 import net.minecraft.client.Minecraft;
@@ -820,11 +615,18 @@ public abstract class XLauncherOwnNamePrefixMixin {
   ) {
     Minecraft client = Minecraft.getInstance();
     Component original = callback.getReturnValue();
-    if (client.player == null || original == null || !SocialManager.isXClient(entity.getUUID())) {
+    if (client.player == null || original == null) {
       return;
     }
 
     boolean local = entity == client.player;
+    if (local) {
+      original = LocalDisplayName.replace(original);
+    }
+    if (!SocialManager.isXClient(entity.getUUID())) {
+      if (local) callback.setReturnValue(original);
+      return;
+    }
     int xColor = local ? NameTagSettings.color() : SocialManager.nameColor(entity.getUUID());
     callback.setReturnValue(Component.literal("X")
         .withColor(xColor)
@@ -833,47 +635,46 @@ public abstract class XLauncherOwnNamePrefixMixin {
   }
 }
 `,
-  'dev/xlauncher/client/KeyboardSoundPlayer.java': String.raw`
-package dev.xlauncher.client;
+  'dev/xlauncher/client/mixin/XLauncherPlayerTabNameMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvent;
+import dev.xlauncher.client.LocalDisplayName;
+import net.minecraft.client.gui.components.PlayerTabOverlay;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-final class KeyboardSoundPlayer {
-  private static final SoundEvent[] SOUNDS = new SoundEvent[12];
-  private static long lastPlayNanos;
-
-  static {
-    for (int index = 0; index < SOUNDS.length; index += 1) {
-      SOUNDS[index] = SoundEvent.createVariableRangeEvent(
-          Identifier.fromNamespaceAndPath("x-client", "keyboard." + (index + 1)));
+@Mixin(PlayerTabOverlay.class)
+public abstract class XLauncherPlayerTabNameMixin {
+  @Inject(method = "getNameForDisplay", at = @At("RETURN"), cancellable = true, require = 1)
+  private void xclient$replaceOwnTabName(PlayerInfo info, CallbackInfoReturnable<Component> callback) {
+    if (info != null && LocalDisplayName.isLocalPlayer(info.getProfile().id())) {
+      callback.setReturnValue(LocalDisplayName.replace(callback.getReturnValue()));
     }
   }
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherTeamNameMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
 
-  private KeyboardSoundPlayer() {}
+import dev.xlauncher.client.LocalDisplayName;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Team;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-  static void onKeyPressed() {
-    if (!MenuModules.enabled("keysounds")) return;
-    playSelected();
-  }
-
-  static void preview() {
-    playSelected();
-  }
-
-  private static void playSelected() {
-    long now = System.nanoTime();
-    if (now - lastPlayNanos < 12_000_000L) return;
-    lastPlayNanos = now;
-    Minecraft client = Minecraft.getInstance();
-    if (client == null || client.getSoundManager() == null) return;
-    int selected = Math.max(1, Math.min(SOUNDS.length, MenuModules.keyboardSound()));
-    float voiceVolume = Math.max(0.0F, Math.min(1.0F, MenuModules.keyboardVolumePercent() / 50.0F));
-    if (voiceVolume <= 0.0F) return;
-    float pitch = 0.96F + (float) Math.random() * 0.08F;
-    client.getSoundManager().play(SimpleSoundInstance.forUI(SOUNDS[selected - 1], pitch, voiceVolume));
+@Mixin(PlayerTeam.class)
+public abstract class XLauncherTeamNameMixin {
+  @Inject(method = "formatNameForTeam", at = @At("RETURN"), cancellable = true, require = 1)
+  private static void xclient$replaceOwnTeamName(Team team, Component name,
+      CallbackInfoReturnable<Component> callback) {
+    callback.setReturnValue(LocalDisplayName.replace(callback.getReturnValue()));
   }
 }
 `,
@@ -895,6 +696,11 @@ public abstract class XLauncherKeyboardMixin {
     if (XLauncherMenuClient.handleMenuKeyPress(event, action)) {
       callback.cancel();
     }
+  }
+
+  @Inject(method = "keyPress(JILnet/minecraft/client/input/KeyEvent;)V", at = @At("TAIL"), require = 1)
+  private void xclient$releaseDropAndOffhand(long window, int action, KeyEvent event, CallbackInfo callback) {
+    XLauncherMenuClient.suppressDropAndOffhandForModuleKey(event, action);
   }
 }
 `,
@@ -963,6 +769,62 @@ public abstract class XLauncherPauseScreenMixin extends Screen {
         }
       }
     });
+    if (XLauncherMenuClient.isModuleEnabled("reconnect") && disconnectButton != null) {
+      int reconnectY = disconnectButton.getY() + disconnectButton.getHeight() + 4;
+      addRenderableWidget(Button.builder(Component.literal("Reconnect"), button -> XLauncherMenuClient.reconnectCurrentSession())
+          .bounds(disconnectButton.getX(), reconnectY, disconnectButton.getWidth(), disconnectButton.getHeight())
+          .build());
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/mixin/XLauncherDownloadedPackSourceMixin.java': String.raw`
+package dev.xlauncher.client.mixin;
+
+import dev.xlauncher.client.ReconnectController;
+import java.net.URL;
+import java.util.UUID;
+import net.minecraft.client.resources.server.DownloadedPackSource;
+import net.minecraft.client.resources.server.PackLoadFeedback;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/** Reuses only an identical pack that Minecraft has already applied successfully. */
+@Mixin(DownloadedPackSource.class)
+public abstract class XLauncherDownloadedPackSourceMixin {
+  @Shadow private PackLoadFeedback packFeedback;
+
+  @Inject(method = "pushPack", at = @At("HEAD"), cancellable = true, require = 1)
+  private void xclient$reuseLoadedPack(UUID id, URL url, String hash, CallbackInfo callback) {
+    if (ReconnectController.reuseLoadedPack(id, url, hash, packFeedback)) callback.cancel();
+  }
+
+  @Inject(method = "onReloadSuccess", at = @At("TAIL"), require = 1)
+  private void xclient$rememberLoadedPack(CallbackInfo callback) {
+    ReconnectController.serverPackReloadSucceeded();
+  }
+
+  @Inject(method = "onRecoveryFailure", at = @At("TAIL"), require = 0)
+  private void xclient$forgetFailedPack(CallbackInfo callback) {
+    ReconnectController.serverPackReloadFailed();
+  }
+
+  @Inject(method = "popPack", at = @At("HEAD"), require = 1)
+  private void xclient$forgetRemovedPack(UUID id, CallbackInfo callback) {
+    ReconnectController.serverPackRemoved(id);
+  }
+
+  @Inject(method = "popAll", at = @At("HEAD"), require = 1)
+  private void xclient$forgetAllRemovedPacks(CallbackInfo callback) {
+    ReconnectController.serverPacksCleared();
+  }
+
+  @Inject(method = "cleanupAfterDisconnect", at = @At("TAIL"), require = 1)
+  private void xclient$forgetPacksAfterNormalDisconnect(CallbackInfo callback) {
+    ReconnectController.serverPacksCleared();
   }
 }
 `,
@@ -1014,6 +876,7 @@ import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.player.LocalPlayer;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -1023,11 +886,12 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   private static final String MODULE_KEY_PREFIX = "key.xclient.";
   private static final String ZOOM_KEY_ID = "key.xclient.zoom";
   private static final KeyMapping.Category X_CLIENT_KEY_CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("x-client", "keybinds"));
-  private static final int RIGHT_SHIFT = 344;
-  private static final int MOD_SHIFT = 1;
-  private static final int MOD_CONTROL = 2;
-  private static final int MOD_ALT = 4;
-  private static final int MOD_SUPER = 8;
+  private static final int RIGHT_SHIFT = InputConstants.KEY_RSHIFT;
+  private static final int ADMIN_MENU_KEY = InputConstants.KEY_COMMA;
+  private static final int MOD_SHIFT = InputConstants.MOD_SHIFT;
+  private static final int MOD_CONTROL = InputConstants.MOD_CONTROL;
+  private static final int MOD_ALT = InputConstants.MOD_ALT;
+  private static final int MOD_SUPER = InputConstants.MOD_SUPER;
   private static KeyMapping menuKey;
   private static KeyMapping zoomKey;
   private static KeyMapping[] moduleKeys = new KeyMapping[0];
@@ -1054,14 +918,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   private static int rightClickSlot;
   private static volatile boolean leftMouseDown;
   private static volatile boolean rightMouseDown;
-  private static Number previousGamma;
-  private static Number previousDarknessScale;
-  private static boolean fullbrightAddedNightVision;
   private static Number previousFov;
-  private static final double FULLBRIGHT_GAMMA = 1.0D;
-  private static final int NIGHT_VISION_DURATION_TICKS = -1;
-  private static final int NIGHT_VISION_REFRESH_THRESHOLD_TICKS = 6000;
-  private static final int NIGHT_VISION_EFFECT_AMPLIFIER = 255;
   private static final int SPEED_EFFECT_DURATION_TICKS = -1;
   private static final int SPEED_EFFECT_REFRESH_THRESHOLD_TICKS = 6000;
   private static final int SPEED_EFFECT_AMPLIFIER = 255;
@@ -1071,14 +928,12 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   private static final int INVISIBILITY_EFFECT_DURATION_TICKS = -1;
   private static final int INVISIBILITY_EFFECT_REFRESH_THRESHOLD_TICKS = 6000;
   private static final int INVISIBILITY_EFFECT_AMPLIFIER = 255;
-  private static volatile boolean fullbrightApplied;
   private static volatile boolean speedApplied;
   private static volatile boolean resistanceApplied;
   private static volatile boolean invisibilityApplied;
   private static volatile int lastSpeedCommandAmplifier = -1;
   private static volatile int lastResistanceCommandAmplifier = -1;
   private static volatile int lastInvisibilityCommandAmplifier = -1;
-  private static volatile long lastFullbrightLightmapMs;
   private static volatile boolean wasInWorld;
   private static Boolean previousSmoothCamera;
   private static Boolean previousBobView;
@@ -1094,41 +949,18 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   private static long scrollCallbackHandle;
   private static Object previousScrollCallback;
   private static Object scrollCallbackProxy;
-  private static volatile boolean freecamApplied;
-  private static volatile double freecamX;
-  private static volatile double freecamY;
-  private static volatile double freecamZ;
-  private static volatile float freecamYaw;
-  private static volatile float freecamPitch;
-  private static volatile double freecamPlayerX;
-  private static volatile double freecamPlayerY;
-  private static volatile double freecamPlayerZ;
-  private static volatile float freecamPlayerYaw;
-  private static volatile float freecamPlayerPitch;
-  private static volatile float freecamPlayerHeadYaw;
-  private static volatile float freecamPlayerBodyYaw;
-  private static volatile double freecamSpeed = 1.15D;
-  private static volatile long lastFreecamMoveMs;
-  private static volatile boolean freecamMouseReady;
-  private static volatile double lastFreecamMouseX;
-  private static volatile double lastFreecamMouseY;
-  private static volatile Boolean freecamChunkAvailable;
-  private static Object previousSodiumChunkDeferMode;
   private static final long SMART_SCREENSHOT_CAPTURE_DELAY_MS = 45L;
   private static volatile boolean smartScreenshotRunning;
 
   @Override
   public void onInitializeClient() {
     MenuModules.modules();
-    AdminFlightModule.register();
     NativeHitboxController.setEnabled(moduleEnabled("hitboxes"));
     menuKey = new KeyMapping(MENU_KEY_ID, RIGHT_SHIFT, X_CLIENT_KEY_CATEGORY);
     syncModuleKeyMappings(null);
     syncZoomKeyMapping(null);
     tryFabricKeyBindingHelper();
-    // Clear movement mappings before LocalPlayer consumes them. Freecam itself
-    // reads GLFW directly, so its camera controls remain responsive.
-    ClientTickEvents.START_CLIENT_TICK.register(XLauncherMenuClient::freezeFreecamPlayerBeforeTick);
+    ClientTickEvents.START_CLIENT_TICK.register(dev.xlauncher.client.freecam.Freecam::preTick);
     ClientTickEvents.END_CLIENT_TICK.register(XLauncherMenuClient::clientTick);
     log("26.2 client tick event registered.");
     HudOverlay.register();
@@ -1136,6 +968,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     TargetFrameRenderer.register();
     SocialManager.start();
     applyLauncherLocalSkin();
+    LocalSkinOverride.initializeLauncherSkinSync(minecraftClientReflective());
   }
 
   private static void applyLauncherLocalSkin() {
@@ -1186,21 +1019,25 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   }
 
   static void toggleModule(int index) {
-    MenuModules.Module module = MenuModules.toggle(index);
+    MenuModules.Module[] modules = MenuModules.standardModules();
+    MenuModules.Module module = index >= 0 && index < modules.length
+        ? MenuModules.setEnabledById(modules[index].id, !modules[index].enabled) : null;
     if (module != null) {
       applyModule(module);
     }
   }
 
   static void setModuleEnabled(int index, boolean enabled) {
-    MenuModules.Module module = MenuModules.setEnabled(index, enabled);
+    MenuModules.Module[] modules = MenuModules.standardModules();
+    MenuModules.Module module = index >= 0 && index < modules.length
+        ? MenuModules.setEnabledById(modules[index].id, enabled) : null;
     if (module != null) {
       applyModule(module);
     }
   }
 
   static void refreshModule(int index) {
-    MenuModules.Module[] modules = MenuModules.modules();
+    MenuModules.Module[] modules = MenuModules.standardModules();
     if (index >= 0 && index < modules.length) {
       applyModule(modules[index]);
     }
@@ -1211,8 +1048,11 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   }
 
   static void setModuleKey(int index, int keyCode, int keyModifiers) {
-    MenuModules.Module module = MenuModules.setKeyCombo(index, keyCode, keyModifiers);
-    resetModuleKeyMapping(index);
+    MenuModules.Module[] standard = MenuModules.standardModules();
+    MenuModules.Module module = index >= 0 && index < standard.length
+        ? MenuModules.setKeyComboById(standard[index].id, keyCode, keyModifiers) : null;
+    int runtimeIndex = module == null ? -1 : moduleIndex(module.id);
+    resetModuleKeyMapping(runtimeIndex);
     if (module != null && "zoom".equals(module.id)) {
       try {
         Minecraft client = Minecraft.getInstance();
@@ -1234,6 +1074,41 @@ public final class XLauncherMenuClient implements ClientModInitializer {
         // The next client tick will update the Infinite Zoom bridge.
       }
     }
+  }
+
+  static void setAdminModuleEnabled(String id, boolean enabled) {
+    if (!OwnerAccess.canOpenAdminMenu() || !MenuModules.isOwnerOnly(id)) return;
+    MenuModules.Module module = MenuModules.setEnabledById(id, enabled);
+    if (module != null) applyModule(module);
+  }
+
+  static void setAdminModuleKey(String id, int keyCode, int keyModifiers) {
+    if (!OwnerAccess.canOpenAdminMenu() || !MenuModules.isOwnerOnly(id) || keyCode == ADMIN_MENU_KEY) return;
+    MenuModules.Module module = MenuModules.setKeyComboById(id, keyCode, keyModifiers);
+    if (module == null) return;
+    resetModuleKeyMapping(moduleIndex(module.id));
+  }
+
+  static void toggleGrowSetting(int type) {
+    if (!OwnerAccess.canOpenAdminMenu()) return;
+    GrowSettings.toggle(type);
+  }
+
+  static void toggleAdminXraySetting(int option) {
+    if (!OwnerAccess.canOpenAdminMenu()) return;
+    if (option >= 0 && option < XraySettings.ORE_IDS.length) XraySettings.toggleOre(option);
+    else if (option == XraySettings.ORE_IDS.length) XraySettings.toggleStorage();
+    else if (option == XraySettings.ORE_IDS.length + 1) XraySettings.toggleSpawners();
+    else if (option == XraySettings.ORE_IDS.length + 2) XraySettings.togglePlayers();
+    else if (option == XraySettings.ORE_IDS.length + 3) XraySettings.toggleTracer();
+    else if (option == XraySettings.ORE_IDS.length + 4) XraySettings.toggleRedstone();
+    else if (option == XraySettings.ORE_IDS.length + 5) XraySettings.toggleEnderChests();
+  }
+
+  static void adjustAdminSetting(String id, int delta) {
+    if (!OwnerAccess.canOpenAdminMenu() || !MenuModules.isOwnerOnly(id) || delta == 0) return;
+    if ("xray".equals(id)) XraySettings.setRangeChunks(Math.max(1, Math.min(EspRenderPipeline26.maxRangeChunks(), XraySettings.rangeChunks() + delta)));
+    else if ("mobtrack".equals(id)) MenuModules.setEffectLevel(id, MenuModules.effectLevel(id) + (delta * 5));
   }
 
   static int getLeftCps() {
@@ -1265,6 +1140,17 @@ public final class XLauncherMenuClient implements ClientModInitializer {
 
   static boolean isKeyDown(Object client, int keyCode) {
     try {
+      if (client instanceof Minecraft minecraft) {
+        for (Method method : InputConstants.class.getMethods()) {
+          if (!"isKeyDown".equals(method.getName())) continue;
+          if (method.getParameterCount() == 1) {
+            return Boolean.TRUE.equals(method.invoke(null, Integer.valueOf(keyCode)));
+          }
+          if (method.getParameterCount() == 2) {
+            return Boolean.TRUE.equals(method.invoke(null, minecraft.getWindow(), Integer.valueOf(keyCode)));
+          }
+        }
+      }
       long handle = windowHandle(client);
       Class<?> glfw = Class.forName("org.lwjgl.glfw.GLFW");
       int press = glfw.getField("GLFW_PRESS").getInt(null);
@@ -1279,16 +1165,16 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     if (keyCode <= 0 || !isKeyDown(client, keyCode)) {
       return false;
     }
-    if ((keyModifiers & MOD_SHIFT) != 0 && !isAnyKeyDown(client, 340, 344)) {
+    if ((keyModifiers & MOD_SHIFT) != 0 && !isAnyKeyDown(client, InputConstants.KEY_LSHIFT, InputConstants.KEY_RSHIFT)) {
       return false;
     }
-    if ((keyModifiers & MOD_CONTROL) != 0 && !isAnyKeyDown(client, 341, 345)) {
+    if ((keyModifiers & MOD_CONTROL) != 0 && !isAnyKeyDown(client, InputConstants.KEY_LCONTROL, InputConstants.KEY_RCONTROL)) {
       return false;
     }
-    if ((keyModifiers & MOD_ALT) != 0 && !isAnyKeyDown(client, 342, 346)) {
+    if ((keyModifiers & MOD_ALT) != 0 && !isAnyKeyDown(client, InputConstants.KEY_LALT, InputConstants.KEY_RALT)) {
       return false;
     }
-    return (keyModifiers & MOD_SUPER) == 0 || isAnyKeyDown(client, 343, 347);
+    return (keyModifiers & MOD_SUPER) == 0 || isAnyKeyDown(client, InputConstants.KEY_LSUPER, InputConstants.KEY_RSUPER);
   }
 
   public static void setVirtualInput(Object client, int code, boolean mouseButton, boolean down) {
@@ -1375,7 +1261,10 @@ public final class XLauncherMenuClient implements ClientModInitializer {
       clientTickStarted = true;
       log("26.2 client tick active.");
     }
+    ReconnectController.tick(client);
+    ResourcePackRelease.tick(client);
     runClientStage("session", client, 0);
+    runClientStage("locks", client, 12);
     runClientStage("server-policy", client, 1);
     runClientStage("key-registration", client, 2);
     runClientStage("menu-key", client, 3);
@@ -1387,7 +1276,12 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     runClientStage("fullbright", client, 7);
     runClientStage("modules", client, 8);
     runClientStage("timer", client, 9);
-    runClientStage("admin-flight", client, 10);
+    runClientStage("live-skin", client, 11);
+  }
+
+  private static boolean isUiEditorShift(Minecraft client, int keyCode) {
+    return (keyCode == InputConstants.KEY_LSHIFT || keyCode == InputConstants.KEY_RSHIFT)
+        && currentScreen(client) instanceof XLauncherMenuScreen menu && !menu.isAdminMenuMode();
   }
 
   private static void updateMenuKey(Minecraft client) {
@@ -1398,6 +1292,8 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     boolean down = menuKey.isDown() || (keyCode > 0 && isKeyDown(client, keyCode));
     boolean pressed = menuKey.consumeClick() || (down && !watcherMenuWasDown);
     watcherMenuWasDown = down;
+    if (isChatOpen(client)) return;
+    if (isUiEditorShift(client, keyCode)) return;
     if (pressed && System.currentTimeMillis() >= menuKeyConsumedUntilMs) {
       releaseConflictingMenuKeyMappings(client);
       toggleMenu(client);
@@ -1414,6 +1310,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     activeSessionLevel = level;
     activeSessionPlayer = player;
     wasInWorld = inWorld;
+    LockManager.clear();
     watcherMenuWasDown = false;
     menuKeyConsumedUntilMs = 0L;
     setMappingDown(menuKey, false);
@@ -1427,11 +1324,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     }
     zoomKeyHeld = false;
     zoomJustActivated = false;
-    freecamApplied = false;
-    freecamMouseReady = false;
-    freecamChunkAvailable = null;
-    updateFreecamChunkRendering(false);
-    lastFreecamMoveMs = 0L;
+    dev.xlauncher.client.freecam.Freecam.onDisconnect();
     leftMouseDown = false;
     rightMouseDown = false;
     speedApplied = false;
@@ -1440,10 +1333,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     lastSpeedCommandAmplifier = -1;
     lastResistanceCommandAmplifier = -1;
     lastInvisibilityCommandAmplifier = -1;
-    fullbrightAddedNightVision = false;
-    lastFullbrightLightmapMs = 0L;
     MobCameraTracker.clear();
-    LocalSkinOverride.clearRemoteCosmetics();
     EspRenderPipeline26.resetWorldState();
     NativeHitboxController.setEnabled(inWorld && moduleEnabled("hitboxes"));
     log(inWorld ? "World session initialized." : "World session cleared.");
@@ -1453,7 +1343,9 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     try {
       switch (operation) {
         case 0 -> updateSessionState(client);
-        case 1 -> ServerModulePolicy.tick(client);
+        case 1 -> {
+          ServerModulePolicy.tick(client);
+        }
         case 2 -> ensureKeyRegistered(client);
         case 3 -> updateMenuKey(client);
         case 4 -> pollModuleKeys(client);
@@ -1462,7 +1354,8 @@ public final class XLauncherMenuClient implements ClientModInitializer {
         case 7 -> updateFullbright(client);
         case 8 -> updateMovementTweaks(client);
         case 9 -> GameTimer.tick(client);
-        case 10 -> AdminFlightModule.tick(client);
+        case 11 -> LocalSkinOverride.pollLauncherSkin(client);
+        case 12 -> LockManager.tick(client);
         default -> { }
       }
     } catch (Throwable error) {
@@ -1488,12 +1381,35 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     setMenuScreenSafely(client, new XLauncherMenuScreen());
   }
 
+  private static void toggleAdminMenu(Minecraft client) {
+    if (client == null || !OwnerAccess.canOpenAdminMenu()) return;
+    Object current = currentScreen(client);
+    if (current instanceof XLauncherMenuScreen menu && menu.isAdminMenuMode()) {
+      setMenuScreenSafely(client, null);
+      return;
+    }
+    setMenuScreenSafely(client, new XLauncherMenuScreen(true));
+  }
+
+  static void returnToAdminMenu(XLauncherMenuScreen screen) {
+    Minecraft client = Minecraft.getInstance();
+    if (client == null || currentScreen(client) != screen || !OwnerAccess.canOpenAdminMenu()) return;
+    setMenuScreenSafely(client, new XAdminMenuScreen());
+  }
+
   public static boolean handleMenuKeyPress(KeyEvent event, int action) {
     Minecraft client = Minecraft.getInstance();
-    if (event != null && action == 1) KeyboardSoundPlayer.onKeyPressed();
-    if (event == null || event.key() == 256) {
+    if (client == null || isChatOpen(client)) return false;
+    if (event == null || event.key() == InputConstants.KEY_ESCAPE) {
       return false;
     }
+    if (event.key() == ADMIN_MENU_KEY && action == 1) {
+      if (client == null || !OwnerAccess.canOpenAdminMenu()) return false;
+      toggleAdminMenu(client);
+      return true;
+    }
+    // Shift belongs to HUD editing while the regular menu is open.
+    if (client != null && isUiEditorShift(client, event.key())) return false;
     boolean matches = menuKey == null ? event.key() == RIGHT_SHIFT : menuKey.matches(event);
     if (!matches || action != 1) {
       return false;
@@ -1508,11 +1424,50 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     return true;
   }
 
+  public static void suppressDropAndOffhandForModuleKey(KeyEvent event, int action) {
+    Minecraft client = Minecraft.getInstance();
+    if (event == null || action != 1 || client == null || client.options == null || !isGameplayFocused(client)) {
+      return;
+    }
+    boolean modulePressed = false;
+    for (MenuModules.Module module : MenuModules.modules()) {
+      if (!module.keyBindable || module.keyCode <= 0 || module.keyCode != event.key()
+          || !MenuModules.isUnlocked(module.id)) {
+        continue;
+      }
+      int requiredModifiers = module.keyModifiers;
+      if ((event.modifiers() & requiredModifiers) == requiredModifiers) {
+        modulePressed = true;
+        break;
+      }
+    }
+    if (!modulePressed) {
+      return;
+    }
+    releaseQueuedVanillaAction(client.options.keyDrop, event);
+    releaseQueuedVanillaAction(client.options.keySwapOffhand, event);
+  }
+
+  private static void releaseQueuedVanillaAction(KeyMapping mapping, KeyEvent event) {
+    if (mapping == null || !mapping.matches(event)) {
+      return;
+    }
+    setMappingDown(mapping, false);
+    while (mapping.consumeClick()) {
+      // Do not let the X Launcher activation key drop or swap an item in this tick.
+    }
+  }
+
   public static void openMenuFromPause() {
     Minecraft client = Minecraft.getInstance();
     if (client != null) {
       setMenuScreenSafely(client, new XLauncherMenuScreen());
     }
+  }
+
+  public static void reconnectCurrentSession() {
+    if (!moduleEnabled("reconnect")) return;
+    ReconnectController.reconnect(Minecraft.getInstance());
   }
 
   public static boolean closeMenuScreen(XLauncherMenuScreen screen) {
@@ -1528,18 +1483,35 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     return true;
   }
 
+  public static boolean closeAdminMenuScreen(XAdminMenuScreen screen) {
+    Minecraft client = Minecraft.getInstance();
+    if (client == null || currentScreen(client) != screen) return false;
+    setMenuScreenSafely(client, null);
+    return true;
+  }
+
   private static void setMenuScreenSafely(Minecraft client, net.minecraft.client.gui.screens.Screen screen) {
+    if (screen != null && isChatOpen(client)) return;
     try {
-      if (client != null) {
-        client.setScreenAndShow(screen);
+      if (client != null && client.gui != null) {
+        // Screen changes can originate in a mouse callback. setScreenAndShow
+        // forces a nested render frame on 26.3, which leaves the admin card
+        // hover working but prevents the shared editor from taking over.
+        // The regular editor's child screens use this non-reentrant path too.
+        client.gui.setScreen(screen);
       }
     } catch (Throwable error) {
-      System.out.println("[X Client] Menu screen failed to open: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+      System.out.println("[X Launcher] Menu screen failed to open: " + error.getClass().getSimpleName() + ": " + error.getMessage());
     }
   }
 
+  private static boolean isChatOpen(Object client) {
+    return currentScreen(client) instanceof net.minecraft.client.gui.screens.ChatScreen;
+  }
+
   private static boolean isXClientMenuOpen(Object client) {
-    return currentScreen(client) instanceof XLauncherMenuScreen;
+    Object screen = currentScreen(client);
+    return screen instanceof XLauncherMenuScreen || screen instanceof XAdminMenuScreen;
   }
 
   private static Object currentScreen(Object client) {
@@ -1593,19 +1565,22 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     ensureModuleKeyArrays(modules.length);
     for (int index = 0; index < modules.length; index += 1) {
       MenuModules.Module module = modules[index];
-      if (!module.keyBindable) {
+      // Admin keybinds are configured only inside the protected admin menu.
+      // They use direct GLFW polling and must never appear in Minecraft Controls.
+      if (!module.keyBindable || MenuModules.isOwnerOnly(module.id)) {
         moduleKeys[index] = null;
         moduleKeyRegistered[index] = true;
-        moduleKeyCodeSnapshots[index] = Integer.MIN_VALUE;
+        moduleKeyCodeSnapshots[index] = module.keyCode > 0 ? module.keyCode : -1;
         continue;
       }
       int keyCode = module.keyCode > 0 ? module.keyCode : -1;
+      int keyCodeSnapshot = module.keyCode > 0 ? module.keyCode : -1;
       String keyId = moduleKeyId(module);
-      if (moduleKeys[index] != null && moduleKeyCodeSnapshots[index] == keyCode && isNamedKey(moduleKeys[index], keyId)) {
+      if (moduleKeys[index] != null && moduleKeyCodeSnapshots[index] == keyCodeSnapshot && isNamedKey(moduleKeys[index], keyId)) {
         continue;
       }
       moduleKeys[index] = "zoom".equals(module.id) ? new BridgedZoomKeyMapping(index, keyCode) : new ModuleKeyMapping(index, keyCode);
-      moduleKeyCodeSnapshots[index] = keyCode;
+      moduleKeyCodeSnapshots[index] = keyCodeSnapshot;
       moduleKeyRegistered[index] = false;
       if ("zoom".equals(module.id)) {
         zoomKey = moduleKeys[index];
@@ -1679,7 +1654,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
         keyField.set(null, zoomKey);
       }
     } catch (Throwable ignored) {
-      // Infinite Zoom is optional at runtime; the launcher installs it for normal X Client profiles.
+      // Infinite Zoom is optional at runtime; the launcher installs it for normal X Launcher profiles.
     }
   }
 
@@ -1768,7 +1743,9 @@ public final class XLauncherMenuClient implements ClientModInitializer {
       }
       if (down && !module.keyDown) {
         final int moduleIndex = index;
-        if ("mobtrack".equals(module.id)) {
+        if ("lock".equals(module.id)) {
+          LockManager.toggleHovered(client);
+        } else if ("mobtrack".equals(module.id)) {
           ((Executor) client).execute(() -> triggerMobTrackKey(client, moduleIndex));
         } else if ("smartscreenshot".equals(module.id)) {
           ((Executor) client).execute(() -> triggerSmartScreenshot(client));
@@ -1777,7 +1754,11 @@ public final class XLauncherMenuClient implements ClientModInitializer {
         } else if ("code".equals(module.id)) {
           ((Executor) client).execute(() -> openModulePanel(client, "code"));
         } else if (module.toggleable) {
-          ((Executor) client).execute(() -> toggleModule(moduleIndex));
+          if (MenuModules.isOwnerOnly(module.id)) {
+            ((Executor) client).execute(() -> setAdminModuleEnabled(module.id, !module.enabled));
+          } else {
+            ((Executor) client).execute(() -> toggleModule(moduleIndex));
+          }
         } else {
           module.keyDown = down;
         }
@@ -1843,7 +1824,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
           smartScreenshotRunning = false;
         }
       });
-    }, "X Client Smart Screenshot");
+    }, "X Launcher Smart Screenshot");
     worker.setDaemon(true);
     worker.start();
   }
@@ -2216,7 +2197,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
         }
         setMappingDown(mapping, false);
         while (mapping.consumeClick()) {
-          // Drain queued clicks so another menu cannot consume this X Client key press.
+          // Drain queued clicks so another menu cannot consume this X Launcher key press.
         }
       }
     } catch (ReflectiveOperationException | RuntimeException ignored) {
@@ -2438,6 +2419,12 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   }
 
   public static boolean handleZoomScroll(double yOffset) {
+    Minecraft client = Minecraft.getInstance();
+    if (yOffset != 0.0D && client != null && isGameplayFocused(client)
+        && moduleEnabled("freecam") && hasWorld(client)) {
+      adjustFreecamSpeed(yOffset);
+      return true;
+    }
     return false;
   }
 
@@ -2467,9 +2454,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     updateResistanceEffect(client);
     updateInvisibilityEffect(client);
     updateInstantBreak(client);
-    if (moduleEnabled("freecam") && freecamApplied) {
-      freezePlayerMovement(client);
-    }
+    updateOriginalFreecam(client);
     MobCameraTracker.update(client, moduleEnabled("mobtrack") && isGameplayFocused(client));
     AutoHitController.update(client, moduleEnabled("autohit") && isGameplayFocused(client));
     HotbarAttributeController.update(client, moduleEnabled("atribute") && isGameplayFocused(client));
@@ -3059,11 +3044,9 @@ public final class XLauncherMenuClient implements ClientModInitializer {
   }
 
   private static void adjustFreecamSpeed(double yOffset) {
-    if (yOffset > 0.0D) {
-      freecamSpeed = Math.min(8.0D, freecamSpeed + (0.18D * Math.abs(yOffset)));
-    } else if (yOffset < 0.0D) {
-      freecamSpeed = Math.max(0.2D, freecamSpeed - (0.18D * Math.abs(yOffset)));
-    }
+    if (yOffset == 0.0D) return;
+    int step = (int)Math.round(18.0D * yOffset);
+    MenuModules.setFreecamSpeedPercent(MenuModules.freecamSpeedPercent() + step);
   }
 
   private static void updateZoom(Minecraft client) {
@@ -3118,41 +3101,12 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     previousMouseSensitivity = null;
   }
 
-  public static void applyDetachedCamera(Object camera) {
-    Minecraft client = Minecraft.getInstance();
-    if (camera == null || client == null || !moduleEnabled("freecam") || !hasWorld(client)) {
-      if (freecamApplied) {
-        log("Freecam disabled; vanilla camera and player input restored.");
-      }
-      updateFreecamChunkRendering(false);
-      freecamApplied = false;
-      freecamMouseReady = false;
-      freecamChunkAvailable = null;
-      lastFreecamMoveMs = 0L;
-      return;
-    }
-
-    if (!freecamApplied) {
-      initFreecam(camera, client);
-    }
-    updateFreecam(client);
-    setCameraRotation(camera, freecamYaw, freecamPitch);
-    setCameraPosition(camera, freecamX, freecamY, freecamZ);
-    setBooleanFields(camera, true, "detached", "field_1874");
+  private static void updateOriginalFreecam(Minecraft client) {
+    dev.xlauncher.client.freecam.Freecam.update(hasWorld(client) && moduleEnabled("freecam"), MenuModules.freecamSpeed());
   }
 
-  public static boolean shouldLockPlayerLookForFreecam() {
-    return freecamApplied && moduleEnabled("freecam") && hasWorld(Minecraft.getInstance());
-  }
-
-  private static void freezeFreecamPlayerBeforeTick(Minecraft client) {
-    if (client != null && moduleEnabled("freecam") && hasWorld(client)) {
-      freezePlayerMovement(client);
-    }
-  }
-
-  public static void onRealWorldDataChanged(String reason, int chunkX, int chunkZ) {
-    EspRenderPipeline26.markWorldDataDirty(reason, chunkX, chunkZ);
+  public static void onRealWorldDataChanged(String reason, int chunkX, int chunkZ, Object world) {
+    EspRenderPipeline26.markWorldDataDirty(reason, chunkX, chunkZ, world);
   }
 
   public static boolean shouldForceFullbright() {
@@ -3209,162 +3163,6 @@ public final class XLauncherMenuClient implements ClientModInitializer {
       }
     }
     return null;
-  }
-
-  private static void initFreecam(Object camera, Minecraft client) {
-    Object player = playerObject(client);
-    double[] playerPosition = readPosition(player);
-    if (playerPosition != null) {
-      freecamPlayerX = playerPosition[0];
-      freecamPlayerY = playerPosition[1];
-      freecamPlayerZ = playerPosition[2];
-    }
-    freecamPlayerYaw = readFloat(player, 0.0F, "getYRot", "getYaw", "method_36454", "method_5705", "yRot", "yaw");
-    freecamPlayerPitch = readFloat(player, 0.0F, "getXRot", "getPitch", "method_36455", "method_5695", "xRot", "pitch");
-    freecamPlayerHeadYaw = readFloat(player, freecamPlayerYaw, "getYHeadRot", "getHeadYaw", "method_5791", "yHeadRot", "headYaw");
-    freecamPlayerBodyYaw = readFloat(player, freecamPlayerYaw, "getYBodyRot", "getBodyYaw", "method_43078", "yBodyRot", "bodyYaw");
-    double[] position = readPosition(camera);
-    if (position == null) {
-      position = readPosition(playerObject(client));
-    }
-    if (position == null) {
-      position = new double[] { 0.0D, 80.0D, 0.0D };
-    }
-    freecamX = position[0];
-    freecamY = position[1];
-    freecamZ = position[2];
-    freecamYaw = readFloat(camera, 0.0F, "yRot", "yaw", "method_19330");
-    freecamPitch = readFloat(camera, 25.0F, "xRot", "method_19329");
-    freecamPitch = clampFloat(freecamPitch, -89.0F, 89.0F);
-    freecamApplied = true;
-    freecamChunkAvailable = null;
-    freecamMouseReady = false;
-    lastFreecamMoveMs = System.currentTimeMillis();
-  }
-
-  private static void updateFreecam(Minecraft client) {
-    updateFreecamChunkRendering(true);
-    long now = System.currentTimeMillis();
-    double seconds = lastFreecamMoveMs <= 0L ? 0.0D : Math.min(0.08D, (now - lastFreecamMoveMs) / 1000.0D);
-    lastFreecamMoveMs = now;
-    if (!isGameplayFocused(client)) {
-      freecamMouseReady = false;
-      return;
-    }
-
-    updateFreecamLook(client);
-    restoreFreecamPlayerTransform(client);
-    freezePlayerMovement(client);
-
-    double forward = (isKeyDown(client, 87) ? 1.0D : 0.0D) - (isKeyDown(client, 83) ? 1.0D : 0.0D);
-    double strafe = (isKeyDown(client, 65) ? 1.0D : 0.0D) - (isKeyDown(client, 68) ? 1.0D : 0.0D);
-    double vertical = (isKeyDown(client, 32) ? 1.0D : 0.0D) - (isKeyDown(client, 340) ? 1.0D : 0.0D);
-    double length = Math.sqrt((forward * forward) + (strafe * strafe) + (vertical * vertical));
-    if (length <= 0.0D || seconds <= 0.0D) {
-      return;
-    }
-
-    forward /= length;
-    strafe /= length;
-    vertical /= length;
-    double yawRad = Math.toRadians(freecamYaw);
-    double forwardX = -Math.sin(yawRad);
-    double forwardZ = Math.cos(yawRad);
-    double rightX = Math.cos(yawRad);
-    double rightZ = Math.sin(yawRad);
-    double speed = freecamSpeed;
-    if (isKeyDown(client, 341) || isKeyDown(client, 345)) {
-      speed *= 2.6D;
-    }
-    if (isKeyDown(client, 342) || isKeyDown(client, 346)) {
-      speed *= 0.35D;
-    }
-    double distance = speed * seconds * 8.0D;
-    freecamX += ((forwardX * forward) + (rightX * strafe)) * distance;
-    freecamY += vertical * distance;
-    freecamZ += ((forwardZ * forward) + (rightZ * strafe)) * distance;
-    boolean available = client.level.hasChunk(((int)Math.floor(freecamX)) >> 4, ((int)Math.floor(freecamZ)) >> 4);
-    if (freecamChunkAvailable == null || freecamChunkAvailable.booleanValue() != available) {
-      freecamChunkAvailable = Boolean.valueOf(available);
-      log(available ? "Freecam entered a received client chunk." : "Freecam entered an unavailable chunk; no world data will be synthesized.");
-    }
-  }
-
-  /** Sodium normally defers off-screen chunk mesh uploads. Freecam needs all
-   * already-received chunks around the camera ready before they enter view. */
-  private static void updateFreecamChunkRendering(boolean enabled) {
-    try {
-      Class<?> sodium = Class.forName("net.caffeinemc.mods.sodium.client.SodiumClientMod");
-      Object options = sodium.getMethod("options").invoke(null);
-      Object performance = options.getClass().getField("performance").get(options);
-      java.lang.reflect.Field modeField = performance.getClass().getField("chunkBuildDeferMode");
-      if (enabled) {
-        if (previousSodiumChunkDeferMode == null) previousSodiumChunkDeferMode = modeField.get(performance);
-        Object immediate = Enum.valueOf((Class) modeField.getType(), "ZERO_FRAMES");
-        modeField.set(performance, immediate);
-      } else if (previousSodiumChunkDeferMode != null) {
-        modeField.set(performance, previousSodiumChunkDeferMode);
-        previousSodiumChunkDeferMode = null;
-      }
-    } catch (Throwable ignored) {
-      // Sodium is optional; vanilla rendering already builds received chunks normally.
-    }
-  }
-
-  private static void updateFreecamLook(Minecraft client) {
-    try {
-      long handle = windowHandle(client);
-      double[] x = new double[1];
-      double[] y = new double[1];
-      Class<?> glfw = Class.forName("org.lwjgl.glfw.GLFW");
-      glfw.getMethod("glfwGetCursorPos", long.class, double[].class, double[].class).invoke(null, handle, x, y);
-      if (freecamMouseReady) {
-        double dx = x[0] - lastFreecamMouseX;
-        double dy = y[0] - lastFreecamMouseY;
-        double sensitivity = 0.12D;
-        freecamYaw = wrapDegrees((float) (freecamYaw + (dx * sensitivity)));
-        freecamPitch = clampFloat((float) (freecamPitch + (dy * sensitivity)), -89.0F, 89.0F);
-      }
-      lastFreecamMouseX = x[0];
-      lastFreecamMouseY = y[0];
-      freecamMouseReady = true;
-    } catch (Throwable ignored) {
-      freecamMouseReady = false;
-    }
-  }
-
-  private static void restoreFreecamPlayerTransform(Object client) {
-    Object player = playerObject(client);
-    if (player == null) return;
-    invokePosition(player, freecamPlayerX, freecamPlayerY, freecamPlayerZ, "setPos", "setPosition", "method_5814");
-    invokePosition(player, 0.0D, 0.0D, 0.0D, "setDeltaMovement", "setVelocity", "method_18799");
-    invokeFloat(player, freecamPlayerYaw, "setYRot", "setYaw", "method_36456");
-    invokeFloat(player, freecamPlayerPitch, "setXRot", "setPitch", "method_36457");
-    invokeFloat(player, freecamPlayerHeadYaw, "setYHeadRot", "setHeadYaw", "method_5847");
-    invokeFloat(player, freecamPlayerBodyYaw, "setYBodyRot", "setBodyYaw", "method_5784");
-    setDoubleFields(player, freecamPlayerX, "xo", "xOld", "lastRenderX", "field_6014");
-    setDoubleFields(player, freecamPlayerY, "yo", "yOld", "lastRenderY", "field_6036");
-    setDoubleFields(player, freecamPlayerZ, "zo", "zOld", "lastRenderZ", "field_5969");
-    setFloatFields(player, freecamPlayerYaw, "yRot", "yaw", "yRotO", "lastYaw", "field_6031", "field_5982");
-    setFloatFields(player, freecamPlayerPitch, "xRot", "pitch", "xRotO", "lastPitch", "field_5965", "field_6030");
-    setFloatFields(player, freecamPlayerHeadYaw, "yHeadRot", "headYaw", "yHeadRotO", "lastHeadYaw", "field_6241", "field_6259");
-    setFloatFields(player, freecamPlayerBodyYaw, "yBodyRot", "bodyYaw", "yBodyRotO", "lastBodyYaw", "field_6283");
-  }
-
-  private static void invokePosition(Object target, double x, double y, double z, String... methodNames) {
-    if (target == null) return;
-    for (String methodName : methodNames) {
-      for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
-        try {
-          Method method = type.getDeclaredMethod(methodName, Double.TYPE, Double.TYPE, Double.TYPE);
-          method.setAccessible(true);
-          method.invoke(target, x, y, z);
-          return;
-        } catch (Throwable ignored) {
-          // Try the next mapping or superclass.
-        }
-      }
-    }
   }
 
   private static boolean isGameplayFocused(Object client) {
@@ -3430,64 +3228,6 @@ public final class XLauncherMenuClient implements ClientModInitializer {
 
   private static float readFloat(Object target, float fallback, String... names) {
     return (float) readDouble(target, fallback, names);
-  }
-
-  private static void setCameraPosition(Object camera, double x, double y, double z) {
-    for (String methodName : new String[] { "setPosition", "method_19327" }) {
-      try {
-        Method method = camera.getClass().getDeclaredMethod(methodName, Double.TYPE, Double.TYPE, Double.TYPE);
-        method.setAccessible(true);
-        method.invoke(camera, x, y, z);
-        return;
-      } catch (Throwable ignored) {
-        // Try the next mapping name.
-      }
-    }
-    setDoubleFields(camera, x, "x", "cameraX");
-    setDoubleFields(camera, y, "y", "cameraY");
-    setDoubleFields(camera, z, "z", "cameraZ");
-  }
-
-  private static void setCameraRotation(Object camera, float yaw, float pitch) {
-    for (String methodName : new String[] { "setRotation", "method_19325" }) {
-      try {
-        Method method = camera.getClass().getDeclaredMethod(methodName, Float.TYPE, Float.TYPE);
-        method.setAccessible(true);
-        method.invoke(camera, yaw, pitch);
-        return;
-      } catch (Throwable ignored) {
-        // Try the next mapping name.
-      }
-    }
-  }
-
-  private static void freezePlayerMovement(Minecraft client) {
-    Object player = playerObject(client);
-    if (player == null) {
-      return;
-    }
-    if (freecamApplied) restoreFreecamPlayerTransform(client);
-    // KeyMapping state is what LocalPlayer reads during its tick. Clearing it at
-    // START_CLIENT_TICK prevents WASD/jump/sneak/sprint from reaching the player,
-    // while updateFreecam can still read the physical keys directly from GLFW.
-    if (client.options != null) {
-      client.options.keyUp.setDown(false);
-      client.options.keyDown.setDown(false);
-      client.options.keyLeft.setDown(false);
-      client.options.keyRight.setDown(false);
-      client.options.keyJump.setDown(false);
-      client.options.keyShift.setDown(false);
-      client.options.keySprint.setDown(false);
-    }
-    setFloatFields(player, 0.0F, "xxa", "yya", "zza", "field_6250", "field_6261", "field_6212");
-    setBooleanFields(player, false, "jumping", "field_3913");
-    invokeBoolean(player, false, "setJumping", "method_6043");
-    Object input = getAnyField(player, "input", "field_3913");
-    if (input == null) {
-      return;
-    }
-    setStaticValueByName(input, "EMPTY", "keyPresses", "field_3903");
-    setStaticValueByName(input, "ZERO", "moveVector", "field_3904");
   }
 
   private static void setStaticValueByName(Object target, String staticName, String... targetFieldNames) {
@@ -3655,8 +3395,20 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     return moduleEnabled(id);
   }
 
+  public static long clientWorldTimeTicks() {
+    return MenuModules.clientWorldTimeTicks();
+  }
+
+  public static float clientWorldRainLevel() {
+    return MenuModules.clientWorldWeather() == MenuModules.WEATHER_CLEAR ? 0.0F : 1.0F;
+  }
+
+  public static float clientWorldThunderLevel() {
+    return MenuModules.clientWorldWeather() == MenuModules.WEATHER_THUNDER ? 1.0F : 0.0F;
+  }
+
   private static void log(String message) {
-    System.out.println("[X Client] " + message);
+    System.out.println("[X Launcher] " + message);
   }
 
   private static void applyModule(MenuModules.Module module) {
@@ -3677,62 +3429,14 @@ public final class XLauncherMenuClient implements ClientModInitializer {
       updateZoom(client);
     } else if ("hitboxes".equals(module.id)) {
       NativeHitboxController.setEnabled(module.enabled);
-    } else if ("flight".equals(module.id)) {
-      AdminFlightModule.moduleChanged(client, module.enabled);
+
     }
   }
 
   private static void updateFullbright(Minecraft client) {
-    if (client == null || client.options == null) {
-      return;
-    }
-
-    if (moduleEnabled("bright")) {
-      if (!fullbrightApplied) {
-        previousGamma = getOptionNumber(client.options, "gamma");
-        previousDarknessScale = getOptionNumber(client.options, "darknessEffectScale");
-      }
-      forceOptionNumber(client.options, "gamma", FULLBRIGHT_GAMMA);
-      forceOptionNumber(client.options, "darknessEffectScale", 0.0D);
-      applyNightVisionEffect(client);
-      boostLightTexture(client);
-      fullbrightApplied = true;
-      return;
-    }
-
-    if (fullbrightApplied) {
-      clearNightVisionEffect(client);
-    }
-    if (fullbrightApplied && previousGamma != null) {
-      forceOptionNumber(client.options, "gamma", previousGamma.doubleValue());
-      if (previousDarknessScale != null) {
-        forceOptionNumber(client.options, "darknessEffectScale", previousDarknessScale.doubleValue());
-      }
-    }
-    fullbrightApplied = false;
-    previousGamma = null;
-    previousDarknessScale = null;
+    // Fullbright is applied only by XLauncherFullbrightMixin on the render thread.
   }
 
-  private static void applyNightVisionEffect(Minecraft client) {
-    try {
-      LocalPlayer player = client.player;
-      if (player == null) {
-        return;
-      }
-      MobEffectInstance current = player.getEffect(MobEffects.NIGHT_VISION);
-      if (current != null && (current.getDuration() < 0 || current.getDuration() > NIGHT_VISION_REFRESH_THRESHOLD_TICKS)
-          && current.getAmplifier() >= NIGHT_VISION_EFFECT_AMPLIFIER && !current.showIcon()) {
-        return;
-      }
-      MobEffectInstance effect = new MobEffectInstance(MobEffects.NIGHT_VISION, NIGHT_VISION_DURATION_TICKS, NIGHT_VISION_EFFECT_AMPLIFIER, false, false, false);
-      skipEffectBlend(effect);
-      player.addEffect(effect);
-      fullbrightAddedNightVision = true;
-    } catch (Throwable ignored) {
-      // Shader fullbright still falls back to gamma and lightmap changes.
-    }
-  }
 
   private static void skipEffectBlend(MobEffectInstance effect) {
     try {
@@ -3744,40 +3448,7 @@ public final class XLauncherMenuClient implements ClientModInitializer {
     }
   }
 
-  private static void clearNightVisionEffect(Minecraft client) {
-    try {
-      LocalPlayer player = client == null ? null : client.player;
-      if (player != null) {
-        MobEffectInstance current = player.getEffect(MobEffects.NIGHT_VISION);
-        if (current != null && (fullbrightAddedNightVision || (!current.isVisible() && !current.showIcon()))) {
-          player.removeEffect(MobEffects.NIGHT_VISION);
-        }
-      }
-    } catch (Throwable ignored) {
-      // Leave externally supplied night vision untouched when cleanup fails.
-    }
-    fullbrightAddedNightVision = false;
-  }
 
-  private static void boostLightTexture(Minecraft client) {
-    long now = System.currentTimeMillis();
-    if (now - lastFullbrightLightmapMs < 150L) {
-      return;
-    }
-    lastFullbrightLightmapMs = now;
-    try {
-      Object renderer = findObjectByClassName(client, "GameRenderer", "class_757");
-      Object lightTexture = findObjectByClassName(renderer, "Lightmap", "LightTexture", "class_765");
-      Object image = findObjectByClassName(lightTexture, "NativeImage", "class_1011");
-      if (image != null) {
-        fillNativeImageWhite(image);
-      }
-      Object dynamicTexture = findObjectByClassName(lightTexture, "DynamicTexture", "class_1043");
-      uploadTexture(dynamicTexture);
-    } catch (Throwable ignored) {
-      // Some shader pipelines do not expose the vanilla lightmap.
-    }
-  }
 
   private static Object findObjectByClassName(Object target, String... classNameParts) {
     if (target == null) {
@@ -4101,9 +3772,9 @@ import net.minecraft.client.input.MouseButtonEvent;
 
 public final class XClientTutorialScreen extends Screen {
   private static final String[] TITLES = {
-      "X Client Tutorial",
+      "X Launcher Tutorial",
       "Rechts-Shift",
-      "X-Client-Menü",
+      "X-Launcher-Menü",
       "Fullbright",
       "HUD & UI Editor",
       "Crosshair & Social",
@@ -4130,10 +3801,12 @@ public final class XClientTutorialScreen extends Screen {
   private static final int CARD_BACK_W = 34;
   private static final int CARD_NEXT_W = 34;
   private static final int CARD_BUTTON_H = 12;
+  private int currentMouseX = -1;
+  private int currentMouseY = -1;
   private int step;
 
   XClientTutorialScreen(boolean replay) {
-    super(TextBridge.literal("X Client Tutorial"));
+    super(TextBridge.literal("X Launcher Tutorial"));
     if (replay) {
       XClientTutorialState.reset();
     }
@@ -4146,6 +3819,8 @@ public final class XClientTutorialScreen extends Screen {
 
   @Override
   public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tickDelta) {
+    currentMouseX = mouseX;
+    currentMouseY = mouseY;
     Font font = Minecraft.getInstance().font;
     int[] focus = focusBounds();
     int[] card = cardBounds(focus);
@@ -4270,7 +3945,7 @@ public final class XClientTutorialScreen extends Screen {
   }
 
   private void drawMenuHeader(GuiGraphicsExtractor graphics, Font font, int[] layout) {
-    graphics.centeredText(font, "X Client", layout[4] + (layout[6] / 2), layout[5] + 18, LauncherTheme.textColor());
+    graphics.centeredText(font, "X Launcher", layout[4] + (layout[6] / 2), layout[5] + 18, LauncherTheme.textColor());
     int x = layout[4] + layout[6] - 34;
     int y = layout[5] + 10;
     graphics.fill(x + 1, y + 1, x + 25, y + 25, LauncherTheme.argb(42, 0x000000));

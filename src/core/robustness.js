@@ -194,21 +194,17 @@ function createRobustness({ configDir, debug = false } = {}) {
     try {
       fs.renameSync(tempPath, filePath);
     } catch (error) {
+      // Windows may deny replacement while Defender or another process holds
+      // a handle. Never delete the last good state to work around that denial.
+      logger.error('Atomic JSON replacement failed; previous state preserved', {
+        label, filePath, error: serializeError(error)
+      });
       try {
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-        fs.renameSync(tempPath, filePath);
-      } catch (renameError) {
-        try {
-          if (fs.existsSync(tempPath)) {
-            fs.unlinkSync(tempPath);
-          }
-        } catch (_cleanupError) {
-          // Ignore cleanup errors; the original write failure is more useful.
-        }
-        throw renameError || error;
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch (cleanupError) {
+        logger.warn('Temporary JSON cleanup failed', { filePath: tempPath, error: serializeError(cleanupError) });
       }
+      throw error;
     }
   };
 
@@ -227,8 +223,13 @@ function createRobustness({ configDir, debug = false } = {}) {
       return normalizedDefault;
     }
 
+    const parseJsonFile = (targetPath) => {
+      const contents = fs.readFileSync(targetPath, 'utf8').replace(/^\uFEFF/u, '');
+      return JSON.parse(contents);
+    };
+
     try {
-      return normalize(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+      return normalize(parseJsonFile(filePath));
     } catch (error) {
       logger.warn('JSON state is corrupt, attempting self-heal', {
         label,
@@ -248,7 +249,7 @@ function createRobustness({ configDir, debug = false } = {}) {
 
       for (const backupPath of listBackupsForFile(filePath)) {
         try {
-          const restoredValue = normalize(JSON.parse(fs.readFileSync(backupPath, 'utf8')));
+          const restoredValue = normalize(parseJsonFile(backupPath));
           fs.copyFileSync(backupPath, filePath);
           logger.info('JSON state restored from backup', {
             label,
@@ -328,9 +329,7 @@ function assertTrustedHttpsUrl(rawUrl, allowedHosts = []) {
 }
 
 function hashFile(filePath, algorithm = 'sha1') {
-  const hash = crypto.createHash(algorithm);
-  hash.update(fs.readFileSync(filePath));
-  return hash.digest('hex');
+  return require('./hash-file')(filePath, algorithm);
 }
 
 function hasZipEndOfCentralDirectory(filePath) {
@@ -339,7 +338,21 @@ function hasZipEndOfCentralDirectory(filePath) {
       return false;
     }
 
-    const buffer = fs.readFileSync(filePath);
+    const fd = fs.openSync(filePath, 'r');
+    let buffer;
+    try {
+      const size = fs.fstatSync(fd).size;
+      const length = Math.min(size, 0xffff + 22);
+      buffer = Buffer.alloc(length);
+      let read = 0;
+      while (read < length) {
+        const count = fs.readSync(fd, buffer, read, length - read, size - length + read);
+        if (!count) return false;
+        read += count;
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
     if (buffer.length < 22) {
       return false;
     }

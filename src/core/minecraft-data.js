@@ -2,6 +2,18 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
+const worldsCache = new Map();
+const serversCache = new Map();
+
+function statSignature(filePath) {
+  try {
+    const stats = fs.statSync(filePath);
+    return `${stats.size}:${stats.mtimeMs}`;
+  } catch (_error) {
+    return 'missing';
+  }
+}
+
 function readNbtString(buffer, state) {
   const length = buffer.readUInt16BE(state.offset);
   state.offset += 2;
@@ -70,7 +82,14 @@ function readNbtFile(filePath) {
 function listWorlds(minecraftDir) {
   const savesDir = path.join(minecraftDir, 'saves');
   if (!fs.existsSync(savesDir)) return [];
-  return fs.readdirSync(savesDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => {
+  const worldEntries = fs.readdirSync(savesDir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  const signature = worldEntries
+    .map((entry) => `${entry.name}:${statSignature(path.join(savesDir, entry.name, 'level.dat'))}`)
+    .join('|');
+  const cacheKey = path.resolve(savesDir);
+  const cached = worldsCache.get(cacheKey);
+  if (cached?.signature === signature) return cached.value;
+  const worlds = worldEntries.map((entry) => {
     const worldDir = path.join(savesDir, entry.name);
     const levelPath = path.join(worldDir, 'level.dat');
     let data = {};
@@ -84,18 +103,25 @@ function listWorlds(minecraftDir) {
       path: worldDir
     };
   }).sort((left, right) => right.lastPlayed - left.lastPlayed);
+  worldsCache.set(cacheKey, { signature, value: worlds });
+  return worlds;
 }
 
 function listServers(minecraftDir) {
   const filePath = path.join(minecraftDir, 'servers.dat');
   if (!fs.existsSync(filePath)) return [];
+  const signature = statSignature(filePath);
+  const cached = serversCache.get(path.resolve(filePath));
+  if (cached?.signature === signature) return cached.value;
   const root = readNbtFile(filePath);
-  return (Array.isArray(root.servers) ? root.servers : []).map((server) => ({
+  const servers = (Array.isArray(root.servers) ? root.servers : []).map((server) => ({
     name: String(server.name || server.ip || 'Server'),
     address: String(server.ip || ''),
     iconDataUrl: typeof server.icon === 'string' ? server.icon : '',
     acceptTextures: Boolean(server.acceptTextures)
   })).filter((server) => server.address);
+  serversCache.set(path.resolve(filePath), { signature, value: servers });
+  return servers;
 }
 
 function listProfilesAndVersions(minecraftDir) {

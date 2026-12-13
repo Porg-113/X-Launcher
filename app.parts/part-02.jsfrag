@@ -73,17 +73,42 @@
     });
     document.getElementById('hosted-server-edition-select')?.addEventListener('change', () => this.updateHostedServerSoftwareOptions());
     document.getElementById('hosted-server-software-select')?.addEventListener('change', () => this.updateHostedServerSoftwareOptions());
-    document.getElementById('add-microsoft-account-btn')?.addEventListener('click', () => this.addMicrosoftAccount());
-    document.getElementById('add-offline-account-btn')?.addEventListener('click', () => this.addOfflineAccount());
-    document.getElementById('offline-account-name-input')?.addEventListener('keypress', (event) => {
-      if (event.key === 'Enter') {
-        this.addOfflineAccount();
-      }
+    document.getElementById('account-add-microsoft-btn')?.addEventListener('click', () => {
+      document.getElementById('accounts-popover')?.classList.add('hidden');
+      document.getElementById('username-display')?.setAttribute('aria-expanded', 'false');
+      this.addMicrosoftAccount();
     });
-    document.getElementById('accounts-list')?.addEventListener('click', (event) => this.handleAccountsListClick(event));
+    document.getElementById('account-menu-list')?.addEventListener('click', (event) => this.handleAccountsListClick(event));
     document.getElementById('choose-skin-btn')?.addEventListener('click', () => this.chooseSkin());
     document.getElementById('clear-skin-btn')?.addEventListener('click', () => this.clearSkin());
     document.getElementById('skins-list')?.addEventListener('click', (event) => this.handleSkinListClick(event));
+    document.getElementById('skin-rename-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.saveSkinRename();
+    });
+    document.getElementById('skin-rename-cancel-btn')?.addEventListener('click', () => this.closeSkinRenameModal());
+    document.getElementById('profile-rename-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void this.saveProfileRename();
+    });
+    const profileRenameDialog = document.getElementById('profile-rename-dialog');
+    document.getElementById('profile-rename-cancel-btn')?.addEventListener('click', () => profileRenameDialog?.close());
+    profileRenameDialog?.addEventListener('cancel', (event) => {
+      if (this.profileRenamePending) event.preventDefault();
+    });
+    profileRenameDialog?.addEventListener('close', () => {
+      const packId = this.profileRenameTargetId;
+      this.profileRenameTargetId = null;
+      Array.from(document.querySelectorAll('[data-pack-action="rename"]'))
+        .find(button => button.getAttribute('data-pack-id') === packId)
+        ?.closest('.pack-card')?.querySelector('[data-pack-action="menu"]')?.focus();
+    });
+    document.getElementById('skin-rename-modal')?.addEventListener('click', (event) => {
+      if (event.target?.id === 'skin-rename-modal') this.closeSkinRenameModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !document.getElementById('skin-rename-modal')?.classList.contains('hidden')) this.closeSkinRenameModal();
+    });
     document.getElementById('custom-capes-list')?.addEventListener('click', (event) => {
       if (event.target.closest('[data-open-cape-editor]')) this.openCapeEditor();
       else if (event.target.closest('[data-edit-cape-id]')) this.openCapeEditor(event.target.closest('[data-edit-cape-id]').dataset.editCapeId);
@@ -116,12 +141,21 @@
     document.getElementById('run-diagnostics-btn')?.addEventListener('click', () => this.runDiagnostics());
     document.getElementById('cleanup-numbered-mods-btn')?.addEventListener('click', () => this.cleanupNumberedAndDuplicateMods());
     document.getElementById('open-diagnostics-folder-btn')?.addEventListener('click', () => this.openDiagnosticsFolder());
-    document.getElementById('replay-tutorial-btn')?.addEventListener('click', () => this.startTutorial({ force: true }));
-    document.getElementById('check-launcher-update-btn')?.addEventListener('click', () => this.checkLauncherAppUpdateManually());
     document.getElementById('install-launcher-update-btn')?.addEventListener('click', () => this.installLauncherAppUpdateManually());
-    document.getElementById('logout-btn')?.addEventListener('click', () => this.logout());
     document.getElementById('offline-btn')?.addEventListener('click', () => this.handleOfflineLogin());
-    this.setupTutorialEvents();
+    document.getElementById('offline-account-modal-cancel-btn')?.addEventListener('click', () => this.closeOfflineAccountModal());
+    document.getElementById('offline-account-modal-confirm-btn')?.addEventListener('click', () => this.confirmOfflineAccount());
+    document.getElementById('offline-login-name-input')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') this.confirmOfflineAccount();
+    });
+    document.getElementById('offline-account-modal')?.addEventListener('click', (event) => {
+      if (event.target?.id === 'offline-account-modal') this.closeOfflineAccountModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !document.getElementById('offline-account-modal')?.classList.contains('hidden')) {
+        this.closeOfflineAccountModal();
+      }
+    });
   }
 
   setupModsDragAndDrop() {
@@ -171,8 +205,12 @@
     dropZone.addEventListener('drop', (event) => {
       event.preventDefault();
       dropZone.classList.remove('is-drag-over');
+      if (this.modsViewType === 'resourcepack') {
+        this.importDroppedResourcePacks(this.getDroppedFilePaths(event.dataTransfer));
+        return;
+      }
       if (this.modsViewType !== 'mod') {
-        this.showNotification('Ressourcenpakete und Shader bitte über den Modrinth-Tab installieren.');
+        this.showNotification('Shader bitte über den Modrinth-Tab installieren.');
         return;
       }
       this.importDroppedMods(this.getDroppedFilePaths(event.dataTransfer));
@@ -213,9 +251,6 @@
     });
     const importMode = shouldCheckModrinth ? 'modrinth' : 'keep';
 
-    this.showLoading(importMode === 'keep'
-      ? (this.requireDroppedModApprovalEnabled ? 'Bereite eigene Mods vor...' : 'Füge eigene Mods hinzu...')
-      : (this.requireDroppedModApprovalEnabled ? 'Erkenne Mods und bereite eigene Mods vor...' : 'Erkenne und installiere Mods...'));
 
     try {
       const result = await window.electronAPI.importDroppedMods(filePaths, {
@@ -234,8 +269,30 @@
       this.showNotification(`${result.message || 'Mod installiert.'}${warningText}`);
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
+    }
+  }
+
+  async importDroppedResourcePacks(filePaths) {
+    if (!filePaths.length) {
+      this.showNotification('Keine ZIP-Datei oder kein Ressourcenpaket-Ordner erkannt.');
+      return;
+    }
+    if (typeof window.electronAPI?.importDroppedResourcePacks !== 'function') {
+      this.showNotification('Fehler: Ressourcenpaket-Import ist nicht verfügbar.');
+      return;
+    }
+    try {
+      const result = await window.electronAPI.importDroppedResourcePacks(filePaths);
+      if (!result.success) {
+        const rejectedText = result.rejected?.length ? ` Hinweis: ${result.rejected.slice(0, 2).join(' | ')}` : '';
+        this.showNotification(`Fehler: ${result.error || 'Ressourcenpaket konnte nicht installiert werden.'}${rejectedText}`);
+        return;
+      }
+      await this.loadMods({ skipManagedSync: true, force: true });
+      const warningText = result.warning ? ` Hinweis: ${result.warning}` : '';
+      this.showNotification(`${result.message}${warningText}`);
+    } catch (error) {
+      this.showNotification('Fehler: ' + error.message);
     }
   }
 
@@ -396,6 +453,12 @@
   }
 
   showConfirm({ title = 'Aktion bestätigen', message = 'Bist du sicher?', confirmText = 'Bestätigen', cancelText = 'Abbrechen' } = {}) {
+    // Deletions are deliberately immediate: do not put a confirmation modal in
+    // front of the action.
+    if (/löschen|delete|remove|entfern(?:en|t)/iu.test(String(title))) {
+      return Promise.resolve(true);
+    }
+
     const modal = document.getElementById('confirm-modal');
     const titleEl = document.getElementById('confirm-title');
     const messageEl = document.getElementById('confirm-message');
@@ -524,6 +587,7 @@
   }
 
   async closeWindow() {
+    if (this.profileVersionChangeActive) return;
     try {
       await window.electronAPI.windowClose();
     } catch (error) {
@@ -673,6 +737,7 @@
       item.addEventListener('click', () => {
         const sectionId = item.getAttribute('data-section');
         this.activateSection(sectionId);
+        this.maybeShowCommunityReminder();
       });
     });
 
@@ -947,9 +1012,14 @@
   setupScrollFade() {
     const sections = this.getScrollFadeContainers();
     const scheduleUpdate = () => this.scheduleScrollFadeUpdate();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.scrollFadeObservedItems = new Set();
+      this.scrollFadeResizeObserver = new ResizeObserver(scheduleUpdate);
+    }
 
     sections.forEach((section) => {
       section.addEventListener('scroll', scheduleUpdate, { passive: true });
+      this.scrollFadeResizeObserver?.observe(section);
 
       if (typeof MutationObserver !== 'undefined') {
         const observer = new MutationObserver(scheduleUpdate);
@@ -959,6 +1029,7 @@
     });
 
     document.addEventListener('scroll', scheduleUpdate, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', scheduleUpdate);
     window.addEventListener('resize', scheduleUpdate);
     this.scheduleScrollFadeUpdate();
   }
@@ -1502,11 +1573,8 @@
     const blockSelector = [
       '.modrinth-type-tabs',
       '.modrinth-search-row',
-      '.modrinth-load-more',
       '.mods-drop-zone',
       '.mod-item',
-      '.pack-creator-card',
-      '.pack-list-panel',
       '.pack-card',
       '.skin-card',
       '.setting-item',
@@ -1570,10 +1638,17 @@
       return;
     }
 
-    this.scrollFadeFrame = requestAnimationFrame(() => {
+    const update = () => {
+      if (!this.scrollFadeFrame) return;
+      cancelAnimationFrame(this.scrollFadeFrame);
       this.scrollFadeFrame = null;
+      window.clearTimeout(this.scrollFadeTimer);
+      this.scrollFadeTimer = null;
       this.updateScrollFade();
-    });
+    };
+    this.scrollFadeFrame = requestAnimationFrame(update);
+    // A hidden or occluded Electron window may not deliver an animation frame.
+    this.scrollFadeTimer = window.setTimeout(update, 50);
   }
 
   isScrollableFadeContainer(section) {
@@ -1625,6 +1700,14 @@
   }
 
   updateScrollFade() {
+    if (this.scrollFadeResizeObserver) {
+      for (const item of this.scrollFadeObservedItems) {
+        if (!item.isConnected) {
+          this.scrollFadeResizeObserver.unobserve(item);
+          this.scrollFadeObservedItems.delete(item);
+        }
+      }
+    }
     this.getScrollFadeContainers().forEach((section) => {
       if (section.classList.contains('content-section') && !section.classList.contains('active')) {
         this.resetScrollFadeContainer(section);
@@ -1639,6 +1722,13 @@
       }
 
       const items = this.getScrollFadeItems(section);
+      if (this.scrollFadeResizeObserver) {
+        items.forEach(item => {
+          if (this.scrollFadeObservedItems.has(item)) return;
+          this.scrollFadeObservedItems.add(item);
+          this.scrollFadeResizeObserver.observe(item);
+        });
+      }
       const visibleItems = new Set(items);
       section.querySelectorAll('.scroll-fade-item').forEach((item) => {
         if (!visibleItems.has(item)) {
@@ -1652,6 +1742,11 @@
         }
         return;
       }
+      // Opening a preloaded tab must show its normal layout without a scroll.
+      if (section.scrollTop <= 0) {
+        items.forEach(item => this.resetScrollFadeItem(item));
+        return;
+      }
 
       const fadeTop = Math.min(240, Math.max(120, sectionRect.height * 0.34));
       const fadeBottom = Math.min(260, Math.max(130, sectionRect.height * 0.38));
@@ -1662,9 +1757,14 @@
         item.classList.add('scroll-fade-item');
 
         const itemRect = item.getBoundingClientRect();
-        const itemHeight = Math.max(1, itemRect.height);
-        const topVisibleProgress = (itemRect.bottom - visibleTop) / Math.min(fadeTop, itemHeight);
-        const bottomVisibleProgress = (visibleBottom - itemRect.top) / Math.min(fadeBottom, itemHeight);
+        // Undo our current transform so repeated updates do not feed the
+        // previous scale/translation back into the next measurement.
+        const itemHeight = Math.max(1, item.offsetHeight);
+        const transform = window.getComputedStyle(item).transform;
+        const translate = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+        const itemTop = itemRect.top + (itemRect.height - itemHeight) / 2 - translate;
+        const topVisibleProgress = (itemTop + itemHeight - visibleTop) / Math.min(fadeTop, itemHeight);
+        const bottomVisibleProgress = (visibleBottom - itemTop) / Math.min(fadeBottom, itemHeight);
         const edgeProgress = Math.min(1, Math.max(0, Math.min(topVisibleProgress, bottomVisibleProgress)));
         const easedProgress = edgeProgress * edgeProgress * edgeProgress * (edgeProgress * ((edgeProgress * 6) - 15) + 10);
         const hiddenProgress = 1 - easedProgress;
@@ -1679,6 +1779,22 @@
   }
 
   async handleLogin() {
+    if (this.microsoftLoginPromise) {
+      if (this.microsoftLoginIpcActive) {
+        window.electronAPI.login({ restartIfWindowClosed: true })
+          .catch((error) => console.error('Login window reopen failed:', error));
+      }
+      return this.microsoftLoginPromise;
+    }
+    this.microsoftLoginPromise = this.performMicrosoftLogin();
+    try {
+      return await this.microsoftLoginPromise;
+    } finally {
+      this.microsoftLoginPromise = null;
+    }
+  }
+
+  async performMicrosoftLogin() {
     if (!this.accountsConfig) {
       await this.loadAccounts({ render: false });
     }
@@ -1688,16 +1804,22 @@
       return;
     }
 
-    this.showLoading(this.authConfig?.forcedOfflineMode ? 'Preparing offline sign-in...' : 'Opening Xbox/Microsoft sign-in in your browser...');
+    this.showLoading(this.authConfig?.forcedOfflineMode ? 'Preparing offline sign-in...' : 'Opening Xbox/Microsoft sign-in in your browser...', { passThrough: true });
 
     try {
-      const result = await window.electronAPI.login();
+      let result;
+      this.microsoftLoginIpcActive = true;
+      try {
+        result = await window.electronAPI.login();
+      } finally {
+        this.microsoftLoginIpcActive = false;
+      }
       if (result.success) {
         this.user = setCurrentUser(result.user);
         const greeting = this.user.username || 'Player';
         this.showNotification(result.warning || `Welcome, ${greeting}!`);
         this.showMainScreen();
-        await this.loadGameData();
+        await this.loadGameDataForCurrentPerformanceMode();
       } else {
         this.showNotification(`Sign-in failed: ${result.error}`);
       }
@@ -1801,10 +1923,8 @@
     if (status) {
       status.textContent = 'Alle Mod-Dateien mit -2.jar am Ende werden gelöscht...';
     }
-    this.showLoading('Lösche alle -2-Mods...');
 
     try {
-      this.suppressModSyncUntil = Date.now() + 10000;
       const result = await window.electronAPI.cleanupNumberedAndDuplicateMods();
       if (!result.success) {
         throw new Error(result.error || 'Mod-Bereinigung fehlgeschlagen.');
@@ -1813,8 +1933,7 @@
       if (status) {
         status.textContent = summary;
       }
-      this.showNotification(result.message || summary);
-      await this.loadMods({ skipManagedSync: true });
+      await this.loadMods({ skipManagedSync: true, force: true });
     } catch (error) {
       if (status) {
         status.textContent = `Fehler: ${error.message}`;
@@ -1825,7 +1944,6 @@
         button.disabled = false;
         button.textContent = 'Clear';
       }
-      this.hideLoading();
     }
   }
 
@@ -1924,23 +2042,38 @@
   }
 
   async handleOfflineLogin() {
-    this.showLoading('Preparing offline account...');
+    this.showLoading('Preparing offline player...');
     try {
-      const result = await window.electronAPI.loginOffline('OfflinePlayer');
-      if (!result.success) {
-        this.showNotification('Error: ' + result.error);
-        return;
-      }
-      this.user = setCurrentUser(result.user);
-      this.accountsConfig = {
-        activeAccountId: result.activeAccountId || '',
-        accounts: result.accounts || []
-      };
+      const created = await this.addOfflineAccount('Player');
+      if (!created) return;
       this.showMainScreen();
-      await this.loadGameData();
-      this.showNotification(result.warning || `Offline sign-in active. Welcome, ${this.user.username}.`);
-    } catch (error) {
-      this.showNotification('Error: ' + error.message);
+      await this.loadGameDataForCurrentPerformanceMode();
+    } finally {
+      this.hideLoading();
+    }
+  }
+
+  closeOfflineAccountModal() {
+    document.getElementById('offline-account-modal')?.classList.add('hidden');
+    if (!this.user) this.showLoginScreen();
+  }
+
+  async confirmOfflineAccount() {
+    const input = document.getElementById('offline-login-name-input');
+    const username = input?.value.trim() || '';
+    if (!username) {
+      this.showNotification('Please enter an offline player name.');
+      input?.focus();
+      return;
+    }
+
+    this.showLoading('Saving offline account...');
+    try {
+      const created = await this.addOfflineAccount(username);
+      if (!created) return;
+      document.getElementById('offline-account-modal')?.classList.add('hidden');
+      this.showMainScreen();
+      await this.loadGameDataForCurrentPerformanceMode();
     } finally {
       this.hideLoading();
     }
@@ -1957,9 +2090,15 @@
     }
 
     try {
-      await window.electronAPI.logout();
+      const result = await window.electronAPI.logout();
+      if (!result?.success) {
+        throw new Error(result?.error || 'Abmelden fehlgeschlagen.');
+      }
       this.user = setCurrentUser(null);
-      await this.loadAccounts({ render: false });
+      this.accountsConfig = {
+        activeAccountId: result.activeAccountId || '',
+        accounts: result.accounts || []
+      };
       this.showLoginScreen();
       this.showNotification('Abgemeldet!');
     } catch (error) {
@@ -1970,9 +2109,21 @@
   showLoginScreen() {
     this.stopAnonymousStats();
     this.updateLoginScreenAccountUI();
+    document.body.classList.add('login-screen-active');
     document.getElementById('login-screen').classList.add('active');
+    document.getElementById('minecraft-purchase-screen')?.classList.remove('active');
     document.getElementById('main-screen').classList.remove('active');
     this.scheduleScrollFadeUpdate();
+    void this.notifyStartupReady();
+  }
+
+  showMinecraftPurchaseScreen() {
+    this.stopAnonymousStats();
+    document.body.classList.remove('login-screen-active');
+    document.getElementById('login-screen')?.classList.remove('active');
+    document.getElementById('main-screen')?.classList.remove('active');
+    document.getElementById('minecraft-purchase-screen')?.classList.add('active');
+    void this.notifyStartupReady();
   }
 
   updateUsernameDisplays() {
@@ -1982,19 +2133,20 @@
     if (headerUsername) {
       headerUsername.textContent = username;
     }
-    const adminStatus = document.getElementById('admin-status');
-    if (adminStatus) {
-      adminStatus.classList.toggle('hidden', !this.adminCapabilities.owner);
-    }
-    document.getElementById('admin-nav-item')?.classList.toggle('hidden', !this.adminCapabilities.owner);
     this.updateHostingBetaUI();
   }
 
   showMainScreen() {
+    document.body.classList.remove('login-screen-active');
     document.getElementById('login-screen').classList.remove('active');
+    document.getElementById('minecraft-purchase-screen')?.classList.remove('active');
     document.getElementById('main-screen').classList.add('active');
     this.updateUsernameDisplays();
-    this.loadAdminCapabilities().catch((error) => console.error('Admin capability refresh failed:', error));
+    void this.notifyStartupReady();
+    if (this.user) {
+      this.ensureSectionDataLoaded('skins').catch((error) => console.error('Startup skin loading failed:', error));
+    }
+    this.loadHostingCapabilities().catch((error) => console.error('Hosting capability refresh failed:', error));
     this.scheduleScrollFadeUpdate();
     this.startAnonymousStats();
   }
@@ -2023,7 +2175,9 @@
         tertiaryInfo.textContent = savedAccount.email || (isOffline ? 'Offline account' : 'Email unavailable');
       }
       offlineDescription?.classList.add('hidden');
-      offlineButton?.classList.add('hidden');
+      offlineButton?.classList.remove('hidden');
+      if (offlineButton) offlineButton.textContent = 'Continue without an account';
+      document.getElementById('login-add-account-btn')?.classList.remove('hidden');
       return;
     }
 
@@ -2036,6 +2190,8 @@
       offlineDescription.classList.remove('hidden');
     }
     offlineButton?.classList.remove('hidden');
+    document.getElementById('login-add-account-btn')?.classList.remove('hidden');
+    if (offlineButton) offlineButton.textContent = 'Continue without an account';
   }
 
   async useSavedAccountFromLogin(account) {
@@ -2044,7 +2200,16 @@
     }
     this.showLoading('Opening saved account...');
     try {
-      const result = await window.electronAPI.switchAccount(account.id);
+      let result = await window.electronAPI.switchAccount(account.id);
+      if (!result.success && result.requiresLogin) {
+        this.showLoading('Opening Xbox/Microsoft sign-in in your browser...', { passThrough: true });
+        this.microsoftLoginIpcActive = true;
+        try {
+          result = await window.electronAPI.login({ forceFresh: true });
+        } finally {
+          this.microsoftLoginIpcActive = false;
+        }
+      }
       if (!result.success) {
         this.showNotification('Could not open the saved account: ' + result.error);
         return;
@@ -2055,7 +2220,7 @@
         accounts: result.accounts || []
       };
       this.showMainScreen();
-      await this.loadGameData();
+      await this.loadGameDataForCurrentPerformanceMode();
       this.showNotification(`Welcome back, ${this.user?.username || 'Player'}!`);
     } catch (error) {
       this.showNotification('Could not open the saved account: ' + error.message);
@@ -2150,31 +2315,40 @@
   }
 
   async launchMinecraft(options = {}) {
+    const profileLaunch = options.profileLaunch === true;
+    const activePack = this.getActivePack();
+    const profileId = options.profileId ?? activePack?.id ?? '';
     if (!this.user) {
       this.showNotification('Bitte anmelden!');
       return;
     }
 
-    const incompatibleMods = this.getIncompatibleMods();
+    const incompatibleMods = profileLaunch ? [] : this.getIncompatibleMods();
     if (incompatibleMods.length > 0) {
       this.showNotification(`Start blockiert: ${incompatibleMods.length} Mod${incompatibleMods.length === 1 ? '' : 's'} passen nicht zur ausgewählten Version.`);
       return;
     }
 
-    const launchGate = this.canStartMinecraft();
+    const launchGate = this.canStartMinecraft({
+      allowRunningInstances: profileLaunch,
+      profileId
+    });
     if (!launchGate.allowed) {
       this.showNotification(`Start blockiert: ${launchGate.reason || 'Mod-Änderungen laufen noch.'}`);
       this.updateLaunchButtonAvailability();
       return;
     }
 
-    if (this.minecraftLaunchState !== 'idle') {
+    if (!profileLaunch && this.minecraftLaunchState !== 'idle') {
       this.showNotification('Minecraft startet bereits.');
       return;
     }
 
-    const versionLabel = this.getSelectedVersionDisplayName() || 'Minecraft';
-    const launchOptions = {};
+    const versionLabel = profileLaunch ? (options.profileName || 'Minecraft') : (this.getSelectedVersionDisplayName() || 'Minecraft');
+    const launchOptions = { profileId: String(profileId), profileName: options.profileName || activePack?.name || 'Launcher-Standard' };
+    if (profileLaunch) {
+      launchOptions.profileLaunch = true;
+    }
     if (options.directJoin) {
       const serverId = options.serverId || this.selectedDirectServerId || '';
       if (!serverId) {
@@ -2184,18 +2358,27 @@
       launchOptions.serverId = serverId;
     }
 
+    let launchResult = null;
     const launchButton = document.getElementById('launch-btn');
-    const previousLaunchButtonText = launchButton?.querySelector('.launch-progress-label')?.textContent || 'Play';
-    this.minecraftLaunchButtonIdleText = previousLaunchButtonText;
-    this.setMinecraftLaunchState('launching');
+    const previousLaunchButtonText = launchButton?.querySelector('.launch-progress-label')?.textContent || 'Launch';
+    if (!profileLaunch) {
+      this.minecraftLaunchRequestPending = true;
+      this.minecraftLaunchButtonIdleText = previousLaunchButtonText;
+      this.setMinecraftLaunchState('launching');
+    }
     this.showNotification(options.directJoin
       ? `Starte ${versionLabel} und trete Server bei...`
       : `Starte ${versionLabel} als ${this.user.username}...`);
 
     try {
+      // Paint the busy state before the main process begins profile, mod, and
+      // runtime checks, so the button responds immediately to the click.
+      await new Promise((resolve) => requestAnimationFrame(() => window.setTimeout(resolve, 0)));
       const accessToken = this.user?.accessToken || '';
       const result = await window.electronAPI.launchMinecraft(this.user.username, accessToken, launchOptions);
+      launchResult = result;
       if (result.success) {
+        this.minecraftHasLaunchedThisSession = true;
         let processStillRunning = true;
         if (typeof window.electronAPI.getMinecraftRuntimeStatus === 'function') {
           try {
@@ -2205,28 +2388,45 @@
             // The lifecycle event remains authoritative if the status probe fails.
           }
         }
-        if (!processStillRunning) this.setMinecraftLaunchState('idle');
+        if (!profileLaunch && !processStillRunning) this.setMinecraftLaunchState('idle');
         this.showNotification(result.message);
+        if (!profileLaunch && this.minimizeLauncherOnMinecraftStartEnabled) {
+          await this.minimizeWindow();
+        }
       } else {
-        if (result.alreadyRunning) {
+        if (profileLaunch) {
+          if (result.alreadyRunning) this.showNotification('Already running.');
+          void this.refreshProfileLaunchButtons();
+        } else if (result.alreadyRunning) {
           this.setMinecraftLaunchState('running');
+        } else if (result.requiresLogin) {
+          this.setMinecraftLaunchState('idle');
+          this.user = setCurrentUser(null);
+          this.showLoginScreen();
+          this.showNotification('Your Microsoft session expired. Please sign in again.');
         } else {
           this.setMinecraftLaunchState('idle');
         }
-        this.showNotification('Fehler beim Starten: ' + result.error);
+        if (!result.requiresLogin) {
+          this.showNotification('Fehler beim Starten: ' + result.error);
+        }
       }
     } catch (error) {
-      this.setMinecraftLaunchState('idle');
+      launchResult = { success: false, error: error.message };
+      if (!profileLaunch) this.setMinecraftLaunchState('idle');
       console.error('Launch error:', error);
       this.showNotification('Fehler: ' + error.message);
     } finally {
-    this.updateModCompatibilityUI();
-    if (previousState !== normalizedState && this.loadedSections.has('mods')) {
-      this.modsRenderSignature = '';
-      this.renderMods();
-    }
+      if (!profileLaunch) this.minecraftLaunchRequestPending = false;
+      if (profileLaunch) void this.refreshProfileLaunchButtons();
+      this.updateModCompatibilityUI();
+      if (this.loadedSections.has('mods')) {
+        this.modsRenderSignature = '';
+        this.renderMods();
+      }
       this.resetDashboardSkinLaunchExitAnimation();
     }
+    return launchResult;
   }
 
   playDashboardSkinLaunchExitAnimation() {
@@ -2616,13 +2816,14 @@
     this.clearDashboardSkinCanvasAnimation();
     this.clearDashboardSkinEffects();
     if (this.dashboardSkinViewer && this.dashboardSkinIdleAnimation) {
-      this.dashboardSkinViewer.animation = this.dashboardSkinIdleAnimation;
+      this.dashboardSkinViewer.animation = this.isDashboardSkinAnimationsEnabled()
+        ? this.dashboardSkinIdleAnimation
+        : null;
       this.configureDashboardSkinViewerCamera();
     }
   }
 
   async installFabric() {
-    this.showLoading('Aktiviere lokales Fabric...');
 
     try {
       const result = await window.electronAPI.installFabric();
@@ -2636,9 +2837,25 @@
       }
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
-    } finally {
-      this.hideLoading();
     }
+  }
+
+  refreshModsAfterFolderChange() {
+    if (!this.startupDataReady || !this.startupFolderChangePending || this.modFolderRefreshPromise) return;
+    if (this.lowPerformanceMode && !['mods', 'modrinth'].includes(this.activeSectionId)) {
+      this.loadedSections.delete('mods');
+      this.startupFolderChangePending = false;
+      return;
+    }
+    this.modFolderRefreshPromise = (async () => {
+      while (this.startupFolderChangePending) {
+        this.startupFolderChangePending = false;
+        await this.loadMods({ skipManagedSync: true, force: true });
+      }
+    })().catch((error) => console.error('Background mod folder refresh failed:', error)).finally(() => {
+      this.modFolderRefreshPromise = null;
+      this.refreshModsAfterFolderChange();
+    });
   }
 
   async loadMods(options = {}) {
@@ -2654,22 +2871,26 @@
       const getMods = options.skipManagedSync && typeof window.electronAPI?.getModsWithoutSync === 'function'
         ? window.electronAPI.getModsWithoutSync
         : window.electronAPI.getMods;
-      const contextKey = `${this.selectedVersionId || 'active'}:${options.skipManagedSync ? 'local' : 'managed'}`;
-      const [result] = await Promise.all([
-        this.loadingManager.run(`content:mods:${contextKey}`, () => getMods(), {
-          scope: 'mods', priority: 100, ttl: this.contentCacheTtlMs, force: Boolean(options.force), label: 'Mods werden geladen'
-        }),
-        this.loadingManager.run(`content:project-ids:${this.selectedVersionId || 'active'}`, () => this.loadInstalledModProjectIds(), {
-          scope: 'mods', priority: 90, ttl: this.contentCacheTtlMs, force: Boolean(options.force), label: 'Metadaten werden geladen'
-        })
-      ]);
+      const activePack = this.getActivePack();
+      const profileContextKey = `${activePack?.id || 'standard'}:${this.getActiveContextVersionId() || 'none'}`;
+      const contextKey = `${profileContextKey}:${options.skipManagedSync ? 'local' : 'managed'}:${this.modFolderRevision || 0}`;
+      const result = await this.loadingManager.run(`content:mods:${contextKey}`, () => getMods(), {
+        scope: 'mods', priority: 100, ttl: this.contentCacheTtlMs, force: Boolean(options.force), label: 'Mods werden geladen'
+      });
       if (loadGeneration !== this.modsLoadGeneration) {
-        return;
+        return false;
       }
-      this.mods = Array.isArray(result) ? result : [];
+      const nextMods = Array.isArray(result) ? result : [];
+      const nextSnapshotSignature = JSON.stringify(nextMods.map((entry) => [
+        entry?.id || '', entry?.path || '', entry?.lastUpdated || '', entry?.versionNumber || '', entry?.enabled !== false
+      ]));
+      this.installedContentSnapshotSignature = nextSnapshotSignature;
+      this.mods = nextMods;
+      this.setInstalledModProjectIds(this.getInstalledModProjectIdsFromLoadedMods());
       if (loadGeneration !== this.modsLoadGeneration) {
-        return;
+        return false;
       }
+      // renderMods has its own signature, including icons and deletion locks.
       this.renderMods();
       this.updateModsCount();
       this.updateRemoveIncompatibleModsButton();
@@ -2677,13 +2898,13 @@
       this.renderModrinthResults({ force: true });
       this.updatePackContextUI();
       this.updateModsCheckStatus();
+      void this.refreshAvailableModUpdates?.();
+      return true;
     } catch (error) {
       if (loadGeneration !== this.modsLoadGeneration) {
-        return;
+        return false;
       }
       console.error('Error loading mods:', error);
-      this.mods = [];
-      this.installedModProjectIds = new Set();
       this.renderMods();
       this.updateModsCount();
       this.updateRemoveIncompatibleModsButton();
@@ -2691,10 +2912,11 @@
       this.renderModrinthResults({ force: true });
       this.updatePackContextUI();
       this.updateModsCheckStatus('Mod-Status konnte nicht geladen werden.');
+      return false;
     }
   }
 
-  preloadImageAsset(source, timeoutMs = 12000) {
+  preloadImageAsset(source, timeoutMs = 1800) {
     const normalizedSource = String(source || '').trim();
     if (!normalizedSource) {
       return Promise.resolve();
@@ -2750,6 +2972,12 @@
         .map((projectId) => String(projectId || '').trim())
         .filter(Boolean)
     );
+    const syncInstalledState = (project) => ({
+      ...project,
+      installed: this.installedModProjectIds.has(String(project?.projectId || '').trim())
+    });
+    this.modrinthLoadedResults = this.modrinthLoadedResults.map(syncInstalledState);
+    this.modrinthResults = this.modrinthResults.map(syncInstalledState);
   }
 
   markModrinthProjectInstalled(projectId, options = {}) {
@@ -2800,7 +3028,6 @@
       }
 
       this.packsConfig = result;
-      this.hasCopiedProfileSettings = Boolean(result.settingsClipboardAvailable);
       this.renderVersionOptions();
       this.renderPacks();
       this.updatePackContextUI();
@@ -3804,7 +4031,6 @@
         this.activeHostedServerId = result.activeServerId || '';
       }
       this.updateHostedServerStatus(result);
-      this.showNotification(result.message || 'Server entfernt.');
     }
   }
 
@@ -3920,7 +4146,6 @@
       this.hostedServerFormMode = 'hidden';
       this.activeHostedServerId = result.activeServerId || '';
       this.updateHostedServerStatus(result);
-      this.showNotification(result.message || 'Server gelöscht.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
     }
@@ -4038,7 +4263,6 @@
       }
       this.hostedServerStatus = result;
       this.updateHostedServerStatus(result);
-      this.showNotification(result.message || 'Mod entfernt.');
     } catch (error) {
       this.showNotification('Fehler: ' + error.message);
     }
@@ -4131,7 +4355,8 @@
     }
     const serverId = button.getAttribute('data-server-id') || '';
     this.selectedDirectServerId = serverId;
-    await this.launchMinecraft({ directJoin: true, serverId });
+    const activePack = this.getActivePack();
+    await this.launchMinecraft({ directJoin: true, serverId, profileId: activePack?.id || '', profileName: activePack?.name || 'Launcher-Standard' });
   }
 
   renderServerFavorites() {
@@ -4205,7 +4430,8 @@
     const serverId = button.getAttribute('data-server-id') || '';
     if (action === 'join') {
       this.selectedDirectServerId = serverId;
-      await this.launchMinecraft({ directJoin: true, serverId });
+      const activePack = this.getActivePack();
+      await this.launchMinecraft({ directJoin: true, serverId, profileId: activePack?.id || '', profileName: activePack?.name || 'Launcher-Standard' });
       return;
     }
     if (action === 'delete') {
@@ -4227,7 +4453,6 @@
         this.serverFavorites = result.servers || [];
         this.renderServerFavorites();
         this.renderStartServerList();
-        this.showNotification(result.message || 'Server entfernt.');
       } catch (error) {
         this.showNotification('Fehler: ' + error.message);
       }
@@ -4235,12 +4460,54 @@
   }
 
   async openAccountSwitcher() {
-    this.switchSection('accounts');
+    const popover = document.getElementById('accounts-popover');
+    const button = document.getElementById('username-display');
+    const shouldOpen = Boolean(popover?.classList.contains('hidden'));
+    document.getElementById('instances-popover')?.classList.add('hidden');
+    document.getElementById('instances-menu-btn')?.setAttribute('aria-expanded', 'false');
+    popover?.classList.toggle('hidden', !shouldOpen);
+    button?.setAttribute('aria-expanded', String(shouldOpen));
+    if (shouldOpen) this.positionHeaderPopover(popover, button);
     await this.loadAccounts();
-    const firstAccountAction = document.querySelector('#accounts-list [data-account-action="switch"]:not([disabled])')
-      || document.getElementById('add-microsoft-account-btn')
-      || document.getElementById('offline-account-name-input');
-    firstAccountAction?.focus?.();
+  }
+
+  toggleInstancesMenu() {
+    const popover = document.getElementById('instances-popover');
+    const button = document.getElementById('instances-menu-btn');
+    const shouldOpen = Boolean(popover?.classList.contains('hidden'));
+    document.getElementById('accounts-popover')?.classList.add('hidden');
+    document.getElementById('username-display')?.setAttribute('aria-expanded', 'false');
+    popover?.classList.toggle('hidden', !shouldOpen);
+    button?.setAttribute('aria-expanded', String(shouldOpen));
+    this.renderInstancesView();
+    if (shouldOpen) this.positionHeaderPopover(popover, button);
+  }
+
+  moveHeaderPopoversToTopLayer() {
+    const entries = [
+      ['instances-popover', 'instances-menu-btn'],
+      ['accounts-popover', 'username-display']
+    ];
+    for (const [popoverId, buttonId] of entries) {
+      const popover = document.getElementById(popoverId);
+      const button = document.getElementById(buttonId);
+      if (!popover || !button) continue;
+      popover.classList.add('header-popover-portal');
+      popover.dataset.anchorId = buttonId;
+      document.body.appendChild(popover);
+      this.positionHeaderPopover(popover, button);
+    }
+  }
+
+  positionHeaderPopover(popover, button) {
+    if (!popover || !button) return;
+    const rect = button.getBoundingClientRect();
+    const width = Math.min(310, Math.max(220, window.innerWidth - 28));
+    const accountMenu = popover.id === 'accounts-popover';
+    const proposedLeft = accountMenu ? rect.right - width : rect.left;
+    const left = Math.max(14, Math.min(proposedLeft, window.innerWidth - width - 14));
+    popover.style.left = `${left}px`;
+    popover.style.top = `${Math.max(8, rect.bottom + 9)}px`;
   }
 
   async loadAccounts({ render = true } = {}) {
@@ -4263,79 +4530,78 @@
   }
 
   renderAccounts() {
-    const list = document.getElementById('accounts-list');
-    const status = document.getElementById('accounts-status');
+    const list = document.getElementById('account-menu-list');
     const accounts = this.accountsConfig?.accounts || [];
     const activeAccountId = this.accountsConfig?.activeAccountId || '';
-    if (status) {
-      status.textContent = accounts.length
-        ? `${accounts.length} account${accounts.length === 1 ? '' : 's'} saved.`
-        : 'No accounts saved yet.';
-    }
     if (!list) {
       return;
     }
     if (!accounts.length) {
-      list.innerHTML = '<p class="mods-empty">Add a Microsoft or offline account.</p>';
+      list.innerHTML = '<p class="header-popover-empty">No accounts saved.</p>';
       return;
     }
     list.innerHTML = accounts.map((account) => {
       const active = account.id === activeAccountId;
-      const source = String(account.loginSource || account.userType || '').toLowerCase().includes('offline')
-        ? 'Offline'
-        : 'Microsoft';
-      const email = account.email || (source === 'Offline' ? 'No email (offline account)' : 'Email unavailable');
       return `
-        <article class="account-switch-card${active ? ' active' : ''}">
-          <div class="account-identity">
-            <div class="account-identity-heading">
-              <h4>${this.escapeHtml(account.username)}</h4>
-              <span class="account-email" title="${this.escapeHtml(email)}">${this.escapeHtml(email)}</span>
-            </div>
-            <p class="account-meta">${this.escapeHtml(source)}${active ? ' | Active' : ''}</p>
-          </div>
-          <div class="account-actions">
-            <button class="btn btn-primary account-icon-button" type="button" data-account-action="switch" data-account-id="${this.escapeHtml(account.id)}" aria-label="${active ? 'Current account' : 'Use account'}" title="${active ? 'Current account' : 'Use account'}" ${active ? 'disabled' : ''}>
-              <svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
-            </button>
-            <button class="btn btn-secondary account-icon-button" type="button" data-account-action="delete" data-account-id="${this.escapeHtml(account.id)}" data-account-name="${this.escapeHtml(account.username)}" aria-label="Remove account" title="Remove account">
-              <svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
-            </button>
-          </div>
-        </article>
+        <div class="header-account-row${active ? ' active' : ''}">
+          <span class="header-account-name" title="${this.escapeHtml(account.username)}">${this.escapeHtml(account.username)}</span>
+          <button class="header-account-check${active ? ' selected' : ''}" type="button" data-account-action="switch" data-account-id="${this.escapeHtml(account.id)}" aria-label="${active ? 'Current account' : 'Use account'}" title="${active ? 'Current account' : 'Use account'}" ${active ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+          <button class="header-account-delete" type="button" data-account-action="delete" data-account-id="${this.escapeHtml(account.id)}" data-account-name="${this.escapeHtml(account.username)}" aria-label="Remove ${this.escapeHtml(account.username)}" title="Remove account"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
+        </div>
       `;
     }).join('');
     this.prepareMotionGroup(list, ':scope > *', 34);
   }
 
   async addMicrosoftAccount() {
+    if (this.microsoftLoginPromise) {
+      if (this.microsoftLoginIpcActive) {
+        window.electronAPI.login({ addAccount: true }).catch((error) => console.error('Login window reopen failed:', error));
+      }
+      return this.microsoftLoginPromise;
+    }
+    this.microsoftLoginPromise = this.performAddMicrosoftAccount();
     try {
-      const result = await window.electronAPI.login({ addAccount: true });
+      return await this.microsoftLoginPromise;
+    } finally {
+      this.microsoftLoginPromise = null;
+    }
+  }
+
+  async performAddMicrosoftAccount() {
+    try {
+      this.microsoftLoginIpcActive = true;
+      let result;
+      try {
+        result = await window.electronAPI.login({ addAccount: true });
+      } finally {
+        this.microsoftLoginIpcActive = false;
+      }
       if (!result.success) {
         this.showNotification('Sign-in failed: ' + result.error);
         return;
       }
       this.user = setCurrentUser(result.user);
       this.showMainScreen();
-      await this.loadGameData();
+      await this.loadGameDataForCurrentPerformanceMode();
       this.showNotification(result.warning || `${this.user.username} was added and activated.`);
     } catch (error) {
       this.showNotification('Error: ' + error.message);
     }
   }
 
-  async addOfflineAccount() {
+  async addOfflineAccount(usernameOverride = '') {
     const input = document.getElementById('offline-account-name-input');
-    const username = input?.value.trim() || '';
+    const username = String(usernameOverride || input?.value || '').trim();
     if (!username) {
       this.showNotification('Please enter an offline player name.');
-      return;
+      return false;
     }
     try {
       const result = await window.electronAPI.loginOffline(username);
       if (!result.success) {
         this.showNotification('Error: ' + result.error);
-        return;
+        return false;
       }
       this.user = setCurrentUser(result.user);
       this.accountsConfig = {
@@ -4348,8 +4614,10 @@
       this.renderAccounts();
       this.updateUsernameDisplays();
       this.showNotification(result.warning || `${this.user.username} was added and activated.`);
+      return true;
     } catch (error) {
       this.showNotification('Error: ' + error.message);
+      return false;
     }
   }
 
@@ -4375,6 +4643,8 @@
         };
         this.updateUsernameDisplays();
         this.renderAccounts();
+        document.getElementById('accounts-popover')?.classList.add('hidden');
+        document.getElementById('username-display')?.setAttribute('aria-expanded', 'false');
         await this.loadSkinConfig();
         await this.loadCapeConfig();
         this.showNotification(result.message || `${this.user.username} is active.`);
@@ -4387,6 +4657,8 @@
     }
     if (action === 'delete') {
       const accountName = button.getAttribute('data-account-name') || 'Account';
+      document.getElementById('accounts-popover')?.classList.add('hidden');
+      document.getElementById('username-display')?.setAttribute('aria-expanded', 'false');
       const confirmed = await this.showConfirm({
         title: 'Remove account',
         message: `Remove "${accountName}" from the account list?`,
@@ -4422,7 +4694,6 @@
           await this.loadUserInfo();
         }
         this.renderAccounts();
-        this.showNotification(result.message || 'Account removed.');
       } catch (error) {
         this.showNotification('Error: ' + error.message);
       }
@@ -4465,10 +4736,17 @@
     return (this.supportedMinecraftVersions || []).join(', ');
   }
 
-  getContextAvailableVersions() {
-    return this.getActivePack()
+  getContextAvailableVersions(activeId = this.getActiveContextVersionId()) {
+    const versions = this.getActivePack()
       ? (this.availableVersions || [])
       : this.getStandardAvailableVersions();
+    if (!activeId || versions.some(version => version.id === activeId)) return versions;
+    // Installed profiles can use a different loader build from the online catalog.
+    // Keep their exact selection instead of letting the browser select the first option.
+    const minecraftVersion = this.extractMinecraftVersion(activeId);
+    const alternate = versions.find(version => (version.minecraftVersion || this.extractMinecraftVersion(version.id)) === minecraftVersion);
+    return [{ ...alternate, id: activeId, minecraftVersion, installed: false },
+      ...versions.filter(version => (version.minecraftVersion || this.extractMinecraftVersion(version.id)) !== minecraftVersion)];
   }
 
   getProfileAvailableVersions() {
@@ -4516,8 +4794,11 @@
 
   updatePackContextUI() {
     const activePack = this.getActivePack();
+    this.updateLaunchButtonAvailability();
     const versionLabel = this.getSelectedVersionDisplayName();
-    const versionText = versionLabel ? `Fabric ${versionLabel}` : 'keine Fabric-Version';
+    const activeVersionId = this.getActiveContextVersionId();
+    const loaderLabel = this.parseFabricVersionId(activeVersionId) ? 'Fabric' : 'Vanilla';
+    const versionText = versionLabel ? `Minecraft ${versionLabel} · ${loaderLabel}` : 'keine Minecraft-Version';
     const typeConfig = this.getModrinthTypeConfig();
 
     const modsTitleEl = document.getElementById('mods-section-title');
@@ -4530,8 +4811,8 @@
     const modsContextEl = document.getElementById('mods-context-label');
     if (modsContextEl) {
       modsContextEl.textContent = activePack
-        ? `${activePack.name} nutzt ${versionText}. Alle prüfen korrigiert die verwalteten Mods in diesem Profil.`
-        : `Launcher-Standard nutzt ${versionText}. Alle prüfen korrigiert die verwalteten Mods im Standard-Mods-Ordner.`;
+        ? `${activePack.name} · ${versionText}. Mods are checked automatically when you change versions.`
+        : `Launcher-Standard · ${versionText}. Mods are checked automatically when you change versions.`;
     }
 
     const modrinthContextEl = document.getElementById('modrinth-context-label');
@@ -4545,7 +4826,7 @@
       } else {
         modrinthContextEl.textContent = typeConfig.value === 'shader'
         ? 'Neue Shader werden im shaderpacks-Ordner des aktiven Profils gespeichert.'
-        : 'Nur passende Ressourcenpakete werden im resourcepacks-Ordner des aktiven Profils gespeichert.';
+        : 'Ressourcenpakete jeder Minecraft-Version werden im resourcepacks-Ordner des aktiven Profils gespeichert.';
       }
     }
 

@@ -1,6 +1,6 @@
 'use strict';
 
-const ALLOWED_PERMISSIONS = Object.freeze(['hosting', 'xclient_xray', 'xclient_mobtrack', 'xclient_flight']);
+const ALLOWED_PERMISSIONS = Object.freeze(['hosting', 'xclient_adminmenu', 'xclient_xray', 'xclient_mobtrack', 'xclient_flight']);
 
 function normalizeUuid(value) {
   return String(value || '').replace(/-/gu, '').trim().toUpperCase();

@@ -1,0 +1,4606 @@
+  private static void load() {
+    if (loaded) {
+      return;
+    }
+    loaded = true;
+    Path path = statePath();
+    if (!Files.exists(path)) {
+      return;
+    }
+    try {
+      String json = Files.readString(path, StandardCharsets.UTF_8);
+      Matcher matcher = MODE_PATTERN.matcher(json);
+      if (matcher.find()) {
+        mode = clamp(Integer.parseInt(matcher.group(1)), MODE_SELECTED, MODE_ALL);
+      }
+    } catch (IOException | RuntimeException ignored) {
+      mode = MODE_SELECTED;
+    }
+  }
+
+  private static void save() {
+    Path path = statePath();
+    try {
+      Files.createDirectories(path.getParent());
+      Files.writeString(path, "{\n  \"mode\": " + mode + "\n}\n", StandardCharsets.UTF_8);
+    } catch (IOException ignored) {
+      // Glow settings are optional.
+    }
+  }
+
+  private static int clamp(int value, int min, int max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) {
+      appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    }
+    return Path.of(appData, ".minecraft-launcher", "x-client-glow.json");
+  }
+}
+`,
+  'dev/xlauncher/client/EntityGlowController.java': String.raw`
+package dev.xlauncher.client;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+final class EntityGlowController {
+  private static final int MAX_ENTITY_SCAN = 768;
+  private static final long UPDATE_MS = 90L;
+  private static final List<Object> glowing = new ArrayList<>();
+  private static volatile Object cachedLevel;
+  private static volatile long lastUpdateMs;
+
+  private EntityGlowController() {
+  }
+
+  static void update(Object client, Object selectedTarget, boolean extraEnabled) {
+    Object level = getAnyField(client, "level", "world", "field_1687");
+    if (client == null || level == null) {
+      clearAll();
+      return;
+    }
+    long now = System.currentTimeMillis();
+    if (level == cachedLevel && now - lastUpdateMs < UPDATE_MS) {
+      return;
+    }
+    cachedLevel = level;
+    lastUpdateMs = now;
+
+    List<Object> desired = new ArrayList<>();
+    addDesired(desired, selectedTarget);
+    if (extraEnabled) {
+      collectModeTargets(level, desired);
+    }
+
+    for (Object entity : desired) {
+      setEntityGlowing(entity, true);
+      assignLauncherColor(entity);
+    }
+    for (Object entity : new ArrayList<>(glowing)) {
+      if (!desired.contains(entity)) {
+        setEntityGlowing(entity, false);
+        glowing.remove(entity);
+      }
+    }
+    for (Object entity : desired) {
+      if (!glowing.contains(entity)) {
+        glowing.add(entity);
+      }
+    }
+  }
+
+  static void clearAll() {
+    for (Object entity : new ArrayList<>(glowing)) {
+      setEntityGlowing(entity, false);
+    }
+    glowing.clear();
+    cachedLevel = null;
+    lastUpdateMs = 0L;
+  }
+
+  private static void collectModeTargets(Object level, List<Object> desired) {
+    int mode = GlowSettings.mode();
+    if (mode == GlowSettings.MODE_SELECTED) {
+      return;
+    }
+    GlowSearch search = new GlowSearch(mode, desired);
+    addCandidates(search, invokeAny(level, "entitiesForRendering", "getEntities", "getAllEntities"));
+    if (search.scanned >= MAX_ENTITY_SCAN) {
+      return;
+    }
+    for (Method method : level.getClass().getMethods()) {
+      if (search.scanned >= MAX_ENTITY_SCAN || method.getParameterCount() != 0) {
+        continue;
+      }
+      Class<?> returnType = method.getReturnType();
+      if (!Iterable.class.isAssignableFrom(returnType) && !returnType.isArray()) {
+        continue;
+      }
+      try {
+        addCandidates(search, method.invoke(level));
+      } catch (Throwable ignored) {
+        // Try the next collection-like method.
+      }
+    }
+  }
+
+  private static void addCandidates(GlowSearch search, Object value) {
+    if (value == null || search.scanned >= MAX_ENTITY_SCAN) {
+      return;
+    }
+    if (value instanceof Iterable<?> iterable) {
+      for (Object entity : iterable) {
+        addCandidate(search, entity);
+        if (search.scanned >= MAX_ENTITY_SCAN) {
+          return;
+        }
+      }
+      return;
+    }
+    if (value.getClass().isArray()) {
+      int length = Math.min(MAX_ENTITY_SCAN - search.scanned, java.lang.reflect.Array.getLength(value));
+      for (int index = 0; index < length; index += 1) {
+        addCandidate(search, java.lang.reflect.Array.get(value, index));
+      }
+    }
+  }
+
+  private static void addCandidate(GlowSearch search, Object entity) {
+    search.scanned += 1;
+    if (!isGlowCandidate(entity)) {
+      return;
+    }
+    boolean player = isPlayerEntity(entity);
+    if (search.mode == GlowSettings.MODE_MOBS && player) {
+      return;
+    }
+    if (search.mode == GlowSettings.MODE_PLAYERS && !player) {
+      return;
+    }
+    addDesired(search.desired, entity);
+  }
+
+  private static void addDesired(List<Object> desired, Object entity) {
+    if (entity != null && isGlowCandidate(entity) && !desired.contains(entity)) {
+      desired.add(entity);
+    }
+  }
+
+  private static boolean isGlowCandidate(Object entity) {
+    if (entity == null || !isLivingEntity(entity)) {
+      return false;
+    }
+    if (booleanValue(invokeAny(entity, "isRemoved", "method_31481"), false)
+        || booleanValue(invokeAny(entity, "isSpectator", "method_7325"), false)) {
+      return false;
+    }
+    Object alive = invokeAny(entity, "isAlive", "method_5805");
+    return !(alive instanceof Boolean bool) || bool.booleanValue();
+  }
+
+  private static boolean isLivingEntity(Object entity) {
+    for (String className : new String[] { "net.minecraft.world.entity.LivingEntity", "net.minecraft.class_1309" }) {
+      try {
+        if (Class.forName(className).isInstance(entity)) {
+          return true;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return invokeAny(entity, "getHealth", "method_6032") instanceof Number;
+  }
+
+  private static boolean isPlayerEntity(Object entity) {
+    for (String className : new String[] {
+        "net.minecraft.world.entity.player.Player",
+        "net.minecraft.client.player.AbstractClientPlayer",
+        "net.minecraft.client.player.LocalPlayer",
+        "net.minecraft.class_1657",
+        "net.minecraft.class_742"
+    }) {
+      try {
+        if (Class.forName(className).isInstance(entity)) {
+          return true;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return invokeAny(entity, "getGameProfile", "getProfile", "method_7334", "method_12593") != null;
+  }
+
+  private static void setEntityGlowing(Object entity, boolean glowing) {
+    if (entity == null) {
+      return;
+    }
+    for (String methodName : new String[] { "setGlowingTag", "setGlowing", "method_5834" }) {
+      if (invokeBooleanSetter(entity, methodName, glowing)) {
+        return;
+      }
+    }
+    for (Method method : entity.getClass().getMethods()) {
+      if (method.getParameterCount() == 1
+          && method.getParameterTypes()[0] == Boolean.TYPE
+          && method.getName().toLowerCase(Locale.ROOT).contains("glow")) {
+        try {
+          method.invoke(entity, Boolean.valueOf(glowing));
+          return;
+        } catch (Throwable ignored) {
+          // Try the next glow-like setter.
+        }
+      }
+    }
+  }
+
+  private static boolean invokeBooleanSetter(Object target, String methodName, boolean value) {
+    try {
+      target.getClass().getMethod(methodName, boolean.class).invoke(target, Boolean.valueOf(value));
+      return true;
+    } catch (Throwable ignored) {
+      return false;
+    }
+  }
+
+  private static void assignLauncherColor(Object entity) {
+    Object scoreboard = scoreboard(entity);
+    String name = scoreboardName(entity);
+    if (scoreboard == null || name.isBlank()) {
+      return;
+    }
+    Object team = team(scoreboard, "xclient_glow");
+    if (team == null) {
+      return;
+    }
+    setTeamColor(team);
+    addToTeam(scoreboard, team, name);
+  }
+
+  private static Object scoreboard(Object entity) {
+    Object direct = invokeAny(entity, "getScoreboard", "method_7327");
+    if (direct != null) {
+      return direct;
+    }
+    Object level = invokeAny(entity, "level", "getWorld", "getLevel", "method_37908");
+    return invokeAny(level, "getScoreboard", "method_8428");
+  }
+
+  private static Object team(Object scoreboard, String name) {
+    Object existing = invokeString(scoreboard, name, "getPlayerTeam", "getTeam", "method_1184");
+    if (existing != null) {
+      return existing;
+    }
+    Object created = invokeString(scoreboard, name, "addPlayerTeam", "addTeam", "method_1187");
+    if (created != null) {
+      return created;
+    }
+    for (Method method : scoreboard.getClass().getMethods()) {
+      if (method.getParameterCount() == 1 && method.getParameterTypes()[0] == String.class
+          && method.getName().toLowerCase(Locale.ROOT).contains("team")) {
+        try {
+          Object value = method.invoke(scoreboard, name);
+          if (value != null) {
+            return value;
+          }
+        } catch (Throwable ignored) {
+          // Try another team method.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static void setTeamColor(Object team) {
+    String colorName = nearestChatColorName(LauncherTheme.accent());
+    for (Method method : team.getClass().getMethods()) {
+      if (method.getParameterCount() != 1 || !method.getName().toLowerCase(Locale.ROOT).contains("color")) {
+        continue;
+      }
+      Class<?> type = method.getParameterTypes()[0];
+      if (!type.isEnum()) {
+        continue;
+      }
+      Object color = enumConstant(type, colorName);
+      if (color == null) {
+        continue;
+      }
+      try {
+        method.invoke(team, color);
+        return;
+      } catch (Throwable ignored) {
+        // Try the next color setter.
+      }
+    }
+  }
+
+  private static void addToTeam(Object scoreboard, Object team, String name) {
+    for (String methodName : new String[] { "addPlayerToTeam", "addToTeam", "method_1196" }) {
+      for (Method method : scoreboard.getClass().getMethods()) {
+        Class<?>[] types = method.getParameterTypes();
+        if (!methodName.equals(method.getName()) || types.length != 2 || types[0] != String.class || !types[1].isInstance(team)) {
+          continue;
+        }
+        try {
+          method.invoke(scoreboard, name, team);
+          return;
+        } catch (Throwable ignored) {
+          // Try another add signature.
+        }
+      }
+    }
+    for (Method method : scoreboard.getClass().getMethods()) {
+      Class<?>[] types = method.getParameterTypes();
+      if (types.length == 2 && types[0] == String.class && types[1].isInstance(team)
+          && method.getName().toLowerCase(Locale.ROOT).contains("team")) {
+        try {
+          method.invoke(scoreboard, name, team);
+          return;
+        } catch (Throwable ignored) {
+          // Try another compatible method.
+        }
+      }
+    }
+  }
+
+  private static Object enumConstant(Class<?> type, String name) {
+    for (Object constant : type.getEnumConstants()) {
+      if (constant instanceof Enum<?> value && value.name().equals(name)) {
+        return constant;
+      }
+    }
+    return null;
+  }
+
+  private static String nearestChatColorName(int rgb) {
+    String[] names = {
+        "BLACK", "DARK_BLUE", "DARK_GREEN", "DARK_AQUA", "DARK_RED", "DARK_PURPLE", "GOLD", "GRAY",
+        "DARK_GRAY", "BLUE", "GREEN", "AQUA", "RED", "LIGHT_PURPLE", "YELLOW", "WHITE"
+    };
+    int[] colors = {
+        0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
+        0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF
+    };
+    int best = 15;
+    int bestDistance = Integer.MAX_VALUE;
+    int red = (rgb >>> 16) & 0xFF;
+    int green = (rgb >>> 8) & 0xFF;
+    int blue = rgb & 0xFF;
+    for (int index = 0; index < colors.length; index += 1) {
+      int cr = (colors[index] >>> 16) & 0xFF;
+      int cg = (colors[index] >>> 8) & 0xFF;
+      int cb = colors[index] & 0xFF;
+      int distance = square(red - cr) + square(green - cg) + square(blue - cb);
+      if (distance < bestDistance) {
+        best = index;
+        bestDistance = distance;
+      }
+    }
+    return names[best];
+  }
+
+  private static int square(int value) {
+    return value * value;
+  }
+
+  private static String scoreboardName(Object entity) {
+    Object value = invokeAny(entity, "getScoreboardName", "getNameForScoreboard", "method_5820");
+    return value == null ? "" : String.valueOf(value);
+  }
+
+  private static Object invokeString(Object target, String value, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        return target.getClass().getMethod(name, String.class).invoke(target, value);
+      } catch (Throwable ignored) {
+        // Try the next method name.
+      }
+    }
+    return null;
+  }
+
+  private static Object getAnyField(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      Class<?> type = target.getClass();
+      while (type != null) {
+        try {
+          Field field = type.getDeclaredField(name);
+          field.setAccessible(true);
+          Object value = field.get(target);
+          if (value != null) {
+            return value;
+          }
+        } catch (Throwable ignored) {
+          // Try the superclass or next field name.
+        }
+        type = type.getSuperclass();
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeAny(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name);
+        if (method.getParameterCount() == 0) {
+          return method.invoke(target);
+        }
+      } catch (Throwable ignored) {
+        try {
+          Method method = target.getClass().getDeclaredMethod(name);
+          method.setAccessible(true);
+          if (method.getParameterCount() == 0) {
+            return method.invoke(target);
+          }
+        } catch (Throwable alsoIgnored) {
+          // Try the next method name.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static boolean booleanValue(Object value, boolean fallback) {
+    return value instanceof Boolean bool ? bool.booleanValue() : fallback;
+  }
+
+  private static final class GlowSearch {
+    final int mode;
+    final List<Object> desired;
+    int scanned;
+
+    GlowSearch(int mode, List<Object> desired) {
+      this.mode = mode;
+      this.desired = desired;
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/LocalSkinOverride.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class LocalSkinOverride {
+  private static volatile Object currentSkin;
+  private static volatile Object currentCape;
+  private static volatile Object currentElytra;
+  private static volatile Object capeSkinSource;
+  private static volatile Object capeSkin;
+  private static volatile boolean capeFailureLogged;
+  private static volatile String configuredCapeId = "";
+  private static volatile String configuredCapePath = "";
+  private static volatile String configuredCapeUuid = "";
+  private static volatile boolean configuredCapeUseAsElytra;
+  private static volatile long configuredCapeModifiedAt = -1L;
+  private static volatile long capeDescriptorCheckedAt;
+  private static volatile Object currentPlayer;
+  private static volatile UUID currentUuid;
+  private static volatile Object patchedPlayerInfo;
+  private static final Map<Field, Object> originalPlayerInfoSuppliers = new java.util.HashMap<>();
+  private static volatile long liveSkinCheckedAt;
+  private static volatile String liveSkinSignature = "";
+  private static long textureSerial;
+
+  private LocalSkinOverride() {
+  }
+
+  public static boolean apply(Object client, String id, String name, byte[] skinBytes, String model) {
+    if (skinBytes == null || skinBytes.length == 0) {
+      return false;
+    }
+    Object minecraft = client != null ? client : minecraftClient();
+    Object nativeImage = readNativeImage(skinBytes);
+    if (nativeImage == null) {
+      return false;
+    }
+    Object textureId = registerTexture(minecraft, id, name, nativeImage);
+    if (textureId == null) {
+      closeQuietly(nativeImage);
+      return false;
+    }
+    Object skinTexture = resourceTexture(textureId);
+    Object modelType = modelType(model);
+    Object capeTexture = loadLauncherCape(minecraft, id, name);
+    Object elytraTexture = configuredCapeUseAsElytra ? loadLauncherElytra(minecraft, id, name) : null;
+    Object skin = skinTexture == null || modelType == null ? null : createPlayerSkin(
+        skinTexture, capeTexture, elytraTexture, null, modelType, configuredCapeUseAsElytra);
+    if (skin == null) {
+      return false;
+    }
+    Object localPlayer = localPlayer(minecraft);
+    currentPlayer = localPlayer;
+    currentUuid = uuidOf(localPlayer);
+    currentSkin = skin;
+    patchLocalPlayerInfo(minecraft, localPlayer, skin);
+    return true;
+  }
+
+  public static void initializeLauncherSkinSync(Object client) {
+    pollLauncherSkin(client, false);
+  }
+
+  public static void pollLauncherSkin(Object client) {
+    pollLauncherSkin(client, true);
+  }
+
+  private static void pollLauncherSkin(Object client, boolean notify) {
+    long now = System.currentTimeMillis();
+    if (now - liveSkinCheckedAt < 400L) return;
+    liveSkinCheckedAt = now;
+    Path descriptor = liveSkinStatePath();
+    if (descriptor == null || !Files.isRegularFile(descriptor)) return;
+    try {
+      String json = Files.readString(descriptor);
+      boolean active = jsonBoolean(json, "active");
+      String id = jsonString(json, "skinId");
+      String name = jsonString(json, "name");
+      String model = jsonString(json, "model");
+      String skinPath = jsonString(json, "path");
+      String signature = active + "|" + id + "|" + model + "|" + skinPath + "|" + jsonNumber(json, "skinModifiedAt");
+      if (signature.equals(liveSkinSignature)) return;
+      liveSkinSignature = signature;
+      boolean changed;
+      if (!active || skinPath.isBlank()) {
+        changed = clearLocalSkin();
+      } else {
+        Path path = Path.of(skinPath);
+        changed = Files.isRegularFile(path) && apply(client, id.isBlank() ? "active" : id,
+            name.isBlank() ? "Skin" : name, Files.readAllBytes(path), model);
+      }
+      int sessionType = skinChangeSessionType(client);
+      if (notify && changed && sessionType >= 0) HudOverlay.showSkinChangeToast(name, sessionType == 1);
+    } catch (Throwable error) {
+      System.err.println("[X Launcher] Live skin update failed: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+    }
+  }
+
+  private static boolean clearLocalSkin() {
+    boolean changed = currentSkin != null;
+    restorePlayerInfoSuppliers();
+    currentSkin = null;
+    currentPlayer = null;
+    currentUuid = null;
+    return changed;
+  }
+
+  private static int skinChangeSessionType(Object client) {
+    if (client == null || fieldValue(client, "player", "field_1724") == null) return -1;
+    Object remoteServer = invokeNoArgs(client, "getCurrentServer", "getCurrentServerEntry", "method_1558");
+    if (remoteServer == null) {
+      remoteServer = fieldValue(client, "currentServer", "currentServerData", "serverData", "field_1754");
+    }
+    return remoteServer == null ? 0 : 1;
+  }
+
+  private static Path liveSkinStatePath() {
+    String configured = System.getProperty("xlauncher.skin.live.path", "").trim();
+    if (!configured.isEmpty()) return Path.of(configured);
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) return null;
+    return Path.of(appData, ".minecraft-launcher", "x-client-live-skin.json");
+  }
+
+  private static String jsonString(String json, String key) {
+    Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"").matcher(json);
+    return matcher.find() ? unescapeJson(matcher.group(1)) : "";
+  }
+
+  private static boolean jsonBoolean(String json, String key) {
+    Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(true|false)", Pattern.CASE_INSENSITIVE).matcher(json);
+    return matcher.find() && Boolean.parseBoolean(matcher.group(1));
+  }
+
+  private static String jsonNumber(String json, String key) {
+    Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(-?[0-9]+)").matcher(json);
+    return matcher.find() ? matcher.group(1) : "0";
+  }
+
+  private static String unescapeJson(String value) {
+    StringBuilder result = new StringBuilder(value.length());
+    for (int index = 0; index < value.length(); index += 1) {
+      char current = value.charAt(index);
+      if (current != '\\' || index + 1 >= value.length()) {
+        result.append(current);
+        continue;
+      }
+      char escaped = value.charAt(++index);
+      switch (escaped) {
+        case '\"' -> result.append('\"');
+        case '\\' -> result.append('\\');
+        case '/' -> result.append('/');
+        case 'b' -> result.append('\b');
+        case 'f' -> result.append('\f');
+        case 'n' -> result.append('\n');
+        case 'r' -> result.append('\r');
+        case 't' -> result.append('\t');
+        case 'u' -> {
+          if (index + 4 < value.length()) {
+            try {
+              result.append((char) Integer.parseInt(value.substring(index + 1, index + 5), 16));
+              index += 4;
+            } catch (NumberFormatException ignored) {
+              result.append('u');
+            }
+          } else {
+            result.append('u');
+          }
+        }
+        default -> result.append(escaped);
+      }
+    }
+    return result.toString();
+  }
+
+  public static void enableLauncherCape() {
+    currentCape = null;
+    currentElytra = null;
+    capeSkinSource = null;
+    capeSkin = null;
+    capeFailureLogged = false;
+  }
+
+  private static Object loadLauncherCape(Object minecraft, String id, String name) {
+    String capePath = configuredCapePath;
+    if (capePath.isEmpty()) return null;
+    try {
+      Path path = Path.of(capePath);
+      if (!Files.isRegularFile(path)) {
+        System.err.println("[CustomCape] Cape file is missing: " + path);
+        return null;
+      }
+      Object nativeImage = readNativeImage(Files.readAllBytes(path));
+      if (nativeImage == null) return null;
+      Object capeId = registerTexture(minecraft, configuredCapeId.isEmpty() ? id + "-cape" : configuredCapeId, name + " Cape", nativeImage);
+      return capeId == null ? null : resourceTexture(capeId);
+    } catch (Throwable error) {
+      System.err.println("[CustomCape] Texture load failed: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+      return null;
+    }
+  }
+
+  private static Object loadLauncherElytra(Object minecraft, String id, String name) {
+    String capePath = configuredCapePath;
+    if (capePath.isEmpty()) return null;
+    try {
+      Object source = readNativeImage(Files.readAllBytes(Path.of(capePath)));
+      if (source == null) return null;
+      Object tiled = createTiledElytraImage(source);
+      closeQuietly(source);
+      if (tiled == null) return null;
+      Object textureId = registerTexture(minecraft,
+          (configuredCapeId.isEmpty() ? id : configuredCapeId) + "-elytra", name + " Elytra", tiled);
+      return textureId == null ? null : resourceTexture(textureId);
+    } catch (Throwable error) {
+      System.err.println("[CustomCape] Elytra texture generation failed: " + error.getMessage());
+      return null;
+    }
+  }
+
+  private static Object createTiledElytraImage(Object source) {
+    if (source == null) return null;
+    try {
+      Method widthMethod = source.getClass().getMethod("getWidth");
+      Method heightMethod = source.getClass().getMethod("getHeight");
+      Method getPixel = source.getClass().getMethod("getPixel", Integer.TYPE, Integer.TYPE);
+      Method setPixel = source.getClass().getMethod("setPixel", Integer.TYPE, Integer.TYPE, Integer.TYPE);
+      int width = ((Number) widthMethod.invoke(source)).intValue();
+      int height = ((Number) heightMethod.invoke(source)).intValue();
+      if (width < 11 || height < 17) return null;
+      Constructor<?> constructor = source.getClass().getConstructor(Integer.TYPE, Integer.TYPE, Boolean.TYPE);
+      Object result = constructor.newInstance(64, 32, Boolean.TRUE);
+      // The editable cape front is x=1..10, y=1..16. Repeat that complete
+      // motif across the Elytra atlas so every face and both mirrored wings
+      // receive artwork instead of sampling transparent/unused cape pixels.
+      for (int y = 0; y < 32; y += 1) {
+        for (int x = 0; x < 64; x += 1) {
+          if (!isVanillaElytraPixel(x, y)) continue;
+          int sourceX = 1 + (x % 10);
+          int sourceY = 1 + (y % 16);
+          int color = ((Number) getPixel.invoke(source, sourceX, sourceY)).intValue();
+          if ((color >>> 24) == 0) color = 0xFF000000;
+          setPixel.invoke(result, x, y, color);
+        }
+      }
+      return result;
+    } catch (Throwable error) {
+      System.err.println("[CustomCape] Could not tile cape front onto Elytra atlas: " + error.getMessage());
+      return null;
+    }
+  }
+
+  private static boolean isVanillaElytraPixel(int x, int y) {
+    if (y < 0 || y > 21) return false;
+    if (y == 0) return x >= 31 && x <= 39;
+    if (y == 1) return x >= 32 && x <= 33;
+    if (y == 2) return x >= 34 && x <= 41;
+    if (y == 3) return x >= 34 && x <= 42;
+    if (y >= 4 && y <= 6) return x >= 35 && x <= 43;
+    if (y >= 7 && y <= 10) return x >= 35 && x <= 44;
+    boolean thinEdge = y >= 11 && x == 22;
+    if (y >= 11 && y <= 15) return thinEdge || (x >= 36 && x <= 45);
+    if (y >= 16 && y <= 18) return thinEdge || (x >= 37 && x <= 45);
+    if (y >= 19 && y <= 20) return thinEdge || (x >= 38 && x <= 45);
+    return thinEdge || (x >= 39 && x <= 45);
+  }
+
+  public static Object skinFor(Object player) {
+    Object skin = currentSkin;
+    if (skin == null || player == null) {
+      return null;
+    }
+    Object localPlayer = currentPlayer;
+    if (localPlayer != null && player == localPlayer) {
+      return skin;
+    }
+    Object minecraft = minecraftClient();
+    localPlayer = localPlayer(minecraft);
+    if (localPlayer != null && player == localPlayer) {
+      currentPlayer = localPlayer;
+      return skin;
+    }
+    UUID uuid = currentUuid;
+    UUID playerUuid = uuidOf(player);
+    return uuid != null && uuid.equals(playerUuid) ? skin : null;
+  }
+
+  public static Object skinFor(Object player, Object minecraftSkin) {
+    Object overridden = skinFor(player);
+    Object sourceSkin = overridden != null ? overridden : minecraftSkin;
+    if (sourceSkin == null) return overridden;
+    if (!isLocalPlayer(player)) return null;
+    refreshCapeDescriptor();
+    if (configuredCapePath.isEmpty()) return overridden;
+    Object cached = capeSkin;
+    if (cached != null && capeSkinSource == sourceSkin) return cached;
+    Object cape = currentCape;
+    if (cape == null) {
+      System.out.println("[CustomCape] Loading cape: " + configuredCapePath);
+      cape = loadLauncherCape(minecraftClient(), "active", "Launcher");
+      if (cape == null) {
+        if (!capeFailureLogged) System.err.println("[CustomCape] Cape texture could not be loaded or registered.");
+        capeFailureLogged = true;
+        return null;
+      }
+      currentCape = cape;
+      System.out.println("[CustomCape] Texture registered, cape ID: " + configuredCapeId);
+    }
+    Object elytra = null;
+    if (configuredCapeUseAsElytra) {
+      elytra = currentElytra;
+      if (elytra == null) {
+        elytra = loadLauncherElytra(minecraftClient(), "active", "Launcher");
+        currentElytra = elytra;
+      }
+    }
+    Object combined = createPlayerSkin(
+        playerSkinComponent(sourceSkin, true), cape, elytra, playerSkinElytraComponent(sourceSkin),
+        playerSkinComponent(sourceSkin, false), configuredCapeUseAsElytra);
+    if (combined != null) {
+      capeSkinSource = sourceSkin;
+      capeSkin = combined;
+      System.out.println("[CustomCape] Cape attached to the local player skin.");
+    } else if (!capeFailureLogged) {
+      System.err.println("[CustomCape] PlayerSkin could not be rebuilt with the custom cape.");
+      capeFailureLogged = true;
+    }
+    return combined;
+  }
+
+  private static void refreshCapeDescriptor() {
+    long now = System.currentTimeMillis();
+    if (now - capeDescriptorCheckedAt < 500L) return;
+    capeDescriptorCheckedAt = now;
+    String nextId = System.getProperty("xlauncher.cape.id", "active").trim();
+    String nextPath = System.getProperty("xlauncher.cape.path", "").trim();
+    String nextUuid = System.getProperty("xlauncher.cape.uuid", "").replace("-", "").trim();
+    boolean nextUseAsElytra = Boolean.parseBoolean(System.getProperty("xlauncher.cape.elytra", "false"));
+    String descriptor = System.getProperty("xlauncher.cape.descriptor", "").trim();
+    if (!descriptor.isEmpty()) {
+      try {
+        List<String> lines = Files.readAllLines(Path.of(descriptor));
+        nextId = lines.size() > 0 ? lines.get(0).trim() : "";
+        nextPath = lines.size() > 1 ? lines.get(1).trim() : "";
+        String descriptorUuid = lines.size() > 2 ? lines.get(2).replace("-", "").trim() : "";
+        nextUseAsElytra = lines.size() > 3 && Boolean.parseBoolean(lines.get(3).trim());
+        if (!descriptorUuid.isEmpty() && !descriptorUuid.equalsIgnoreCase(nextUuid)) {
+          System.err.println("[CustomCape] Cape disabled: descriptor UUID does not match the active account UUID.");
+          nextId = "";
+          nextPath = "";
+        }
+      } catch (Throwable error) {
+        if (!capeFailureLogged) System.err.println("[CustomCape] Descriptor could not be read: " + error.getMessage());
+      }
+    }
+    long nextModifiedAt = -1L;
+    try {
+      if (!nextPath.isEmpty()) nextModifiedAt = Files.getLastModifiedTime(Path.of(nextPath)).toMillis();
+    } catch (Throwable ignored) { }
+    if (nextId.equals(configuredCapeId) && nextPath.equals(configuredCapePath)
+        && nextUuid.equals(configuredCapeUuid) && nextUseAsElytra == configuredCapeUseAsElytra
+        && nextModifiedAt == configuredCapeModifiedAt) return;
+    configuredCapeId = nextId;
+    configuredCapePath = nextPath;
+    configuredCapeUuid = nextUuid;
+    configuredCapeUseAsElytra = nextUseAsElytra;
+    configuredCapeModifiedAt = nextModifiedAt;
+    currentCape = null;
+    currentElytra = null;
+    capeSkinSource = null;
+    capeSkin = null;
+    capeFailureLogged = false;
+    System.out.println(nextPath.isEmpty() ? "[CustomCape] Rendering disabled (no cape)."
+        : "[CustomCape] Cape selection changed: id=" + nextId + ", uuid=" + nextUuid + ", file=" + nextPath);
+  }
+
+  private static boolean isLocalPlayer(Object player) {
+    if (player == null) return false;
+    Object local = localPlayer(minecraftClient());
+    if (local != null && player == local) return true;
+    UUID localUuid = uuidOf(local);
+    UUID playerUuid = uuidOf(player);
+    return localUuid != null && localUuid.equals(playerUuid);
+  }
+
+  private static Object playerSkinComponent(Object skin, boolean bodyTexture) {
+    Class<?> wanted = classForNames(bodyTexture
+        ? new String[] { "net.minecraft.core.ClientAsset$Texture", "net.minecraft.client.resources.PlayerSkin$Texture", "net.minecraft.class_12079$class_10726" }
+        : new String[] { "net.minecraft.world.entity.player.PlayerModelType", "net.minecraft.client.util.SkinTextures$Model", "net.minecraft.class_7920" });
+    if (wanted == null || skin == null) return null;
+    Object named = invokeNoArgs(skin, bodyTexture ? new String[] { "body", "texture", "comp_1626" } : new String[] { "model", "modelType", "comp_1629" });
+    if (wanted.isInstance(named)) return named;
+    for (Method method : methods(skin.getClass())) {
+      if (method.getParameterCount() != 0 || method.getReturnType() == Void.TYPE) continue;
+      try {
+        method.setAccessible(true);
+        Object value = method.invoke(skin);
+        if (wanted.isInstance(value)) return value;
+      } catch (Throwable ignored) { }
+    }
+    for (Field field : fields(skin.getClass())) {
+      try {
+        field.setAccessible(true);
+        Object value = field.get(skin);
+        if (wanted.isInstance(value)) return value;
+      } catch (Throwable ignored) { }
+    }
+    return null;
+  }
+
+  private static Object playerSkinElytraComponent(Object skin) {
+    Class<?> textureClass = classForNames(
+        "net.minecraft.core.ClientAsset$Texture",
+        "net.minecraft.client.resources.PlayerSkin$Texture",
+        "net.minecraft.class_12079$class_10726");
+    if (textureClass == null || skin == null) return null;
+    Object named = invokeNoArgs(skin, "elytra", "elytraTexture", "comp_1628");
+    return textureClass.isInstance(named) ? named : null;
+  }
+
+  public static boolean shouldForceVanillaElytra(Object skin) {
+    if (skin == null) return false;
+    Object cape = invokeNoArgs(skin, "cape", "capeTexture", "comp_1627");
+    if (cape == null) return false;
+    Object capePath = invokeNoArgs(cape, "texturePath", "id", "comp_2928");
+    if (!String.valueOf(capePath).startsWith("x-client:")) return false;
+    Object elytra = invokeNoArgs(skin, "elytra", "elytraTexture", "comp_1628");
+    if (elytra == null) return true;
+    Object elytraPath = invokeNoArgs(elytra, "texturePath", "id", "comp_2928");
+    String elytraText = String.valueOf(elytraPath);
+    return !elytraText.startsWith("x-client:") || !elytraText.contains("-elytra-");
+  }
+
+  private static Object registerTexture(Object client, String id, String name, Object nativeImage) {
+    Object textureManager = textureManager(client);
+    Object texture = dynamicTexture(nativeImage, name);
+    if (textureManager == null || texture == null) {
+      closeQuietly(texture);
+      return null;
+    }
+    setFilter(texture, false, false);
+    Object textureId = identifier("x-client", "skins/" + safeId(id) + "-" + nextTextureSerial());
+    if (textureId == null) {
+      closeQuietly(texture);
+      return null;
+    }
+    for (Method method : methods(textureManager.getClass())) {
+      if (method.getParameterCount() != 2) {
+        continue;
+      }
+      Class<?>[] types = method.getParameterTypes();
+      if (!types[0].isInstance(textureId) || !types[1].isInstance(texture)) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        method.invoke(textureManager, textureId, texture);
+        return textureId;
+      } catch (Throwable ignored) {
+        // Try the next texture registration method.
+      }
+    }
+    closeQuietly(texture);
+    return null;
+  }
+
+  private static Object readNativeImage(byte[] bytes) {
+    Class<?> nativeImageClass = classForNames(
+        "com.mojang.blaze3d.platform.NativeImage",
+        "net.minecraft.client.texture.NativeImage",
+        "net.minecraft.class_1011");
+    if (nativeImageClass == null) {
+      return null;
+    }
+    for (Method method : methods(nativeImageClass)) {
+      if (!Modifier.isStatic(method.getModifiers())
+          || !nativeImageClass.isAssignableFrom(method.getReturnType())
+          || method.getParameterCount() != 1) {
+        continue;
+      }
+      Class<?> type = method.getParameterTypes()[0];
+      try {
+        method.setAccessible(true);
+        if (InputStream.class.isAssignableFrom(type)) {
+          return method.invoke(null, new ByteArrayInputStream(bytes));
+        }
+        if (type == byte[].class) {
+          return method.invoke(null, (Object) bytes);
+        }
+      } catch (Throwable ignored) {
+        // Try the next NativeImage reader.
+      }
+    }
+    return null;
+  }
+
+  private static Object dynamicTexture(Object nativeImage, String name) {
+    Class<?> dynamicTextureClass = classForNames(
+        "net.minecraft.client.renderer.texture.DynamicTexture",
+        "net.minecraft.client.texture.NativeImageBackedTexture",
+        "net.minecraft.class_1043");
+    if (dynamicTextureClass == null || nativeImage == null) {
+      return null;
+    }
+    String label = safeLabel(name);
+    for (Constructor<?> constructor : dynamicTextureClass.getDeclaredConstructors()) {
+      Class<?>[] types = constructor.getParameterTypes();
+      try {
+        constructor.setAccessible(true);
+        if (types.length == 2 && Supplier.class.isAssignableFrom(types[0]) && types[1].isInstance(nativeImage)) {
+          return constructor.newInstance((Supplier<String>) () -> label, nativeImage);
+        }
+        if (types.length == 2 && String.class.equals(types[0]) && types[1].isInstance(nativeImage)) {
+          return constructor.newInstance(label, nativeImage);
+        }
+        if (types.length == 1 && types[0].isInstance(nativeImage)) {
+          return constructor.newInstance(nativeImage);
+        }
+      } catch (Throwable ignored) {
+        // Try the next DynamicTexture constructor.
+      }
+    }
+    return null;
+  }
+
+  private static Object resourceTexture(Object textureId) {
+    Class<?> resourceTextureClass = classForNames(
+        "net.minecraft.core.ClientAsset$ResourceTexture",
+        "net.minecraft.client.resources.PlayerSkin$Texture",
+        "net.minecraft.class_12079$class_10726");
+    if (resourceTextureClass == null || textureId == null) {
+      return null;
+    }
+    // Minecraft 26.2's one-argument ResourceTexture constructor rewrites the
+    // render path. Dynamic textures are already registered under textureId,
+    // so the asset id and the texture path must both remain that exact id.
+    for (Constructor<?> constructor : resourceTextureClass.getDeclaredConstructors()) {
+      Class<?>[] types = constructor.getParameterTypes();
+      try {
+        constructor.setAccessible(true);
+        if (types.length == 2 && types[0].isInstance(textureId) && types[1].isInstance(textureId)) {
+          return constructor.newInstance(textureId, textureId);
+        }
+      } catch (Throwable ignored) {
+        // Try the next ResourceTexture constructor.
+      }
+    }
+    for (Constructor<?> constructor : resourceTextureClass.getDeclaredConstructors()) {
+      Class<?>[] types = constructor.getParameterTypes();
+      try {
+        constructor.setAccessible(true);
+        if (types.length == 1 && types[0].isInstance(textureId)) {
+          return constructor.newInstance(textureId);
+        }
+      } catch (Throwable ignored) {
+        // Older versions only expose the one-argument form.
+      }
+    }
+    return null;
+  }
+
+  private static Object modelType(String model) {
+    boolean slim = "slim".equalsIgnoreCase(String.valueOf(model));
+    Class<?> modelClass = classForNames(
+        "net.minecraft.world.entity.player.PlayerModelType",
+        "net.minecraft.client.util.SkinTextures$Model",
+        "net.minecraft.class_7920");
+    if (modelClass == null) {
+      return null;
+    }
+    Object named = staticField(modelClass, slim
+        ? new String[] { "SLIM", "field_41122", "a" }
+        : new String[] { "WIDE", "CLASSIC", "field_41123", "b" });
+    if (named != null) {
+      return named;
+    }
+    Object[] constants = modelClass.getEnumConstants();
+    if (constants != null && constants.length > 0) {
+      for (Object constant : constants) {
+        String value = String.valueOf(invokeNoArgs(constant, "getSerializedName", "asString", "method_15434", "c"));
+        String text = (constant + " " + value).toLowerCase(Locale.ROOT);
+        if (slim && text.contains("slim")) {
+          return constant;
+        }
+        if (!slim && (text.contains("wide") || text.contains("classic") || text.contains("default"))) {
+          return constant;
+        }
+      }
+      return constants[Math.min(slim ? 0 : 1, constants.length - 1)];
+    }
+    return firstStaticValue(modelClass);
+  }
+
+  private static Object createPlayerSkin(Object bodyTexture, Object capeTexture, Object customElytraTexture,
+      Object originalElytraTexture, Object modelType, boolean useAsElytra) {
+    Class<?> playerSkinClass = classForNames(
+        "net.minecraft.world.entity.player.PlayerSkin",
+        "net.minecraft.client.util.SkinTextures",
+        "net.minecraft.class_8685");
+    if (playerSkinClass == null || bodyTexture == null || modelType == null) {
+      return null;
+    }
+    for (Method method : methods(playerSkinClass)) {
+      Class<?>[] types = method.getParameterTypes();
+      if (!Modifier.isStatic(method.getModifiers())
+          || !playerSkinClass.isAssignableFrom(method.getReturnType())
+          || types.length != 4
+          || !types[0].isInstance(bodyTexture)
+          || !types[3].isInstance(modelType)) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        return method.invoke(null, bodyTexture, capeTexture,
+            useAsElytra ? customElytraTexture : originalElytraTexture, modelType);
+      } catch (Throwable ignored) {
+        // Try the next static PlayerSkin factory.
+      }
+    }
+    for (Constructor<?> constructor : playerSkinClass.getDeclaredConstructors()) {
+      Class<?>[] types = constructor.getParameterTypes();
+      if (types.length != 5
+          || !types[0].isInstance(bodyTexture)
+          || !types[3].isInstance(modelType)
+          || types[4] != Boolean.TYPE) {
+        continue;
+      }
+      try {
+        constructor.setAccessible(true);
+        return constructor.newInstance(bodyTexture, capeTexture,
+            useAsElytra ? customElytraTexture : originalElytraTexture, modelType, Boolean.FALSE);
+      } catch (Throwable ignored) {
+        // Try the next PlayerSkin constructor.
+      }
+    }
+    return null;
+  }
+
+  private static void patchLocalPlayerInfo(Object client, Object localPlayer, Object skin) {
+    Object info = playerInfo(localPlayer);
+    if (info == null) {
+      info = playerInfoFromConnection(client, uuidOf(localPlayer));
+    }
+    if (info == null) {
+      return;
+    }
+    if (patchedPlayerInfo != info) {
+      restorePlayerInfoSuppliers();
+      patchedPlayerInfo = info;
+    }
+    Supplier<Object> supplier = () -> skin;
+    for (Field field : fields(info.getClass())) {
+      if (!Supplier.class.isAssignableFrom(field.getType()) || Modifier.isStatic(field.getModifiers())) {
+        continue;
+      }
+      try {
+        field.setAccessible(true);
+        if (!originalPlayerInfoSuppliers.containsKey(field)) {
+          originalPlayerInfoSuppliers.put(field, field.get(info));
+        }
+        field.set(info, supplier);
+      } catch (Throwable ignored) {
+        // The mixin fallback still overrides the local rendered player skin.
+      }
+    }
+  }
+
+  private static void restorePlayerInfoSuppliers() {
+    Object info = patchedPlayerInfo;
+    if (info != null) {
+      for (Map.Entry<Field, Object> entry : originalPlayerInfoSuppliers.entrySet()) {
+        try {
+          entry.getKey().setAccessible(true);
+          entry.getKey().set(info, entry.getValue());
+        } catch (Throwable ignored) {
+          // The mixin fallback stops overriding as soon as currentSkin is cleared.
+        }
+      }
+    }
+    originalPlayerInfoSuppliers.clear();
+    patchedPlayerInfo = null;
+  }
+
+  private static Object playerInfo(Object player) {
+    Object info = invokeNoArgs(player, "getPlayerInfo", "method_3123", "h");
+    if (isClassName(info, "PlayerInfo", "class_640")) {
+      return info;
+    }
+    for (Method method : methods(player == null ? null : player.getClass())) {
+      if (method.getParameterCount() != 0 || !className(method.getReturnType()).endsWith("PlayerInfo") && !className(method.getReturnType()).endsWith("class_640")) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        info = method.invoke(player);
+        if (info != null) {
+          return info;
+        }
+      } catch (Throwable ignored) {
+        // Try the next player info getter.
+      }
+    }
+    return fieldByType(player, "PlayerInfo", "class_640");
+  }
+
+  private static Object playerInfoFromConnection(Object client, UUID uuid) {
+    if (uuid == null) {
+      return null;
+    }
+    Object connection = invokeNoArgs(client, "getConnection", "method_1562");
+    if (connection == null) {
+      connection = fieldValue(client, "connection", "field_1705");
+    }
+    if (connection == null) {
+      return null;
+    }
+    for (Method method : methods(connection.getClass())) {
+      if (method.getParameterCount() != 1 || !method.getParameterTypes()[0].isInstance(uuid)) {
+        continue;
+      }
+      if (!className(method.getReturnType()).endsWith("PlayerInfo") && !className(method.getReturnType()).endsWith("class_640")) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        Object info = method.invoke(connection, uuid);
+        if (info != null) {
+          return info;
+        }
+      } catch (Throwable ignored) {
+        // Try the next connection lookup.
+      }
+    }
+    return null;
+  }
+
+  private static Object localPlayer(Object client) {
+    Object player = fieldValue(client, "player", "field_1724");
+    if (player != null) {
+      return player;
+    }
+    return fieldByType(client, "LocalPlayer", "class_746");
+  }
+
+  private static UUID uuidOf(Object value) {
+    Object uuid = invokeNoArgs(value, "getUUID", "getUuid", "method_5667");
+    if (uuid instanceof UUID typed) {
+      return typed;
+    }
+    Object profile = invokeNoArgs(value, "getGameProfile", "method_7334");
+    uuid = invokeNoArgs(profile, "getId");
+    if (uuid instanceof UUID typed) {
+      return typed;
+    }
+    for (Field field : fields(value == null ? null : value.getClass())) {
+      if (field.getType() != UUID.class) {
+        continue;
+      }
+      try {
+        field.setAccessible(true);
+        Object fieldValue = field.get(value);
+        if (fieldValue instanceof UUID typed) {
+          return typed;
+        }
+      } catch (Throwable ignored) {
+        // Try the next UUID field.
+      }
+    }
+    return null;
+  }
+
+  private static Object textureManager(Object client) {
+    Object manager = invokeNoArgs(client, "getTextureManager", "method_1531");
+    if (manager != null) {
+      return manager;
+    }
+    for (Method method : methods(client == null ? null : client.getClass())) {
+      if (method.getParameterCount() != 0) {
+        continue;
+      }
+      String returnName = className(method.getReturnType());
+      if (!returnName.endsWith("TextureManager") && !returnName.endsWith("class_1060")) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        Object value = method.invoke(client);
+        if (value != null) {
+          return value;
+        }
+      } catch (Throwable ignored) {
+        // Try the next texture manager getter.
+      }
+    }
+    return null;
+  }
+
+  private static Object identifier(String namespace, String path) {
+    Class<?> identifierClass = classForNames(
+        "net.minecraft.resources.Identifier",
+        "net.minecraft.resources.ResourceLocation",
+        "net.minecraft.util.Identifier",
+        "net.minecraft.class_2960");
+    if (identifierClass == null) {
+      return null;
+    }
+    for (String methodName : new String[] { "fromNamespaceAndPath", "tryBuild", "of", "method_60655", "method_60654" }) {
+      try {
+        Method method = identifierClass.getMethod(methodName, String.class, String.class);
+        Object value = method.invoke(null, namespace, path);
+        if (value != null) {
+          return value;
+        }
+      } catch (Throwable ignored) {
+        // Try the next known Identifier factory.
+      }
+    }
+    for (Method method : methods(identifierClass)) {
+      if (!Modifier.isStatic(method.getModifiers())
+          || !identifierClass.isAssignableFrom(method.getReturnType())
+          || method.getParameterCount() != 2
+          || method.getParameterTypes()[0] != String.class
+          || method.getParameterTypes()[1] != String.class) {
+        continue;
+      }
+      try {
+        method.setAccessible(true);
+        Object value = method.invoke(null, namespace, path);
+        if (value != null) {
+          return value;
+        }
+      } catch (Throwable ignored) {
+        // Try the next Identifier factory.
+      }
+    }
+    try {
+      Constructor<?> constructor = identifierClass.getDeclaredConstructor(String.class, String.class);
+      constructor.setAccessible(true);
+      return constructor.newInstance(namespace, path);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static Object minecraftClient() {
+    Object official = staticInvoke("net.minecraft.client.Minecraft", "getInstance");
+    return official != null ? official : staticInvoke("net.minecraft.class_310", "method_1551");
+  }
+
+  private static Object staticInvoke(String className, String methodName) {
+    try {
+      Class<?> type = Class.forName(className);
+      Method method = type.getMethod(methodName);
+      return method.invoke(null);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static void setFilter(Object texture, boolean blur, boolean mipmap) {
+    for (String name : new String[] { "setFilter", "setBlurMipmap", "method_4524", "method_4525" }) {
+      for (Class<?> type = texture.getClass(); type != null; type = type.getSuperclass()) {
+        try {
+          Method method = type.getDeclaredMethod(name, Boolean.TYPE, Boolean.TYPE);
+          method.setAccessible(true);
+          method.invoke(texture, Boolean.valueOf(blur), Boolean.valueOf(mipmap));
+          return;
+        } catch (Throwable ignored) {
+          // Try the superclass or next mapping name.
+        }
+      }
+    }
+  }
+
+  private static Object invokeNoArgs(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+        try {
+          Method method = type.getDeclaredMethod(name);
+          method.setAccessible(true);
+          return method.invoke(target);
+        } catch (Throwable ignored) {
+          // Try the next class or method name.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object fieldValue(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+        try {
+          Field field = type.getDeclaredField(name);
+          field.setAccessible(true);
+          return field.get(target);
+        } catch (Throwable ignored) {
+          // Try the next class or field name.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object fieldByType(Object target, String... typeSuffixes) {
+    if (target == null) {
+      return null;
+    }
+    for (Field field : fields(target.getClass())) {
+      if (!hasClassName(field.getType(), typeSuffixes)) {
+        continue;
+      }
+      try {
+        field.setAccessible(true);
+        Object value = field.get(target);
+        if (value != null) {
+          return value;
+        }
+      } catch (Throwable ignored) {
+        // Try the next field.
+      }
+    }
+    return null;
+  }
+
+  private static Object staticField(Class<?> type, String... names) {
+    for (String name : names) {
+      for (Field field : fields(type)) {
+        if (!field.getName().equals(name) || !Modifier.isStatic(field.getModifiers())) {
+          continue;
+        }
+        try {
+          field.setAccessible(true);
+          return field.get(null);
+        } catch (Throwable ignored) {
+          // Try the next field.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object firstStaticValue(Class<?> type) {
+    for (Field field : fields(type)) {
+      if (!Modifier.isStatic(field.getModifiers()) || !type.isAssignableFrom(field.getType())) {
+        continue;
+      }
+      try {
+        field.setAccessible(true);
+        Object value = field.get(null);
+        if (value != null) {
+          return value;
+        }
+      } catch (Throwable ignored) {
+        // Try the next field.
+      }
+    }
+    return null;
+  }
+
+  private static Class<?> classForNames(String... names) {
+    for (String name : names) {
+      Class<?> direct = directClass(name);
+      if (direct != null) {
+        return direct;
+      }
+      for (String namespace : new String[] { "named", "intermediary" }) {
+        String mapped = mappedClassName(namespace, name);
+        if (mapped == null || mapped.equals(name)) {
+          continue;
+        }
+        Class<?> mappedClass = directClass(mapped);
+        if (mappedClass != null) {
+          return mappedClass;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Class<?> directClass(String name) {
+    try {
+      return Class.forName(name);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static String mappedClassName(String namespace, String name) {
+    try {
+      Class<?> loaderClass = Class.forName("net.fabricmc.loader.api.FabricLoader");
+      Object loader = loaderClass.getMethod("getInstance").invoke(null);
+      Object resolver = loaderClass.getMethod("getMappingResolver").invoke(loader);
+      return (String) resolver.getClass().getMethod("mapClassName", String.class, String.class).invoke(resolver, namespace, name);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static Method[] methods(Class<?> type) {
+    if (type == null) {
+      return new Method[0];
+    }
+    Method[] publicMethods = type.getMethods();
+    Method[] declaredMethods = type.getDeclaredMethods();
+    Method[] combined = new Method[publicMethods.length + declaredMethods.length];
+    System.arraycopy(publicMethods, 0, combined, 0, publicMethods.length);
+    System.arraycopy(declaredMethods, 0, combined, publicMethods.length, declaredMethods.length);
+    return combined;
+  }
+
+  private static Field[] fields(Class<?> type) {
+    if (type == null) {
+      return new Field[0];
+    }
+    int count = 0;
+    for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+      count += current.getDeclaredFields().length;
+    }
+    Field[] result = new Field[count];
+    int index = 0;
+    for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+      Field[] currentFields = current.getDeclaredFields();
+      System.arraycopy(currentFields, 0, result, index, currentFields.length);
+      index += currentFields.length;
+    }
+    return result;
+  }
+
+  private static boolean isClassName(Object value, String... suffixes) {
+    return value != null && hasClassName(value.getClass(), suffixes);
+  }
+
+  private static boolean hasClassName(Class<?> type, String... suffixes) {
+    String className = className(type);
+    for (String suffix : suffixes) {
+      if (className.endsWith(suffix)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String className(Class<?> type) {
+    return type == null ? "" : type.getName();
+  }
+
+  private static String safeId(String value) {
+    String safe = String.valueOf(value == null ? "" : value).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9/._-]", "_");
+    return safe.isBlank() ? "skin" : safe;
+  }
+
+  private static String safeLabel(String value) {
+    String safe = String.valueOf(value == null ? "" : value).trim();
+    return safe.isEmpty() ? "X Launcher Skin" : safe;
+  }
+
+  private static synchronized long nextTextureSerial() {
+    textureSerial += 1L;
+    return textureSerial;
+  }
+
+  private static void closeQuietly(Object value) {
+    try {
+      if (value instanceof AutoCloseable closeable) {
+        closeable.close();
+      }
+    } catch (Throwable ignored) {
+      // Best-effort cleanup.
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/XClientTutorialState.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+final class XClientTutorialState {
+  private static boolean loaded;
+  private static boolean completed;
+
+  private XClientTutorialState() {
+  }
+
+  static boolean shouldShow() {
+    load();
+    return !completed;
+  }
+
+  static void markCompleted() {
+    loaded = true;
+    completed = true;
+    save();
+  }
+
+  static void reset() {
+    loaded = true;
+    completed = false;
+    save();
+  }
+
+  private static void load() {
+    if (loaded) {
+      return;
+    }
+    loaded = true;
+    Path path = statePath();
+    if (!Files.exists(path)) {
+      completed = false;
+      return;
+    }
+    try {
+      String json = Files.readString(path, StandardCharsets.UTF_8);
+      completed = json.contains("\"completed\"") && json.contains("true");
+    } catch (IOException | RuntimeException ignored) {
+      completed = false;
+    }
+  }
+
+  private static void save() {
+    Path path = statePath();
+    try {
+      Files.createDirectories(path.getParent());
+      Files.writeString(path, "{\n  \"completed\": " + completed + "\n}\n", StandardCharsets.UTF_8);
+    } catch (IOException ignored) {
+      // Tutorial persistence is optional.
+    }
+  }
+
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) {
+      appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    }
+    return Path.of(appData, ".minecraft-launcher", "x-client-tutorial.json");
+  }
+}
+`,
+  'dev/xlauncher/client/CrosshairSettings.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class CrosshairSettings {
+  static final int SIZE = 9;
+  static final int MIN_SCALE = 1;
+  static final int MAX_SCALE = 5;
+  private static final int DEFAULT_SCALE = 3;
+  private static final int SIZE_VERSION = 2;
+  private static final Pattern TEMPLATE_PATTERN = Pattern.compile("\"template\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern COLOR_PATTERN = Pattern.compile("\"color\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern TARGET_COLOR_PATTERN = Pattern.compile("\"targetColor\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern TARGET_ALERT_PATTERN = Pattern.compile("\"targetAlert\"\\s*:\\s*(true|false)");
+  private static final Pattern SCALE_PATTERN = Pattern.compile("\"scale\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern SIZE_VERSION_PATTERN = Pattern.compile("\"sizeVersion\"\\s*:\\s*(\\d+)");
+  private static final Pattern PIXELS_PATTERN = Pattern.compile("\"pixels\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL);
+  private static final Pattern STRING_PATTERN = Pattern.compile("\"([^\"]*)\"");
+  private static final int[] COLORS = {
+      0xFFFFFF, 0x0000FF, 0x00FF00, 0xFF0000, 0xFFFF00, 0x00FFFF, 0xFF00FF
+  };
+  private static final Template[] TEMPLATES = {
+      new Template("Classic Gap", new String[] {
+          "....#....", "....#....", ".........", ".........", "##.....##", ".........", ".........", "....#....", "....#...."
+      }),
+      new Template("Dot", new String[] {
+          ".........", ".........", ".........", ".........", "....#....", ".........", ".........", ".........", "........."
+      }),
+      new Template("Plus", new String[] {
+          ".........", ".........", "....#....", "....#....", "..#####..", "....#....", "....#....", ".........", "........."
+      }),
+      new Template("Small Plus", new String[] {
+          ".........", ".........", ".........", "....#....", "...###...", "....#....", ".........", ".........", "........."
+      }),
+      new Template("Side Gap", new String[] {
+          ".........", "....#....", "....#....", ".........", ".##...##.", ".........", "....#....", "....#....", "........."
+      }),
+      new Template("Box", new String[] {
+          ".........", ".........", "..#####..", "..#...#..", "..#.#.#..", "..#...#..", "..#####..", ".........", "........."
+      }),
+      new Template("Corners", new String[] {
+          "##.....##", "#.......#", ".........", ".........", "....#....", ".........", ".........", "#.......#", "##.....##"
+      }),
+      new Template("Circle", new String[] {
+          ".........", "...###...", "..#...#..", ".#.....#.", ".#..#..#.", ".#.....#.", "..#...#..", "...###...", "........."
+      }),
+      new Template("Diamond", new String[] {
+          ".........", "....#....", "...#.#...", "..#...#..", ".#..#..#.", "..#...#..", "...#.#...", "....#....", "........."
+      }),
+      new Template("Brackets", new String[] {
+          ".........", ".........", "..#...#..", "..#...#..", "##.....##", "..#...#..", "..#...#..", ".........", "........."
+      })
+  };
+  private static final boolean[] pixels = new boolean[SIZE * SIZE];
+  private static boolean loaded;
+  private static int templateIndex;
+  private static int colorIndex = 1;
+  private static int targetColorIndex = 3;
+  private static int scale = DEFAULT_SCALE;
+  private static boolean targetAlert = true;
+
+  private CrosshairSettings() {
+  }
+
+  static void load() {
+    if (loaded) {
+      return;
+    }
+    loaded = true;
+    applyTemplate(0, false);
+    Path path = statePath();
+    if (!Files.exists(path)) {
+      return;
+    }
+    try {
+      String json = Files.readString(path, StandardCharsets.UTF_8);
+      templateIndex = clamp(readInt(json, TEMPLATE_PATTERN, templateIndex), 0, TEMPLATES.length - 1);
+      colorIndex = clamp(readInt(json, COLOR_PATTERN, colorIndex), 0, COLORS.length - 1);
+      targetColorIndex = clamp(readInt(json, TARGET_COLOR_PATTERN, targetColorIndex), 0, COLORS.length - 1);
+      int savedScale = readInt(json, SCALE_PATTERN, scale);
+      int sizeVersion = readInt(json, SIZE_VERSION_PATTERN, 1);
+      scale = sizeVersion >= SIZE_VERSION
+          ? clamp(savedScale, MIN_SCALE, MAX_SCALE)
+          : clamp(savedScale + 2, DEFAULT_SCALE, MAX_SCALE);
+      Matcher alertMatcher = TARGET_ALERT_PATTERN.matcher(json);
+      if (alertMatcher.find()) {
+        targetAlert = Boolean.parseBoolean(alertMatcher.group(1));
+      }
+      Matcher pixelsMatcher = PIXELS_PATTERN.matcher(json);
+      if (pixelsMatcher.find()) {
+        Matcher rowMatcher = STRING_PATTERN.matcher(pixelsMatcher.group(1));
+        int row = 0;
+        while (row < SIZE && rowMatcher.find()) {
+          String line = rowMatcher.group(1);
+          for (int column = 0; column < SIZE; column += 1) {
+            pixels[(row * SIZE) + column] = column < line.length() && line.charAt(column) == '#';
+          }
+          row += 1;
+        }
+      } else {
+        applyTemplate(templateIndex, false);
+      }
+    } catch (IOException | RuntimeException ignored) {
+      applyTemplate(0, false);
+    }
+  }
+
+  static boolean isOn(int x, int y) {
+    load();
+    return pixels[(y * SIZE) + x];
+  }
+
+  static void togglePixel(int x, int y) {
+    load();
+    if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) {
+      return;
+    }
+    pixels[(y * SIZE) + x] = !pixels[(y * SIZE) + x];
+    templateIndex = -1;
+    save();
+  }
+
+  static String templateName() {
+    load();
+    return templateIndex >= 0 && templateIndex < TEMPLATES.length ? TEMPLATES[templateIndex].name : "Custom";
+  }
+
+  static void nextTemplate() {
+    load();
+    int next = templateIndex < 0 ? 0 : (templateIndex + 1) % TEMPLATES.length;
+    applyTemplate(next, true);
+  }
+
+  static void nextColor() {
+    load();
+    colorIndex = (colorIndex + 1) % COLORS.length;
+    save();
+  }
+
+  static void nextTargetColor() {
+    load();
+    targetColorIndex = (targetColorIndex + 1) % COLORS.length;
+    save();
+  }
+
+  static void toggleTargetAlert() {
+    load();
+    targetAlert = !targetAlert;
+    save();
+  }
+
+  static boolean targetAlert() {
+    load();
+    return targetAlert;
+  }
+
+  static int scale() {
+    load();
+    return scale;
+  }
+
+  static void setScale(int value) {
+    load();
+    scale = clamp(value, MIN_SCALE, MAX_SCALE);
+    save();
+  }
+
+  static int scaleNumerator() {
+    load();
+    return scale <= 3 ? scale : (scale - 2) * 3;
+  }
+
+  static int pixelSize() {
+    load();
+    return scale <= 3 ? 1 : scale - 2;
+  }
+
+  static String scaleLabel() {
+    load();
+    return switch (scale) {
+      case 1 -> "1/3x";
+      case 2 -> "2/3x";
+      case 4 -> "2x";
+      case 5 -> "3x";
+      default -> "1x";
+    };
+  }
+
+  static int normalColor() {
+    load();
+    return XClientColorModes.resolve("crosshair.main", COLORS[colorIndex]);
+  }
+
+  static int targetColor() {
+    load();
+    return XClientColorModes.resolve("crosshair.target", COLORS[targetColorIndex]);
+  }
+
+  static int templateCount() {
+    return TEMPLATES.length;
+  }
+
+  private static void applyTemplate(int index, boolean persist) {
+    templateIndex = clamp(index, 0, TEMPLATES.length - 1);
+    String[] rows = TEMPLATES[templateIndex].rows;
+    for (int y = 0; y < SIZE; y += 1) {
+      for (int x = 0; x < SIZE; x += 1) {
+        pixels[(y * SIZE) + x] = rows[y].charAt(x) == '#';
+      }
+    }
+    if (persist) {
+      save();
+    }
+  }
+
+  private static void save() {
+    Path path = statePath();
+    try {
+      Files.createDirectories(path.getParent());
+      StringBuilder rows = new StringBuilder();
+      for (int y = 0; y < SIZE; y += 1) {
+        if (y > 0) {
+          rows.append(", ");
+        }
+        rows.append('"');
+        for (int x = 0; x < SIZE; x += 1) {
+          rows.append(pixels[(y * SIZE) + x] ? '#' : '.');
+        }
+        rows.append('"');
+      }
+      Files.writeString(path,
+          "{\n  \"template\": " + templateIndex
+              + ",\n  \"color\": " + colorIndex
+              + ",\n  \"targetColor\": " + targetColorIndex
+              + ",\n  \"targetAlert\": " + targetAlert
+              + ",\n  \"sizeVersion\": " + SIZE_VERSION
+              + ",\n  \"scale\": " + scale
+              + ",\n  \"pixels\": [" + rows + "]\n}\n",
+          StandardCharsets.UTF_8);
+    } catch (IOException ignored) {
+      // Crosshair persistence is optional.
+    }
+  }
+
+  private static int readInt(String json, Pattern pattern, int fallback) {
+    Matcher matcher = pattern.matcher(json);
+    return matcher.find() ? Integer.parseInt(matcher.group(1)) : fallback;
+  }
+
+  private static int clamp(int value, int min, int max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) {
+      appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    }
+    return Path.of(appData, ".minecraft-launcher", "x-client-crosshair.json");
+  }
+
+  private static final class Template {
+    final String name;
+    final String[] rows;
+
+    Template(String name, String[] rows) {
+      this.name = name;
+      this.rows = rows;
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/SoundXraySettings.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+final class SoundXraySettings {
+  private static final String[] KEYS = { "dispensers", "droppers", "pistons", "containers", "tracer" };
+  private static final boolean[] DEFAULTS = { true, true, true, true, false };
+  private static final boolean[] enabled = DEFAULTS.clone();
+  private static boolean loaded;
+  private static int rangeChunks = 4;
+  private SoundXraySettings() {}
+  static synchronized boolean enabled(int index) { load(); return index >= 0 && index < enabled.length && enabled[index]; }
+  static synchronized void toggle(int index) { load(); if (index >= 0 && index < enabled.length) { enabled[index] = !enabled[index]; save(); } }
+  static synchronized int rangeChunks() { load(); return Math.max(1, rangeChunks); }
+  static synchronized void setRangeChunks(int value) { load(); int next = Math.max(1, value); if (rangeChunks != next) { rangeChunks = next; save(); } }
+  private static void load() {
+    if (loaded) return;
+    loaded = true;
+    Properties values = new Properties();
+    try { Path path = statePath(); if (Files.isRegularFile(path)) try (InputStream input = Files.newInputStream(path)) { values.load(input); } } catch (IOException | RuntimeException ignored) {}
+    try { rangeChunks = Math.max(1, Integer.parseInt(values.getProperty("rangeChunks", "4"))); } catch (NumberFormatException ignored) { rangeChunks = 4; }
+    for (int i = 0; i < KEYS.length; i++) enabled[i] = Boolean.parseBoolean(values.getProperty(KEYS[i], Boolean.toString(DEFAULTS[i])));
+  }
+  private static void save() {
+    Properties values = new Properties();
+    values.setProperty("rangeChunks", Integer.toString(rangeChunks));
+    for (int i = 0; i < KEYS.length; i++) values.setProperty(KEYS[i], Boolean.toString(enabled[i]));
+    try { Path path = statePath(); Files.createDirectories(path.getParent()); try (OutputStream output = Files.newOutputStream(path)) { values.store(output, "X Launcher Sound X-Ray settings"); } } catch (IOException | RuntimeException ignored) {}
+  }
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    return Path.of(appData, ".minecraft-launcher", "x-client-sound-xray.properties");
+  }
+}
+`,
+  'dev/xlauncher/client/XraySettings.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+final class XraySettings {
+  static final String[] ORE_IDS = { "coal", "copper", "gold", "iron", "redstone", "diamond", "emerald", "netherite", "lapis", "quartz", "deepslate_coal", "deepslate_copper", "deepslate_gold", "deepslate_iron", "deepslate_redstone", "deepslate_diamond", "deepslate_emerald", "deepslate_lapis" };
+  static final String[] ORE_LABELS = { "Coal", "Copper", "Gold", "Iron", "Redstone", "Diamond", "Emerald", "Netherite", "Lapis", "Quartz", "Deepslate Coal", "Deepslate Copper", "Deepslate Gold", "Deepslate Iron", "Deepslate Redstone", "Deepslate Diamond", "Deepslate Emerald", "Deepslate Lapis" };
+  static final int[] ORE_COLORS = { 0xFF42474D, 0xFFC87549, 0xFFFFC928, 0xFFD8D1BF, 0xFFFF3030, 0xFF20E8FF, 0xFF22D66F, 0xFF6B5148, 0xFF345CFF, 0xFFFFF3DF, 0xFF42474D, 0xFFC87549, 0xFFFFC928, 0xFFD8D1BF, 0xFFFF3030, 0xFF20E8FF, 0xFF22D66F, 0xFF345CFF };
+  private static final boolean[] ores = { false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, true, false, false };
+  static boolean deepslate(int index) { return index >= 10 && index < ORE_IDS.length; }
+  static int baseOre(int index) { return deepslate(index) ? (index == 17 ? 8 : index - 10) : index; }
+  static final int STORAGE_COLOR = 0xFFFF9418;
+  static final int ENDER_CHEST_COLOR = 0xFFFF3030;
+  static final int HOPPER_COLOR = 0xFFFF69B4;
+  static final int SPAWNER_COLOR = 0xFFB45CFF;
+  private static boolean storage = true;
+  private static boolean redstone;
+  private static boolean enderChests;
+  private static boolean spawners;
+  private static boolean players;
+  private static boolean tracer;
+  private static int rangeChunks = 1;
+  private static int revision;
+  private static boolean loaded;
+
+  private XraySettings() {}
+
+  static synchronized int rangeChunks() { load(); return Math.max(1, rangeChunks); }
+  static synchronized void setRangeChunks(int value) { load(); int next = Math.max(1, value); if (rangeChunks != next) { rangeChunks = next; revision++; save(); } }
+  static synchronized int revision() { load(); return revision; }
+  static synchronized boolean ore(int index) { load(); return index >= 0 && index < ores.length && ores[index]; }
+  static synchronized boolean[] oresSnapshot() { load(); return ores.clone(); }
+  static synchronized void toggleOre(int index) { load(); if (index >= 0 && index < ores.length) { ores[index] = !ores[index]; revision++; save(); } }
+  static synchronized int scanMask() { load(); int mask = (storage ? 1 << 18 : 0) | (spawners ? 1 << 19 : 0) | (redstone ? 1 << 20 : 0) | (enderChests ? 1 << 21 : 0); for (int i = 0; i < ores.length; i++) if (ores[i]) mask |= 1 << i; return mask; }
+  static synchronized boolean redstone() { load(); return redstone; }
+  static synchronized boolean enderChests() { load(); return enderChests; }
+  static synchronized void toggleRedstone() { load(); redstone = !redstone; revision++; save(); }
+  static synchronized void toggleEnderChests() { load(); enderChests = !enderChests; revision++; save(); }
+  static synchronized boolean storage() { load(); return storage; }
+  static synchronized boolean spawners() { load(); return spawners; }
+  static synchronized boolean players() { load(); return players; }
+  static synchronized boolean tracer() { load(); return tracer; }
+  static synchronized void toggleTracer() { load(); tracer = !tracer; revision++; save(); }
+  static synchronized void togglePlayers() { load(); players = !players; revision++; save(); }
+  static synchronized void toggleStorage() { load(); storage = !storage; revision++; save(); }
+  static synchronized void toggleSpawners() { load(); spawners = !spawners; revision++; save(); }
+
+  private static void load() {
+    if (loaded) return;
+    loaded = true;
+    Properties values = new Properties();
+    try {
+      Path path = statePath();
+      if (Files.isRegularFile(path)) try (InputStream input = Files.newInputStream(path)) { values.load(input); }
+    } catch (IOException | RuntimeException ignored) {}
+    rangeChunks = parseInt(values.getProperty("rangeChunks"), 1);
+    for (int i = 0; i < ores.length; i++) ores[i] = Boolean.parseBoolean(values.getProperty("ore." + ORE_IDS[i], values.getProperty("ore." + ORE_IDS[baseOre(i)], Boolean.toString(ores[i]))));
+    // Accept the former "chests" key once so existing users keep their choice.
+    storage = Boolean.parseBoolean(values.getProperty("storage", values.getProperty("chests", "true")));
+    redstone = Boolean.parseBoolean(values.getProperty("redstone", "false"));
+    enderChests = Boolean.parseBoolean(values.getProperty("enderChests", "false"));
+    spawners = Boolean.parseBoolean(values.getProperty("spawners", "false"));
+    players = Boolean.parseBoolean(values.getProperty("players", "false"));
+    tracer = Boolean.parseBoolean(values.getProperty("tracer", "false"));
+  }
+
+  private static void save() {
+    Properties values = new Properties();
+    values.setProperty("rangeChunks", Integer.toString(rangeChunks));
+    for (int i = 0; i < ores.length; i++) values.setProperty("ore." + ORE_IDS[i], Boolean.toString(ores[i]));
+    values.setProperty("storage", Boolean.toString(storage));
+    values.setProperty("redstone", Boolean.toString(redstone));
+    values.setProperty("enderChests", Boolean.toString(enderChests));
+    values.setProperty("spawners", Boolean.toString(spawners));
+    values.setProperty("players", Boolean.toString(players));
+    values.setProperty("tracer", Boolean.toString(tracer));
+    try {
+      Path path = statePath();
+      Files.createDirectories(path.getParent());
+      try (OutputStream output = Files.newOutputStream(path)) { values.store(output, "X Launcher Xray settings"); }
+    } catch (IOException | RuntimeException ignored) {}
+  }
+
+  private static int parseInt(String value, int fallback) { try { return Integer.parseInt(String.valueOf(value)); } catch (NumberFormatException ignored) { return fallback; } }
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    return Path.of(appData, ".minecraft-launcher", "x-client-xray.properties");
+  }
+}
+`,
+  'dev/xlauncher/client/GrowSettings.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+/** Persistent, owner-only options for the Grow scanner. */
+final class GrowSettings {
+  static final int LARGE_AMETHYST = 1;
+  static final int CHUNK_OUTLINE = 16;
+  static final int RANGE_CHUNKS = 4;
+  static final int LARGE_AMETHYST_COLOR = 0xFFC77DFF;
+  private static boolean largeAmethyst = true;
+  private static boolean chunkOutline = true;
+  private static boolean loaded;
+
+  private GrowSettings() {}
+
+  static synchronized boolean largeAmethyst() { load(); return largeAmethyst; }
+  static synchronized boolean chunkOutline() { load(); return chunkOutline; }
+  static synchronized int scanMask() {
+    load();
+    return (largeAmethyst ? LARGE_AMETHYST : 0) | (chunkOutline ? CHUNK_OUTLINE : 0);
+  }
+
+  static synchronized void toggle(int type) {
+    if (!OwnerAccess.canOpenAdminMenu()) return;
+    load();
+    if (type == LARGE_AMETHYST) largeAmethyst = !largeAmethyst;
+    else if (type == CHUNK_OUTLINE) chunkOutline = !chunkOutline;
+    else return;
+    save();
+  }
+
+  private static void load() {
+    if (loaded) return;
+    loaded = true;
+    Properties values = new Properties();
+    try {
+      Path path = statePath();
+      if (Files.isRegularFile(path)) try (InputStream input = Files.newInputStream(path)) { values.load(input); }
+    } catch (IOException | RuntimeException ignored) {}
+    largeAmethyst = Boolean.parseBoolean(values.getProperty("largeAmethyst", "true"));
+    chunkOutline = Boolean.parseBoolean(values.getProperty("chunkOutline", "true"));
+  }
+
+  private static void save() {
+    if (!OwnerAccess.canOpenAdminMenu()) return;
+    Properties values = new Properties();
+    values.setProperty("largeAmethyst", Boolean.toString(largeAmethyst));
+    values.setProperty("chunkOutline", Boolean.toString(chunkOutline));
+    try {
+      Path path = statePath();
+      Files.createDirectories(path.getParent());
+      try (OutputStream output = Files.newOutputStream(path)) { values.store(output, "X Launcher Grow settings"); }
+    } catch (IOException | RuntimeException ignored) {}
+  }
+
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    return Path.of(appData, ".minecraft-launcher", "x-client-grow.properties");
+  }
+}
+`,
+  'dev/xlauncher/client/TrajectoryPreview.java': String.raw`
+package dev.xlauncher.client;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+final class TrajectoryPreview {
+  private static final long CACHE_MS = 25L;
+  private static final long ENTITY_CACHE_MS = 85L;
+  private static final int MAX_STEPS = 120;
+  private static final int STYLE_SHOOT_FROM_ROTATION = 0;
+  private static final int STYLE_FISHING_ROD = 1;
+  private static volatile boolean registered;
+  private static volatile boolean worldHookAvailable;
+  private static volatile long cachedAtMs;
+  private static volatile Object cachedClient;
+  private static volatile Trajectory cachedTrajectory;
+  private static volatile Object cachedEntityLevel;
+  private static volatile long cachedEntitiesAtMs;
+  private static volatile List<Object> cachedEntityCandidates;
+  private static volatile Class<?> cachedEntityMethodOwner;
+  private static volatile Method cachedEntityCollectionMethod;
+  private static volatile boolean entityMethodScanDone;
+
+  private TrajectoryPreview() {
+  }
+
+  static void register() {
+    if (registered) {
+      return;
+    }
+    registered = true;
+    boolean modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "COLLECT_SUBMITS");
+    if (!modern) modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "BEFORE_GIZMOS");
+    if (!modern) modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "AFTER_SOLID_FEATURES");
+    worldHookAvailable = modern || registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents", "LAST");
+  }
+
+  static void drawWorldDirect(Object context) {
+    if (moduleEnabled()) {
+      drawWorld(new Object[] { context });
+    }
+  }
+
+  private static boolean registerRenderEvent(String className, String fieldName) {
+    try {
+      Object event = Class.forName(className).getField(fieldName).get(null);
+      Object invoker = event.getClass().getMethod("invoker").invoke(event);
+      Class<?> listenerType = listenerInterface(invoker);
+      if (listenerType == null) {
+        return false;
+      }
+      InvocationHandler handler = (proxy, method, args) -> {
+        if (method.getDeclaringClass() == Object.class) {
+          if ("toString".equals(method.getName())) {
+            return "X Launcher Trajectory Preview";
+          }
+          if ("hashCode".equals(method.getName())) {
+            return Integer.valueOf(System.identityHashCode(proxy));
+          }
+          if ("equals".equals(method.getName())) {
+            return Boolean.valueOf(args != null && args.length == 1 && proxy == args[0]);
+          }
+        }
+        if (moduleEnabled()) {
+          drawWorld(args);
+        }
+        return defaultValue(method.getReturnType());
+      };
+      Object listener = Proxy.newProxyInstance(listenerType.getClassLoader(), new Class<?>[] { listenerType }, handler);
+      event.getClass().getMethod("register", Object.class).invoke(event, listener);
+      return true;
+    } catch (Throwable ignored) {
+      return false;
+    }
+  }
+
+  private static Class<?> listenerInterface(Object invoker) {
+    if (invoker == null) {
+      return null;
+    }
+    for (Class<?> candidate : invoker.getClass().getInterfaces()) {
+      if (!candidate.getName().startsWith("java.")) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private static Object defaultValue(Class<?> type) {
+    if (type == null || type == Void.TYPE || !type.isPrimitive()) {
+      return null;
+    }
+    if (type == Boolean.TYPE) {
+      return Boolean.TRUE;
+    }
+    if (type == Integer.TYPE || type == Short.TYPE || type == Byte.TYPE || type == Character.TYPE) {
+      return Integer.valueOf(0);
+    }
+    if (type == Long.TYPE) {
+      return Long.valueOf(0L);
+    }
+    if (type == Float.TYPE) {
+      return Float.valueOf(0.0F);
+    }
+    if (type == Double.TYPE) {
+      return Double.valueOf(0.0D);
+    }
+    return null;
+  }
+
+  private static void drawWorld(Object[] eventArgs) {
+    Object client = minecraftClient();
+    if (client == null) {
+      return;
+    }
+    Trajectory trajectory = trajectory(client);
+    if (trajectory == null || trajectory.points.size() < 2) {
+      return;
+    }
+    AimInfo aim = aimInfo(client, trajectory);
+    Object collectorScope = openGizmoCollector(eventArgs, client);
+    if (collectorScope == null) {
+      return;
+    }
+    try {
+      if (trajectory != null && trajectory.points.size() >= 2) {
+        int rgb = LauncherTheme.accent();
+        int color = 0xF0000000 | (rgb & 0x00FFFFFF);
+        int glow = 0x65000000 | (rgb & 0x00FFFFFF);
+        for (int index = 1; index < trajectory.points.size(); index += 1) {
+          Point previous = trajectory.points.get(index - 1);
+          Point current = trajectory.points.get(index);
+          float width = index % 5 == 0 ? 4.5F : 3.25F;
+          emitLine(previous, current, glow, width + 5.0F);
+          if (!emitLine(previous, current, color, width)) {
+            return;
+          }
+        }
+        Point end = trajectory.points.get(trajectory.points.size() - 1);
+        emitPoint(end, trajectory.impact ? 0xFF000000 | (rgb & 0x00FFFFFF) : color, trajectory.impact ? 13.0F : 8.0F);
+        if (trajectory.hit != null) {
+          emitImpactBlock(trajectory.hit);
+        }
+      }
+      emitAimHighlight(aim);
+    } catch (Throwable ignored) {
+      // Missing gizmo support disables the world preview for this frame.
+    } finally {
+      closeQuietly(collectorScope);
+    }
+  }
+
+  private static Object openGizmoCollector(Object[] eventArgs, Object client) {
+    Object context = eventArgs != null && eventArgs.length > 0 ? eventArgs[0] : null;
+    Object levelRenderer = invokeAny(context, "levelRenderer");
+    if (levelRenderer == null) {
+      levelRenderer = getAnyField(client, "levelRenderer", "worldRenderer", "field_1769");
+    }
+    Object scope = invokeAny(levelRenderer, "collectPerFrameRenderThreadGizmos");
+    if (scope != null) {
+      return scope;
+    }
+    Object collector = getAnyField(levelRenderer, "collectedGizmos");
+    if (collector == null) {
+      return null;
+    }
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      for (Method method : gizmos.getMethods()) {
+        if (!"withCollector".equals(method.getName()) || method.getParameterCount() != 1 || !method.getParameterTypes()[0].isInstance(collector)) {
+          continue;
+        }
+        return method.invoke(null, collector);
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+    return null;
+  }
+
+  private static void closeQuietly(Object value) {
+    if (value == null) {
+      return;
+    }
+    try {
+      if (value instanceof AutoCloseable closeable) {
+        closeable.close();
+        return;
+      }
+      invokeAny(value, "close");
+    } catch (Throwable ignored) {
+      // Per-frame collector cleanup is best-effort.
+    }
+  }
+
+  private static boolean emitLine(Point from, Point to, int color, float width) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object start = vec3(from.x, from.y, from.z);
+      Object end = vec3(to.x, to.y, to.z);
+      if (start == null || end == null) {
+        return false;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"line".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        try {
+          if (types.length == 4 && types[0].isInstance(start) && types[1].isInstance(end)
+              && types[2] == Integer.TYPE && types[3] == Float.TYPE) {
+            applyGizmoProperties(method.invoke(null, start, end, Integer.valueOf(color), Float.valueOf(width)), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(start) && types[1].isInstance(end) && types[2] == Integer.TYPE) {
+            applyGizmoProperties(method.invoke(null, start, end, Integer.valueOf(color)), true);
+            return true;
+          }
+        } catch (Throwable ignored) {
+          // Try the next overload.
+        }
+      }
+    } catch (Throwable ignored) {
+      return false;
+    }
+    return false;
+  }
+
+  private static void emitPoint(Point point, int color, float size) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object position = vec3(point.x, point.y, point.z);
+      if (position == null) {
+        return;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"point".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        if (types.length == 3 && types[0].isInstance(position) && types[1] == Integer.TYPE && types[2] == Float.TYPE) {
+          applyGizmoProperties(method.invoke(null, position, Integer.valueOf(color), Float.valueOf(size)), true);
+          return;
+        }
+      }
+    } catch (Throwable ignored) {
+      // Impact point is optional.
+    }
+  }
+
+  private static void emitImpactBlock(BlockHit hit) {
+    if (hit == null) {
+      return;
+    }
+    int rgb = LauncherTheme.accent();
+    int stroke = 0xFF000000 | (rgb & 0x00FFFFFF);
+    int fill = 0xA8000000 | (rgb & 0x00FFFFFF);
+    int outerGlow = 0x42000000 | (rgb & 0x00FFFFFF);
+    emitCuboid(hit, stroke, 7.0F, outerGlow, 0.065F);
+    if (emitCuboid(hit, stroke, 5.0F, fill, 0.01F)) {
+      return;
+    }
+    double x1 = hit.blockX - 0.006D;
+    double y1 = hit.blockY - 0.006D;
+    double z1 = hit.blockZ - 0.006D;
+    double x2 = hit.blockX + 1.006D;
+    double y2 = hit.blockY + 1.006D;
+    double z2 = hit.blockZ + 1.006D;
+    emitLine(new Point(x1, y1, z1), new Point(x2, y1, z1), stroke, 5.0F);
+    emitLine(new Point(x2, y1, z1), new Point(x2, y1, z2), stroke, 5.0F);
+    emitLine(new Point(x2, y1, z2), new Point(x1, y1, z2), stroke, 5.0F);
+    emitLine(new Point(x1, y1, z2), new Point(x1, y1, z1), stroke, 5.0F);
+    emitLine(new Point(x1, y2, z1), new Point(x2, y2, z1), stroke, 5.0F);
+    emitLine(new Point(x2, y2, z1), new Point(x2, y2, z2), stroke, 5.0F);
+    emitLine(new Point(x2, y2, z2), new Point(x1, y2, z2), stroke, 5.0F);
+    emitLine(new Point(x1, y2, z2), new Point(x1, y2, z1), stroke, 5.0F);
+    emitLine(new Point(x1, y1, z1), new Point(x1, y2, z1), stroke, 5.0F);
+    emitLine(new Point(x2, y1, z1), new Point(x2, y2, z1), stroke, 5.0F);
+    emitLine(new Point(x2, y1, z2), new Point(x2, y2, z2), stroke, 5.0F);
+    emitLine(new Point(x1, y1, z2), new Point(x1, y2, z2), stroke, 5.0F);
+  }
+
+  private static void emitAimHighlight(AimInfo aim) {
+    if (aim == null) {
+      return;
+    }
+    if (aim.entity != null) {
+      emitEntityHighlight(aim.entity);
+    }
+  }
+
+  private static void emitEntityHighlight(Object entity) {
+    if (entity == null) {
+      return;
+    }
+    int rgb = LauncherTheme.accent();
+    int stroke = 0xFF000000 | (rgb & 0x00FFFFFF);
+    int fill = 0x8A000000 | (rgb & 0x00FFFFFF);
+    int outerGlow = 0x36000000 | (rgb & 0x00FFFFFF);
+    Object box = invokeAny(entity, "getBoundingBox", "method_5829");
+    boolean drewBox = false;
+    if (box != null) {
+      drewBox = emitAabb(box, stroke, 7.0F, outerGlow, true);
+      drewBox = emitAabb(box, stroke, 4.0F, fill, false) || drewBox;
+    }
+    if (drewBox) {
+      return;
+    }
+    double x = readDouble(entity, Double.NaN, "getX", "method_23317", "x");
+    double y = readDouble(entity, Double.NaN, "getY", "method_23318", "y");
+    double z = readDouble(entity, Double.NaN, "getZ", "method_23321", "z");
+    double height = readDouble(entity, 1.7D, "getBbHeight", "getHeight", "method_17682", "field_6013");
+    if (Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)) {
+      emitPoint(new Point(x, y + (Math.max(0.4D, height) * 0.5D), z), stroke, 18.0F);
+    }
+  }
+
+  private static boolean emitAabb(Object box, int stroke, float width, int fill, boolean corners) {
+    int throughWallStroke = 0x88000000 | (stroke & 0x00FFFFFF);
+    int throughWallFill = 0x24000000 | (fill & 0x00FFFFFF);
+    boolean throughWalls = emitAabbPass(box, throughWallStroke, width + 1.5F, throughWallFill, corners, true);
+    boolean visibleSurface = emitAabbPass(box, stroke, width, fill, corners, false);
+    return throughWalls || visibleSurface;
+  }
+
+  private static boolean emitAabbPass(Object box, int stroke, float width, int fill, boolean corners, boolean alwaysOnTop) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object style = gizmoStyle(stroke, width, fill);
+      if (box == null || style == null) {
+        return false;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"cuboid".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        try {
+          if (types.length == 2 && types[0].isInstance(box) && types[1].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, box, style), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(box) && types[1].isInstance(style) && types[2] == Boolean.TYPE) {
+            applyGizmoProperties(method.invoke(null, box, style, Boolean.valueOf(corners)), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(box) && types[1] == Float.TYPE && types[2].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, box, Float.valueOf(corners ? 0.035F : 0.01F), style), true);
+            return true;
+          }
+        } catch (Throwable ignored) {
+          // Try the next overload.
+        }
+      }
+    } catch (Throwable ignored) {
+      return false;
+    }
+    return false;
+  }
+
+  private static boolean emitCuboid(BlockHit hit, int stroke, float width, int fill, float inflate) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object pos = blockPos(hit.blockX, hit.blockY, hit.blockZ);
+      Object style = gizmoStyle(stroke, width, fill);
+      if (pos == null || style == null) {
+        return false;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"cuboid".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        try {
+          if (inflate <= 0.015F && types.length == 2 && types[0].isInstance(pos) && types[1].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, pos, style), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(pos) && types[1] == Float.TYPE && types[2].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, pos, Float.valueOf(inflate), style), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(pos) && types[1].isInstance(style) && types[2] == Boolean.TYPE) {
+            applyGizmoProperties(method.invoke(null, pos, style, Boolean.TRUE), true);
+            return true;
+          }
+        } catch (Throwable ignored) {
+          // Try the next overload.
+        }
+      }
+    } catch (Throwable ignored) {
+      return false;
+    }
+    return false;
+  }
+
+  private static Object gizmoStyle(int stroke, float width, int fill) {
+    try {
+      Class<?> style = Class.forName("net.minecraft.gizmos.GizmoStyle");
+      try {
+        return style.getMethod("strokeAndFill", Integer.TYPE, Float.TYPE, Integer.TYPE)
+            .invoke(null, Integer.valueOf(stroke), Float.valueOf(width), Integer.valueOf(fill));
+      } catch (Throwable ignored) {
+        // Fall through to stroke-only style.
+      }
+      try {
+        return style.getMethod("stroke", Integer.TYPE, Float.TYPE)
+            .invoke(null, Integer.valueOf(stroke), Float.valueOf(width));
+      } catch (Throwable ignored) {
+        return style.getMethod("stroke", Integer.TYPE).invoke(null, Integer.valueOf(stroke));
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static void applyGizmoProperties(Object properties, boolean alwaysOnTop) {
+    if (properties == null) {
+      return;
+    }
+    try {
+      if (alwaysOnTop) {
+        invokeAny(properties, "setAlwaysOnTop");
+      }
+      invokeIntArg(properties, 42, "persistForMillis");
+      invokeAny(properties, "fadeOut");
+    } catch (Throwable ignored) {
+      // Visual properties are optional across Minecraft builds.
+    }
+  }
+
+  private static Object vec3(double x, double y, double z) {
+    for (String className : new String[] { "net.minecraft.world.phys.Vec3", "net.minecraft.class_243" }) {
+      try {
+        Class<?> vec = Class.forName(className);
+        Constructor<?> constructor = vec.getConstructor(Double.TYPE, Double.TYPE, Double.TYPE);
+        return constructor.newInstance(Double.valueOf(x), Double.valueOf(y), Double.valueOf(z));
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return null;
+  }
+
+  private static Trajectory trajectory(Object client) {
+    long now = System.currentTimeMillis();
+    Trajectory cached = cachedTrajectory;
+    if (cached != null && cachedClient == client && now - cachedAtMs < CACHE_MS) {
+      return cached;
+    }
+    Trajectory next = computeTrajectory(client);
+    cachedClient = client;
+    cachedTrajectory = next;
+    cachedAtMs = now;
+    return next;
+  }
+
+  private static AimInfo aimInfo(Object client, Trajectory trajectory) {
+    if (trajectory == null || trajectory.entityHit == null || trajectory.entityHit.entity == null) {
+      return null;
+    }
+    return new AimInfo(targetLabel(trajectory.entityHit.entity), trajectory.entityHit.entity);
+  }
+
+  private static List<Object> worldEntityCandidates(Object level) {
+    long now = System.currentTimeMillis();
+    List<Object> cached = cachedEntityCandidates;
+    if (cached != null && cachedEntityLevel == level && now - cachedEntitiesAtMs < ENTITY_CACHE_MS) {
+      return cached;
+    }
+    List<Object> result = new ArrayList<>();
+    addEntityCandidates(result, invokeAny(level, "entitiesForRendering", "getEntities", "getAllEntities"));
+    if (result.isEmpty()) {
+      addEntityCandidates(result, invokeCachedEntityCollection(level));
+    }
+    if (result.isEmpty() && level != null && (!entityMethodScanDone || cachedEntityMethodOwner != level.getClass())) {
+      Class<?> levelClass = level.getClass();
+      entityMethodScanDone = true;
+      cachedEntityMethodOwner = levelClass;
+      cachedEntityCollectionMethod = null;
+      for (Method method : levelClass.getMethods()) {
+        if (method.getParameterCount() != 0) {
+          continue;
+        }
+        Class<?> returnType = method.getReturnType();
+        if (!Iterable.class.isAssignableFrom(returnType) && !returnType.isArray()) {
+          continue;
+        }
+        try {
+          List<Object> next = new ArrayList<>();
+          addEntityCandidates(next, method.invoke(level));
+          if (!next.isEmpty()) {
+            cachedEntityCollectionMethod = method;
+            result.addAll(next);
+            break;
+          }
+        } catch (Throwable ignored) {
+          // Try the next entity collection.
+        }
+      }
+    }
+    cachedEntityLevel = level;
+    cachedEntityCandidates = result;
+    cachedEntitiesAtMs = now;
+    return result;
+  }
+
+  private static Object invokeCachedEntityCollection(Object level) {
+    Method method = cachedEntityCollectionMethod;
+    if (level == null || method == null || cachedEntityMethodOwner != level.getClass()) {
+      return null;
+    }
+    try {
+      return method.invoke(level);
+    } catch (Throwable ignored) {
+      cachedEntityCollectionMethod = null;
+      entityMethodScanDone = false;
+      return null;
+    }
+  }
+
+  private static void addEntityCandidates(List<Object> result, Object value) {
+    if (value == null) {
+      return;
+    }
+    if (value instanceof Iterable<?> iterable) {
+      int count = 0;
+      for (Object entity : iterable) {
+        addEntityCandidate(result, entity);
+        count += 1;
+        if (count > 512) {
+          return;
+        }
+      }
+      return;
+    }
+    if (value.getClass().isArray()) {
+      int length = Math.min(512, java.lang.reflect.Array.getLength(value));
+      for (int index = 0; index < length; index += 1) {
+        addEntityCandidate(result, java.lang.reflect.Array.get(value, index));
+      }
+    }
+  }
+
+  private static void addEntityCandidate(List<Object> result, Object entity) {
+    if (entity != null && isLivingEntity(entity) && !result.contains(entity) && invokeAny(entity, "getBoundingBox", "method_5829") != null) {
+      result.add(entity);
+    }
+  }
+
+  private static boolean isValidAimTarget(Object entity, Object player) {
+    if (entity == null || entity == player || !isLivingEntity(entity)) {
+      return false;
+    }
+    if (booleanValue(invokeAny(entity, "isRemoved", "method_31481"), false)
+        || booleanValue(invokeAny(entity, "isSpectator", "method_7325"), false)) {
+      return false;
+    }
+    Object alive = invokeAny(entity, "isAlive", "method_5805");
+    return !(alive instanceof Boolean bool) || bool.booleanValue();
+  }
+
+  private static boolean isLivingEntity(Object entity) {
+    for (String className : new String[] { "net.minecraft.world.entity.LivingEntity", "net.minecraft.class_1309" }) {
+      try {
+        if (Class.forName(className).isInstance(entity)) {
+          return true;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return invokeAny(entity, "getHealth", "method_6032") instanceof Number;
+  }
+
+  private static double rayBoxDistance(double originX, double originY, double originZ, double directionX, double directionY, double directionZ, Object box, double inflate) {
+    if (box == null) {
+      return -1.0D;
+    }
+    double minX = readDouble(box, Double.NaN, "minX", "field_1323") - inflate;
+    double minY = readDouble(box, Double.NaN, "minY", "field_1322") - inflate;
+    double minZ = readDouble(box, Double.NaN, "minZ", "field_1321") - inflate;
+    double maxX = readDouble(box, Double.NaN, "maxX", "field_1320") + inflate;
+    double maxY = readDouble(box, Double.NaN, "maxY", "field_1325") + inflate;
+    double maxZ = readDouble(box, Double.NaN, "maxZ", "field_1324") + inflate;
+    if (!Double.isFinite(minX) || !Double.isFinite(minY) || !Double.isFinite(minZ)
+        || !Double.isFinite(maxX) || !Double.isFinite(maxY) || !Double.isFinite(maxZ)) {
+      return -1.0D;
+    }
+    double tMin = 0.0D;
+    double tMax = Double.POSITIVE_INFINITY;
+    double[] range = slab(originX, directionX, minX, maxX, tMin, tMax);
+    if (range == null) {
+      return -1.0D;
+    }
+    tMin = range[0];
+    tMax = range[1];
+    range = slab(originY, directionY, minY, maxY, tMin, tMax);
+    if (range == null) {
+      return -1.0D;
+    }
+    tMin = range[0];
+    tMax = range[1];
+    range = slab(originZ, directionZ, minZ, maxZ, tMin, tMax);
+    return range == null ? -1.0D : Math.max(0.0D, range[0]);
+  }
+
+  private static double[] slab(double origin, double direction, double min, double max, double tMin, double tMax) {
+    if (Math.abs(direction) < 0.0000001D) {
+      return origin >= min && origin <= max ? new double[] { tMin, tMax } : null;
+    }
+    double t1 = (min - origin) / direction;
+    double t2 = (max - origin) / direction;
+    if (t1 > t2) {
+      double swap = t1;
+      t1 = t2;
+      t2 = swap;
+    }
+    double nextMin = Math.max(tMin, t1);
+    double nextMax = Math.min(tMax, t2);
+    return nextMax >= nextMin ? new double[] { nextMin, nextMax } : null;
+  }
+
+  private static String targetLabel(Object entity) {
+    String name = textValue(invokeAny(entity, "getDisplayName", "getName", "method_5477", "method_23315"));
+    if (name.isBlank()) {
+      name = entity.getClass().getSimpleName();
+    }
+    return compactLabel(name, "Mob");
+  }
+
+  private static String compactLabel(String value, String fallback) {
+    String label = value == null ? "" : value.replace('\n', ' ').replace('\r', ' ').trim();
+    if (label.startsWith("block.minecraft.")) {
+      label = label.substring("block.minecraft.".length()).replace('_', ' ');
+    } else if (label.startsWith("entity.minecraft.")) {
+      label = label.substring("entity.minecraft.".length()).replace('_', ' ');
+    }
+    while (label.contains("  ")) {
+      label = label.replace("  ", " ");
+    }
+    if (label.isBlank()) {
+      return fallback;
+    }
+    if (label.length() > 22) {
+      return label.substring(0, 21) + "~";
+    }
+    return label;
+  }
+
+  private static Trajectory computeTrajectory(Object client) {
+    Object player = getAnyField(client, "player", "field_1724");
+    Object level = getAnyField(client, "level", "world", "field_1687");
+    if (player == null) {
+      return null;
+    }
+    ProjectileSpec spec = heldProjectile(player);
+    if (spec == null) {
+      return null;
+    }
+
+    double x = readDouble(player, Double.NaN, "getX", "method_23317", "x");
+    double eyeY = readDouble(player, Double.NaN, "getEyeY", "method_23320", "getY", "method_23318", "y");
+    double z = readDouble(player, Double.NaN, "getZ", "method_23321", "z");
+    if (!Double.isFinite(x) || !Double.isFinite(eyeY) || !Double.isFinite(z)) {
+      return null;
+    }
+
+    double yaw = readDouble(player, 0.0D, "getYRot", "getYaw", "method_36454", "method_5705", "yRot", "yaw");
+    double pitch = readDouble(player, 0.0D, "getXRot", "getPitch", "method_36455", "method_5695", "xRot", "pitch");
+    double speed = projectileSpeed(spec, player);
+    if (speed <= 0.02D) {
+      return null;
+    }
+
+    double y = eyeY - 0.10000000149011612D;
+    double velocityX;
+    double velocityY;
+    double velocityZ;
+    if (spec.style == STYLE_FISHING_ROD) {
+      double[] fishing = fishingLaunch(player, x, eyeY, z, yaw, pitch);
+      x = fishing[0];
+      y = fishing[1];
+      z = fishing[2];
+      velocityX = fishing[3];
+      velocityY = fishing[4];
+      velocityZ = fishing[5];
+    } else {
+      double launchPitch = pitch + spec.pitchOffset;
+      double yawRad = Math.toRadians(yaw);
+      double pitchRad = Math.toRadians(launchPitch);
+      double cosPitch = Math.cos(pitchRad);
+      velocityX = -Math.sin(yawRad) * cosPitch * speed;
+      velocityY = -Math.sin(pitchRad) * speed;
+      velocityZ = Math.cos(yawRad) * cosPitch * speed;
+
+    }
+
+    List<Point> points = new ArrayList<>();
+    points.add(new Point(x, y, z));
+    double startX = x;
+    double startY = y;
+    double startZ = z;
+    boolean impact = false;
+    BlockHit hit = null;
+    EntityHit entityHit = null;
+    int minY = minBuildHeight(level);
+    List<EntityTarget> entityTargets = entityTargets(level, player);
+    for (int step = 0; step < MAX_STEPS; step += 1) {
+      double nextX = x + velocityX;
+      double nextY = y + velocityY;
+      double nextZ = z + velocityZ;
+      hit = collisionOnSegment(level, x, y, z, nextX, nextY, nextZ, minY);
+      EntityHit segmentEntityHit = entityCollisionOnSegment(entityTargets, x, y, z, nextX, nextY, nextZ);
+      if (segmentEntityHit != null && (hit == null || distanceSquared(x, y, z, segmentEntityHit.point) <= distanceSquared(x, y, z, hit.point))) {
+        entityHit = segmentEntityHit;
+        hit = null;
+        points.add(segmentEntityHit.point);
+        impact = true;
+        break;
+      }
+      if (hit != null) {
+        points.add(hit.point);
+        impact = true;
+        break;
+      }
+      points.add(new Point(nextX, nextY, nextZ));
+      if (nextY <= minY) {
+        impact = true;
+        break;
+      }
+      x = nextX;
+      y = nextY;
+      z = nextZ;
+      velocityX *= spec.drag;
+      velocityY = (velocityY * spec.drag) - spec.gravity;
+      velocityZ *= spec.drag;
+    }
+    Point end = points.get(points.size() - 1);
+    double dx = end.x - startX;
+    double dy = end.y - startY;
+    double dz = end.z - startZ;
+    return new Trajectory(spec, points, Math.sqrt((dx * dx) + (dy * dy) + (dz * dz)), impact, hit, entityHit);
+  }
+
+  private static ProjectileSpec heldProjectile(Object player) {
+    Object main = invokeAny(player, "getMainHandItem", "getMainHandStack", "method_6047");
+    ProjectileSpec mainSpec = projectileSpec(main, player);
+    if (mainSpec != null) {
+      return mainSpec;
+    }
+    return projectileSpec(invokeAny(player, "getOffhandItem", "getOffHandStack", "method_6079"), player);
+  }
+
+  private static ProjectileSpec projectileSpec(Object stack, Object player) {
+    if (stack == null || booleanValue(invokeAny(stack, "isEmpty", "method_7960"), false)) {
+      return null;
+    }
+    Object item = invokeAny(stack, "getItem", "method_7909");
+    String raw = (String.valueOf(invokeAny(stack, "getDescriptionId", "method_7866")) + " "
+        + textValue(invokeAny(stack, "getHoverName", "getName", "method_7964")) + " "
+        + String.valueOf(stack) + " " + String.valueOf(item) + " " + (item == null ? "" : item.getClass().getName())).toLowerCase(Locale.ROOT);
+    if (raw.contains("spawn_egg") || raw.contains("spawn egg") || raw.contains("turtle_egg") || raw.contains("sniffer_egg") || raw.contains("frogspawn")) {
+      return null;
+    }
+    if (raw.contains("crossbow")) {
+      Boolean charged = isChargedCrossbow(stack, item);
+      if (Boolean.FALSE.equals(charged)) {
+        return null;
+      }
+      if (raw.contains("firework_rocket") || raw.contains("firework rocket")) {
+        return new ProjectileSpec("Crossbow Firework", "Rocket", 1.6D, 0.0D, 0.99D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+      }
+      return new ProjectileSpec("Crossbow", "XBow", 3.15D, 0.05D, 0.99D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("bow")) {
+      return new ProjectileSpec("Bow", "Bow", 3.0D, 0.05D, 0.99D, 0.0D, true, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("trident")) {
+      return new ProjectileSpec("Trident", "Tri", 2.5D, 0.05D, 0.99D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("ender_pearl") || raw.contains("ender pearl")) {
+      return new ProjectileSpec("Ender Pearl", "Pearl", 1.5D, 0.03D, 0.99D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("snowball")) {
+      return new ProjectileSpec("Snowball", "Snow", 1.5D, 0.03D, 0.99D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("item.minecraft.egg") || raw.contains("minecraft:egg") || raw.contains(" egg ")) {
+      return new ProjectileSpec("Egg", "Egg", 1.5D, 0.03D, 0.99D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("splash_potion") || raw.contains("lingering_potion") || raw.contains("splash potion") || raw.contains("lingering potion")) {
+      return new ProjectileSpec("Potion", "Pot", 0.5D, 0.05D, 0.99D, -20.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("experience_bottle") || raw.contains("experience bottle")) {
+      return new ProjectileSpec("XP Bottle", "XP", 0.7D, 0.07D, 0.99D, -20.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("wind_charge")) {
+      return new ProjectileSpec("Wind Charge", "Wind", 1.5D, 0.0D, 1.0D, 0.0D, false, STYLE_SHOOT_FROM_ROTATION);
+    }
+    if (raw.contains("fishing_rod") || raw.contains("fishing rod")) {
+      if (getAnyField(player, "fishing", "field_7513") != null) {
+        return null;
+      }
+      return new ProjectileSpec("Fishing Rod", "Rod", 0.6D, 0.03D, 0.92D, 0.0D, false, STYLE_FISHING_ROD);
+    }
+    return null;
+  }
+
+  private static double projectileSpeed(ProjectileSpec spec, Object player) {
+    if (!spec.chargeable) {
+      return spec.speed;
+    }
+    if (!booleanValue(invokeAny(player, "isUsingItem", "isUsing", "method_6115"), false)) {
+      return spec.speed;
+    }
+    int ticks = intValue(invokeAny(player, "getTicksUsingItem", "getItemUseTime", "method_6014"), 20);
+    double charge = Math.max(0.0D, Math.min(20.0D, ticks)) / 20.0D;
+    double power = ((charge * charge) + (charge * 2.0D)) / 3.0D;
+    if (power < 0.1D) {
+      return 0.0D;
+    }
+    return spec.speed * Math.min(1.0D, power);
+  }
+
+  private static double[] readDeltaMovement(Object player) {
+    Object velocity = invokeAny(player, "getKnownMovement", "getDeltaMovement", "getVelocity", "method_18798");
+    if (velocity == null) {
+      return new double[] { 0.0D, 0.0D, 0.0D };
+    }
+    return new double[] {
+        readDouble(velocity, 0.0D, "x", "getX", "method_10216"),
+        readDouble(velocity, 0.0D, "y", "getY", "method_10214"),
+        readDouble(velocity, 0.0D, "z", "getZ", "method_10215")
+    };
+  }
+
+  private static double[] fishingLaunch(Object player, double playerX, double eyeY, double playerZ, double yaw, double pitch) {
+    double yawRad = Math.toRadians(-yaw) - Math.PI;
+    double yawCos = Math.cos(yawRad);
+    double yawSin = Math.sin(yawRad);
+    double pitchRad = Math.toRadians(-pitch);
+    double pitchCos = -Math.cos(pitchRad);
+    double pitchSin = Math.sin(pitchRad);
+    double x = playerX - (yawSin * 0.3D);
+    double y = eyeY;
+    double z = playerZ - (yawCos * 0.3D);
+    double velocityX = -yawSin;
+    double velocityY = -clamp(pitchSin / pitchCos, -5.0D, 5.0D);
+    double velocityZ = -yawCos;
+    double length = Math.sqrt((velocityX * velocityX) + (velocityY * velocityY) + (velocityZ * velocityZ));
+    double scale = length <= 0.0001D ? 0.0D : 0.6D / length;
+    return new double[] { x, y, z, velocityX * scale, velocityY * scale, velocityZ * scale };
+  }
+
+  private static boolean onGround(Object player) {
+    Object value = invokeAny(player, "onGround", "isOnGround", "method_24828");
+    if (value instanceof Boolean bool) {
+      return bool.booleanValue();
+    }
+    Object field = getAnyField(player, "onGround", "field_5952");
+    return field instanceof Boolean bool && bool.booleanValue();
+  }
+
+  private static Boolean isChargedCrossbow(Object stack, Object item) {
+    Object direct = invokeStaticBooleanWithAssignable(item == null ? null : item.getClass(), stack, "isCharged", "method_7765");
+    if (direct instanceof Boolean bool) {
+      return bool;
+    }
+    for (String className : new String[] { "net.minecraft.world.item.CrossbowItem", "net.minecraft.class_1764" }) {
+      try {
+        Object value = invokeStaticBooleanWithAssignable(Class.forName(className), stack, "isCharged", "method_7765");
+        if (value instanceof Boolean bool) {
+          return bool;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeStaticBooleanWithAssignable(Class<?> type, Object argument, String... names) {
+    if (type == null || argument == null) {
+      return null;
+    }
+    for (String name : names) {
+      for (Method method : type.getMethods()) {
+        if (!name.equals(method.getName()) || !java.lang.reflect.Modifier.isStatic(method.getModifiers())
+            || method.getParameterCount() != 1 || !method.getParameterTypes()[0].isInstance(argument)) {
+          continue;
+        }
+        try {
+          return method.invoke(null, argument);
+        } catch (Throwable ignored) {
+          // Try the next compatible method.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static BlockHit collisionOnSegment(Object level, double x1, double y1, double z1, double x2, double y2, double z2, int minY) {
+    if (level == null) {
+      return null;
+    }
+    double dx = x2 - x1;
+    double dy = y2 - y1;
+    double dz = z2 - z1;
+    int steps = Math.max(1, (int) Math.ceil(Math.sqrt((dx * dx) + (dy * dy) + (dz * dz)) * 10.0D));
+    for (int step = 1; step <= steps; step += 1) {
+      double t = step / (double) steps;
+      double x = x1 + (dx * t);
+      double y = y1 + (dy * t);
+      double z = z1 + (dz * t);
+      if (y <= minY) {
+        return null;
+      }
+      int blockX = floor(x);
+      int blockY = floor(y);
+      int blockZ = floor(z);
+      if (solidBlockAt(level, blockX, blockY, blockZ)) {
+        return new BlockHit(new Point(x, y, z), blockX, blockY, blockZ);
+      }
+    }
+    return null;
+  }
+
+  private static List<EntityTarget> entityTargets(Object level, Object player) {
+    List<EntityTarget> result = new ArrayList<>();
+    if (level == null || player == null) {
+      return result;
+    }
+    for (Object entity : worldEntityCandidates(level)) {
+      if (!isValidAimTarget(entity, player)) {
+        continue;
+      }
+      Object box = invokeAny(entity, "getBoundingBox", "method_5829");
+      if (box != null) {
+        result.add(new EntityTarget(entity, box));
+      }
+    }
+    return result;
+  }
+
+  private static EntityHit entityCollisionOnSegment(List<EntityTarget> targets, double x1, double y1, double z1, double x2, double y2, double z2) {
+    if (targets == null || targets.isEmpty()) {
+      return null;
+    }
+    double dx = x2 - x1;
+    double dy = y2 - y1;
+    double dz = z2 - z1;
+    double length = Math.sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    if (length <= 0.0001D) {
+      return null;
+    }
+    double directionX = dx / length;
+    double directionY = dy / length;
+    double directionZ = dz / length;
+    Object nearest = null;
+    double nearestDistance = length + 1.0D;
+    for (EntityTarget target : targets) {
+      double distance = rayBoxDistance(x1, y1, z1, directionX, directionY, directionZ, target.box, 0.30D);
+      if (distance >= 0.0D && distance <= length && distance < nearestDistance) {
+        nearest = target.entity;
+        nearestDistance = distance;
+      }
+    }
+    if (nearest == null) {
+      return null;
+    }
+    return new EntityHit(new Point(x1 + (directionX * nearestDistance), y1 + (directionY * nearestDistance), z1 + (directionZ * nearestDistance)), nearest);
+  }
+
+  private static double distanceSquared(double x, double y, double z, Point point) {
+    double dx = point.x - x;
+    double dy = point.y - y;
+    double dz = point.z - z;
+    return (dx * dx) + (dy * dy) + (dz * dz);
+  }
+
+  private static boolean solidBlockAt(Object level, int x, int y, int z) {
+    if (level == null) {
+      return false;
+    }
+    Object pos = blockPos(x, y, z);
+    if (pos == null) {
+      return false;
+    }
+    Object state = invokeWithAssignable(level, pos, "getBlockState", "method_8320");
+    if (state == null || booleanValue(invokeAny(state, "isAir", "method_26215"), false)) {
+      return false;
+    }
+    Object fluid = invokeAny(state, "getFluidState", "method_26227");
+    if (fluid != null && !booleanValue(invokeAny(fluid, "isEmpty", "method_15769"), true)) {
+      return false;
+    }
+    Object shape = invokeWithTwoAssignable(state, level, pos, "getCollisionShape", "method_26220");
+    if (shape != null && booleanValue(invokeAny(shape, "isEmpty", "method_1110"), false)) {
+      return false;
+    }
+    return true;
+  }
+
+  private static Object blockPos(double x, double y, double z) {
+    return blockPos(floor(x), floor(y), floor(z));
+  }
+
+  private static Object blockPos(int x, int y, int z) {
+    for (String className : new String[] { "net.minecraft.core.BlockPos", "net.minecraft.class_2338" }) {
+      try {
+        Class<?> blockPos = Class.forName(className);
+        Constructor<?> constructor = blockPos.getConstructor(Integer.TYPE, Integer.TYPE, Integer.TYPE);
+        return constructor.newInstance(Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(z));
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return null;
+  }
+
+  private static int minBuildHeight(Object level) {
+    Object value = invokeAny(level, "getMinBuildHeight", "getBottomY", "method_31607");
+    return value instanceof Number number ? number.intValue() : -64;
+  }
+
+  private static boolean moduleEnabled() {
+    return MenuModules.enabled("trajectory");
+  }
+
+  private static Object minecraftClient() {
+    Object official = staticInvoke("net.minecraft.client.Minecraft", "getInstance");
+    return official != null ? official : staticInvoke("net.minecraft.class_310", "method_1551");
+  }
+
+  private static Object staticInvoke(String className, String methodName) {
+    try {
+      return Class.forName(className).getMethod(methodName).invoke(null);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static Object getAnyField(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      Class<?> type = target.getClass();
+      while (type != null) {
+        try {
+          java.lang.reflect.Field field = type.getDeclaredField(name);
+          field.setAccessible(true);
+          return field.get(target);
+        } catch (Throwable ignored) {
+          type = type.getSuperclass();
+        }
+      }
+      try {
+        return target.getClass().getField(name).get(target);
+      } catch (Throwable ignored) {
+        // Try the next field name.
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeAny(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name);
+        if (method.getParameterCount() == 0) {
+          return method.invoke(target);
+        }
+      } catch (Throwable ignored) {
+        try {
+          Method method = target.getClass().getDeclaredMethod(name);
+          method.setAccessible(true);
+          if (method.getParameterCount() == 0) {
+            return method.invoke(target);
+          }
+        } catch (Throwable alsoIgnored) {
+          // Try the next name.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeIntArg(Object target, int argument, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name, Integer.TYPE);
+        return method.invoke(target, Integer.valueOf(argument));
+      } catch (Throwable ignored) {
+        // Try the next name.
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeWithAssignable(Object target, Object argument, String... names) {
+    if (target == null || argument == null) {
+      return null;
+    }
+    for (String name : names) {
+      for (Method method : target.getClass().getMethods()) {
+        if (!name.equals(method.getName()) || method.getParameterCount() != 1 || !method.getParameterTypes()[0].isInstance(argument)) {
+          continue;
+        }
+        try {
+          return method.invoke(target, argument);
+        } catch (Throwable ignored) {
+          // Try the next compatible method.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeWithTwoAssignable(Object target, Object first, Object second, String... names) {
+    if (target == null || first == null || second == null) {
+      return null;
+    }
+    for (String name : names) {
+      for (Method method : target.getClass().getMethods()) {
+        Class<?>[] types = method.getParameterTypes();
+        if (!name.equals(method.getName()) || types.length != 2 || !types[0].isInstance(first) || !types[1].isInstance(second)) {
+          continue;
+        }
+        try {
+          return method.invoke(target, first, second);
+        } catch (Throwable ignored) {
+          // Try the next compatible method.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static double readDouble(Object target, double fallback, String... names) {
+    if (target == null) {
+      return fallback;
+    }
+    for (String name : names) {
+      Object value = invokeAny(target, name);
+      if (value instanceof Number number) {
+        return number.doubleValue();
+      }
+      Object field = getAnyField(target, name);
+      if (field instanceof Number number) {
+        return number.doubleValue();
+      }
+    }
+    return fallback;
+  }
+
+  private static String textValue(Object value) {
+    if (value == null) {
+      return "";
+    }
+    if (value instanceof String string) {
+      return string;
+    }
+    Object text = invokeAny(value, "getString", "getLiteralString", "method_10851");
+    return text instanceof String string ? string : String.valueOf(value);
+  }
+
+  private static boolean booleanValue(Object value, boolean fallback) {
+    return value instanceof Boolean bool ? bool.booleanValue() : fallback;
+  }
+
+  private static int intValue(Object value, int fallback) {
+    return value instanceof Number number ? number.intValue() : fallback;
+  }
+
+  private static int floor(double value) {
+    int integer = (int) value;
+    return value < integer ? integer - 1 : integer;
+  }
+
+  private static double clamp(double value, double min, double max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  static final class AimInfo {
+    final String label;
+    final Object entity;
+
+    AimInfo(String label, Object entity) {
+      this.label = label;
+      this.entity = entity;
+    }
+  }
+
+  private static final class ProjectileSpec {
+    final String label;
+    final String shortLabel;
+    final double speed;
+    final double gravity;
+    final double drag;
+    final double pitchOffset;
+    final boolean chargeable;
+    final int style;
+
+    ProjectileSpec(String label, String shortLabel, double speed, double gravity, double drag, double pitchOffset, boolean chargeable, int style) {
+      this.label = label;
+      this.shortLabel = shortLabel;
+      this.speed = speed;
+      this.gravity = gravity;
+      this.drag = drag;
+      this.pitchOffset = pitchOffset;
+      this.chargeable = chargeable;
+      this.style = style;
+    }
+  }
+
+  private static final class Point {
+    final double x;
+    final double y;
+    final double z;
+
+    Point(double x, double y, double z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+  }
+
+  private static final class Trajectory {
+    final ProjectileSpec spec;
+    final List<Point> points;
+    final double distance;
+    final boolean impact;
+    final BlockHit hit;
+    final EntityHit entityHit;
+
+    Trajectory(ProjectileSpec spec, List<Point> points, double distance, boolean impact, BlockHit hit, EntityHit entityHit) {
+      this.spec = spec;
+      this.points = points;
+      this.distance = distance;
+      this.impact = impact;
+      this.hit = hit;
+      this.entityHit = entityHit;
+    }
+  }
+
+  private static final class EntityHit {
+    final Point point;
+    final Object entity;
+
+    EntityHit(Point point, Object entity) {
+      this.point = point;
+      this.entity = entity;
+    }
+  }
+
+  private static final class EntityTarget {
+    final Object entity;
+    final Object box;
+
+    EntityTarget(Object entity, Object box) {
+      this.entity = entity;
+      this.box = box;
+    }
+  }
+
+  private static final class BlockHit {
+    final Point point;
+    final int blockX;
+    final int blockY;
+    final int blockZ;
+
+    BlockHit(Point point, int blockX, int blockY, int blockZ) {
+      this.point = point;
+      this.blockX = blockX;
+      this.blockY = blockY;
+      this.blockZ = blockZ;
+    }
+  }
+}
+`,
+  'dev/xlauncher/client/HitboxSettings.java': String.raw`
+package dev.xlauncher.client;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class HitboxSettings {
+  static final int MIN_THICKNESS = 1;
+  static final int MAX_THICKNESS = 12;
+  private static final Pattern COLOR_PATTERN = Pattern.compile("\"color\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern TARGET_COLOR_PATTERN = Pattern.compile("\"targetColor\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern THICKNESS_PATTERN = Pattern.compile("\"thickness\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern PLAYERS_PATTERN = Pattern.compile("\"players\"\\s*:\\s*(true|false)");
+  private static final Pattern MOBS_PATTERN = Pattern.compile("\"mobs\"\\s*:\\s*(true|false)");
+  private static final Pattern ITEMS_PATTERN = Pattern.compile("\"items\"\\s*:\\s*(true|false)");
+  private static final int[] COLORS = {
+      0x0000FF, 0x00FF00, 0xFF0000, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF
+  };
+  private static boolean loaded;
+  private static int colorIndex;
+  private static int targetColorIndex = 2;
+  private static int thickness = 4;
+  private static boolean players = true;
+  private static boolean mobs = true;
+  private static boolean items;
+
+  private HitboxSettings() {
+  }
+
+  static void load() {
+    if (loaded) {
+      return;
+    }
+    loaded = true;
+    Path path = statePath();
+    if (!Files.exists(path)) {
+      return;
+    }
+    try {
+      String json = Files.readString(path, StandardCharsets.UTF_8);
+      colorIndex = clamp(readInt(json, COLOR_PATTERN, colorIndex), 0, COLORS.length - 1);
+      targetColorIndex = clamp(readInt(json, TARGET_COLOR_PATTERN, targetColorIndex), 0, COLORS.length - 1);
+      thickness = clamp(readInt(json, THICKNESS_PATTERN, thickness), MIN_THICKNESS, MAX_THICKNESS);
+      players = readBool(json, PLAYERS_PATTERN, players);
+      mobs = readBool(json, MOBS_PATTERN, mobs);
+      items = readBool(json, ITEMS_PATTERN, items);
+    } catch (IOException | RuntimeException ignored) {
+      // Broken settings should not stop the menu or renderer.
+    }
+  }
+
+  static int thickness() {
+    load();
+    return thickness;
+  }
+
+  static void setThickness(int value) {
+    load();
+    thickness = clamp(value, MIN_THICKNESS, MAX_THICKNESS);
+    save();
+  }
+
+  static boolean players() {
+    load();
+    return players;
+  }
+
+  static boolean mobs() {
+    load();
+    return mobs;
+  }
+
+  static boolean items() {
+    load();
+    return items;
+  }
+
+  static void togglePlayers() {
+    load();
+    players = !players;
+    save();
+  }
+
+  static void toggleMobs() {
+    load();
+    mobs = !mobs;
+    save();
+  }
+
+  static void toggleItems() {
+    load();
+    items = !items;
+    save();
+  }
+
+  static void nextColor() {
+    load();
+    colorIndex = (colorIndex + 1) % COLORS.length;
+    save();
+  }
+
+  static void nextTargetColor() {
+    load();
+    targetColorIndex = (targetColorIndex + 1) % COLORS.length;
+    save();
+  }
+
+  static int color() {
+    load();
+    return XClientColorModes.resolve("hitbox.main", COLORS[colorIndex]);
+  }
+
+  static int targetColor() {
+    load();
+    return XClientColorModes.resolve("hitbox.target", COLORS[targetColorIndex]);
+  }
+
+  private static void save() {
+    Path path = statePath();
+    try {
+      Files.createDirectories(path.getParent());
+      Files.writeString(path,
+          "{\n  \"color\": " + colorIndex
+              + ",\n  \"targetColor\": " + targetColorIndex
+              + ",\n  \"thickness\": " + thickness
+              + ",\n  \"players\": " + players
+              + ",\n  \"mobs\": " + mobs
+              + ",\n  \"items\": " + items
+              + "\n}\n",
+          StandardCharsets.UTF_8);
+    } catch (IOException ignored) {
+      // Settings persistence is optional.
+    }
+  }
+
+  private static int readInt(String json, Pattern pattern, int fallback) {
+    Matcher matcher = pattern.matcher(json);
+    return matcher.find() ? Integer.parseInt(matcher.group(1)) : fallback;
+  }
+
+  private static boolean readBool(String json, Pattern pattern, boolean fallback) {
+    Matcher matcher = pattern.matcher(json);
+    return matcher.find() ? Boolean.parseBoolean(matcher.group(1)) : fallback;
+  }
+
+  private static int clamp(int value, int min, int max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  private static Path statePath() {
+    String appData = System.getenv("APPDATA");
+    if (appData == null || appData.isBlank()) {
+      appData = Path.of(System.getProperty("user.home"), "AppData", "Roaming").toString();
+    }
+    return Path.of(appData, ".minecraft-launcher", "x-hitboxes.json");
+  }
+}
+`,
+  'dev/xlauncher/client/HitboxRenderer.java': String.raw`
+package dev.xlauncher.client;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+
+final class HitboxRenderer {
+  private static final int MAX_ENTITIES = 384;
+  private static final double MAX_DISTANCE_SQUARED = 96.0D * 96.0D;
+  private static final int BLOCK_SCAN_RADIUS = 24;
+  private static volatile long cachedBlocksAtMs;
+  private static volatile Object cachedBlockLevel;
+  private static volatile int cachedBlockX = Integer.MIN_VALUE, cachedBlockY = Integer.MIN_VALUE, cachedBlockZ = Integer.MIN_VALUE;
+  private static volatile List<BlockTarget> cachedBlocks = new ArrayList<>();
+  private static volatile boolean registered;
+  private static volatile Object cachedEntityLevel;
+  private static volatile long cachedEntitiesAtMs;
+  private static volatile List<Object> cachedEntityCandidates;
+  private static volatile Class<?> cachedEntityMethodOwner;
+  private static volatile Method cachedEntityCollectionMethod;
+  private static volatile boolean entityMethodScanDone;
+
+  private HitboxRenderer() {
+  }
+
+  static void register() {
+    if (registered) {
+      return;
+    }
+    registered = true;
+    boolean modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "COLLECT_SUBMITS");
+    if (!modern) modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "BEFORE_GIZMOS");
+    if (!modern) modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "AFTER_SOLID_FEATURES");
+    if (!modern) {
+      registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents", "LAST");
+    }
+  }
+
+  static void drawWorldDirect(Object context) {
+    if (anyModuleEnabled()) {
+      drawWorld(new Object[] { context });
+    }
+  }
+
+  private static boolean registerRenderEvent(String className, String fieldName) {
+    try {
+      Object event = Class.forName(className).getField(fieldName).get(null);
+      Object invoker = event.getClass().getMethod("invoker").invoke(event);
+      Class<?> listenerType = listenerInterface(invoker);
+      if (listenerType == null) {
+        return false;
+      }
+      InvocationHandler handler = (proxy, method, args) -> {
+        if (method.getDeclaringClass() == Object.class) {
+          if ("toString".equals(method.getName())) {
+            return "X Launcher Hitboxes";
+          }
+          if ("hashCode".equals(method.getName())) {
+            return Integer.valueOf(System.identityHashCode(proxy));
+          }
+          if ("equals".equals(method.getName())) {
+            return Boolean.valueOf(args != null && args.length == 1 && proxy == args[0]);
+          }
+        }
+        if (anyModuleEnabled()) {
+          drawWorld(args);
+        }
+        return defaultValue(method.getReturnType());
+      };
+      Object listener = Proxy.newProxyInstance(listenerType.getClassLoader(), new Class<?>[] { listenerType }, handler);
+      event.getClass().getMethod("register", Object.class).invoke(event, listener);
+      return true;
+    } catch (Throwable ignored) {
+      return false;
+    }
+  }
+
+  private static Class<?> listenerInterface(Object invoker) {
+    if (invoker == null) {
+      return null;
+    }
+    for (Class<?> candidate : invoker.getClass().getInterfaces()) {
+      if (!candidate.getName().startsWith("java.")) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private static Object defaultValue(Class<?> type) {
+    if (type == null || type == Void.TYPE || !type.isPrimitive()) {
+      return null;
+    }
+    if (type == Boolean.TYPE) {
+      return Boolean.TRUE;
+    }
+    if (type == Integer.TYPE || type == Short.TYPE || type == Byte.TYPE || type == Character.TYPE) {
+      return Integer.valueOf(0);
+    }
+    if (type == Long.TYPE) {
+      return Long.valueOf(0L);
+    }
+    if (type == Float.TYPE) {
+      return Float.valueOf(0.0F);
+    }
+    if (type == Double.TYPE) {
+      return Double.valueOf(0.0D);
+    }
+    return null;
+  }
+
+  private static void drawWorld(Object[] eventArgs) {
+    Object client = minecraftClient();
+    Object player = getAnyField(client, "player", "field_1724");
+    Object level = getAnyField(client, "level", "world", "field_1687");
+    if (client == null || player == null || level == null) {
+      return;
+    }
+    Object collectorScope = openGizmoCollector(eventArgs, client);
+    if (collectorScope == null) {
+      return;
+    }
+    try {
+      if (moduleEnabled("hitboxes") || moduleEnabled("playeresp")) {
+        Object target = targetInReach(client, player);
+        int count = 0;
+        for (Object entity : worldEntityCandidates(level)) {
+          boolean esp = moduleEnabled("playeresp") && isPlayerEntity(entity);
+          boolean hitbox = moduleEnabled("hitboxes") && enabledFor(entity);
+          if (entity == player || (!esp && !hitbox) || !isValid(entity) || !nearPlayer(entity, player)) continue;
+          Object box = invokeAny(entity, "getBoundingBox", "method_5829");
+          if (box == null) continue;
+          int stroke = esp ? 0xFFFF3B30 : (entity == target ? HitboxSettings.targetColor() : HitboxSettings.color());
+          int fill = (esp ? 0x30000000 : (entity == target ? 0x78000000 : 0x3C000000)) | (stroke & 0x00FFFFFF);
+          emitEspAabb(box, stroke, esp ? 4.5F : HitboxSettings.thickness(), fill, false);
+          if (++count >= MAX_ENTITIES) break;
+        }
+      }
+      if (moduleEnabled("xray") || moduleEnabled("chestesp")) {
+        for (BlockTarget block : scanBlocks(level, player)) {
+          if ((block.diamond && !moduleEnabled("xray")) || (block.chest && !moduleEnabled("chestesp"))) continue;
+          int stroke = block.diamond ? 0xFF20E8FF : 0xFFFFB020;
+          emitEspAabb(makeAabb(block.x, block.y, block.z), stroke, 5.0F, 0x2A000000 | (stroke & 0x00FFFFFF), true);
+        }
+      }
+    } catch (Throwable ignored) {
+      // Missing gizmo support disables hitboxes for this frame.
+    } finally {
+      closeQuietly(collectorScope);
+    }
+  }
+
+  private static boolean moduleEnabled(String id) {
+    return MenuModules.enabled(id);
+  }
+
+  private static boolean anyModuleEnabled() {
+    return moduleEnabled("hitboxes") || moduleEnabled("xray") || moduleEnabled("playeresp") || moduleEnabled("chestesp");
+  }
+
+  private static List<BlockTarget> scanBlocks(Object level, Object player) {
+    int px=(int)Math.floor(readDouble(player,0,"getX","method_23317","x"));
+    int py=(int)Math.floor(readDouble(player,0,"getY","method_23318","y"));
+    int pz=(int)Math.floor(readDouble(player,0,"getZ","method_23321","z"));
+    long now=System.currentTimeMillis();
+    if(cachedBlockLevel==level && Math.abs(px-cachedBlockX)<3 && Math.abs(py-cachedBlockY)<3 && Math.abs(pz-cachedBlockZ)<3 && now-cachedBlocksAtMs<900L) return cachedBlocks;
+    List<BlockTarget> result=new ArrayList<>();
+    boolean diamonds=moduleEnabled("xray"), chests=moduleEnabled("chestesp");
+    for(int y=py-BLOCK_SCAN_RADIUS;y<=py+BLOCK_SCAN_RADIUS;y++) for(int x=px-BLOCK_SCAN_RADIUS;x<=px+BLOCK_SCAN_RADIUS;x++) for(int z=pz-BLOCK_SCAN_RADIUS;z<=pz+BLOCK_SCAN_RADIUS;z++) {
+      if((x-px)*(x-px)+(y-py)*(y-py)+(z-pz)*(z-pz)>BLOCK_SCAN_RADIUS*BLOCK_SCAN_RADIUS) continue;
+      Object state=invokeOneArg(level,blockPos(x,y,z),"getBlockState","method_8320");
+      String name=String.valueOf(state).toLowerCase(java.util.Locale.ROOT);
+      boolean diamond=diamonds && name.contains("diamond_ore");
+      boolean chest=chests && name.contains("chest");
+      if(diamond||chest) result.add(new BlockTarget(x,y,z,diamond,chest));
+    }
+    cachedBlockLevel=level; cachedBlockX=px; cachedBlockY=py; cachedBlockZ=pz; cachedBlocksAtMs=now; cachedBlocks=result;
+    return result;
+  }
+
+  private static Object blockPos(int x,int y,int z) {
+    for(String name:new String[]{"net.minecraft.core.BlockPos","net.minecraft.class_2338"}) try { return Class.forName(name).getConstructor(Integer.TYPE,Integer.TYPE,Integer.TYPE).newInstance(x,y,z); } catch(Throwable ignored) {}
+    return null;
+  }
+
+  private static Object makeAabb(int x,int y,int z) {
+    for(String name:new String[]{"net.minecraft.world.phys.AABB","net.minecraft.class_238"}) try { return Class.forName(name).getConstructor(Double.TYPE,Double.TYPE,Double.TYPE,Double.TYPE,Double.TYPE,Double.TYPE).newInstance((double)x,(double)y,(double)z,x+1D,y+1D,z+1D); } catch(Throwable ignored) {}
+    return null;
+  }
+
+  private static Object invokeOneArg(Object target,Object argument,String... names) {
+    if(target==null||argument==null)return null;
+    for(String name:names) for(Method method:target.getClass().getMethods()) try { if(method.getName().equals(name)&&method.getParameterCount()==1&&method.getParameterTypes()[0].isInstance(argument)) return method.invoke(target,argument); } catch(Throwable ignored) {}
+    return null;
+  }
+
+  private static final class BlockTarget {
+    final int x,y,z; final boolean diamond,chest;
+    BlockTarget(int x,int y,int z,boolean diamond,boolean chest){this.x=x;this.y=y;this.z=z;this.diamond=diamond;this.chest=chest;}
+  }
+
+  private static boolean enabledFor(Object entity) {
+    if (isPlayerEntity(entity)) {
+      return HitboxSettings.players();
+    }
+    if (isItemEntity(entity)) {
+      return HitboxSettings.items();
+    }
+    return isLivingEntity(entity) && HitboxSettings.mobs();
+  }
+
+  private static boolean isValid(Object entity) {
+    if (booleanValue(invokeAny(entity, "isRemoved", "method_31481"), false)
+        || booleanValue(invokeAny(entity, "isSpectator", "method_7325"), false)) {
+      return false;
+    }
+    Object alive = invokeAny(entity, "isAlive", "method_5805");
+    return !(alive instanceof Boolean bool) || bool.booleanValue() || isItemEntity(entity);
+  }
+
+  private static Object targetInReach(Object client, Object player) {
+    Object hitResult = getAnyField(client, "hitResult", "crosshairTarget", "field_1765");
+    Object entity = invokeAny(hitResult, "getEntity", "method_17782");
+    if (entity == null) {
+      entity = getAnyField(client, "crosshairPickEntity", "targetedEntity", "field_1692", "field_3213");
+    }
+    if (entity == null || entity == player || !enabledFor(entity) || !isValid(entity)) {
+      return null;
+    }
+    double range = Math.max(3.0D, readDouble(player, 4.5D, "entityInteractionRange", "blockInteractionRange"));
+    return distanceSquared(player, entity) <= (range + 0.75D) * (range + 0.75D) ? entity : null;
+  }
+
+  private static Object openGizmoCollector(Object[] eventArgs, Object client) {
+    Object context = eventArgs != null && eventArgs.length > 0 ? eventArgs[0] : null;
+    Object levelRenderer = invokeAny(context, "levelRenderer");
+    if (levelRenderer == null) {
+      levelRenderer = getAnyField(client, "levelRenderer", "worldRenderer", "field_1769");
+    }
+    Object scope = invokeAny(levelRenderer, "collectPerFrameRenderThreadGizmos");
+    if (scope != null) {
+      return scope;
+    }
+    Object collector = getAnyField(levelRenderer, "collectedGizmos");
+    if (collector == null) {
+      return null;
+    }
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      for (Method method : gizmos.getMethods()) {
+        if (!"withCollector".equals(method.getName()) || method.getParameterCount() != 1 || !method.getParameterTypes()[0].isInstance(collector)) {
+          continue;
+        }
+        return method.invoke(null, collector);
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+    return null;
+  }
+
+  private static void closeQuietly(Object value) {
+    if (value == null) {
+      return;
+    }
+    try {
+      if (value instanceof AutoCloseable closeable) {
+        closeable.close();
+        return;
+      }
+      invokeAny(value, "close");
+    } catch (Throwable ignored) {
+      // Per-frame collector cleanup is best-effort.
+    }
+  }
+
+  private static boolean emitEspAabb(Object box, int stroke, float width, int fill, boolean corners) {
+    int throughWallStroke = 0x88000000 | (stroke & 0x00FFFFFF);
+    int throughWallFill = 0x24000000 | (fill & 0x00FFFFFF);
+    boolean throughWalls = emitEspAabbPass(box, throughWallStroke, width + 1.5F, throughWallFill, corners, true);
+    boolean visibleSurface = emitEspAabbPass(box, stroke, width, fill, corners, false);
+    return throughWalls || visibleSurface;
+  }
+
+  private static boolean emitEspAabbPass(Object box, int stroke, float width, int fill, boolean corners, boolean alwaysOnTop) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object style = gizmoStyle(stroke, width, fill);
+      if (box == null || style == null) {
+        return false;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"cuboid".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        try {
+          if (types.length == 2 && types[0].isInstance(box) && types[1].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, box, style), alwaysOnTop);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(box) && types[1].isInstance(style) && types[2] == Boolean.TYPE) {
+            applyGizmoProperties(method.invoke(null, box, style, Boolean.valueOf(corners)), alwaysOnTop);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(box) && types[1] == Float.TYPE && types[2].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, box, Float.valueOf(corners ? 0.025F : 0.006F), style), alwaysOnTop);
+            return true;
+          }
+        } catch (Throwable ignored) {
+          // Try the next overload.
+        }
+      }
+    } catch (Throwable ignored) {
+      return false;
+    }
+    return false;
+  }
+
+  private static Object gizmoStyle(int stroke, float width, int fill) {
+    try {
+      Class<?> style = Class.forName("net.minecraft.gizmos.GizmoStyle");
+      try {
+        return style.getMethod("strokeAndFill", Integer.TYPE, Float.TYPE, Integer.TYPE)
+            .invoke(null, Integer.valueOf(stroke), Float.valueOf(width), Integer.valueOf(fill));
+      } catch (Throwable ignored) {
+        // Fall through to stroke-only style.
+      }
+      try {
+        return style.getMethod("stroke", Integer.TYPE, Float.TYPE)
+            .invoke(null, Integer.valueOf(stroke), Float.valueOf(width));
+      } catch (Throwable ignored) {
+        return style.getMethod("stroke", Integer.TYPE).invoke(null, Integer.valueOf(stroke));
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static void applyGizmoProperties(Object properties, boolean alwaysOnTop) {
+    if (properties == null) {
+      return;
+    }
+    try {
+      if (alwaysOnTop) {
+        invokeAny(properties, "setAlwaysOnTop");
+      }
+      invokeIntArg(properties, 55, "persistForMillis");
+      invokeAny(properties, "fadeOut");
+    } catch (Throwable ignored) {
+      // Visual properties are optional across Minecraft builds.
+    }
+  }
+
+  private static List<Object> worldEntityCandidates(Object level) {
+    long now = System.currentTimeMillis();
+    List<Object> cached = cachedEntityCandidates;
+    if (cached != null && cachedEntityLevel == level && now - cachedEntitiesAtMs < 50L) {
+      return cached;
+    }
+    List<Object> result = new ArrayList<>();
+    addEntityCandidates(result, invokeAny(level, "entitiesForRendering", "getEntities", "getAllEntities"));
+    if (result.isEmpty()) {
+      addEntityCandidates(result, invokeCachedEntityCollection(level));
+    }
+    if (result.isEmpty() && level != null && (!entityMethodScanDone || cachedEntityMethodOwner != level.getClass())) {
+      Class<?> levelClass = level.getClass();
+      entityMethodScanDone = true;
+      cachedEntityMethodOwner = levelClass;
+      cachedEntityCollectionMethod = null;
+      for (Method method : levelClass.getMethods()) {
+        if (method.getParameterCount() != 0) {
+          continue;
+        }
+        Class<?> returnType = method.getReturnType();
+        if (!Iterable.class.isAssignableFrom(returnType) && !returnType.isArray()) {
+          continue;
+        }
+        try {
+          List<Object> next = new ArrayList<>();
+          addEntityCandidates(next, method.invoke(level));
+          if (!next.isEmpty()) {
+            cachedEntityCollectionMethod = method;
+            result.addAll(next);
+            break;
+          }
+        } catch (Throwable ignored) {
+          // Try the next entity collection.
+        }
+      }
+    }
+    cachedEntityLevel = level;
+    cachedEntityCandidates = result;
+    cachedEntitiesAtMs = now;
+    return result;
+  }
+
+  private static Object invokeCachedEntityCollection(Object level) {
+    Method method = cachedEntityCollectionMethod;
+    if (level == null || method == null || cachedEntityMethodOwner != level.getClass()) {
+      return null;
+    }
+    try {
+      return method.invoke(level);
+    } catch (Throwable ignored) {
+      cachedEntityCollectionMethod = null;
+      entityMethodScanDone = false;
+      return null;
+    }
+  }
+
+  private static void addEntityCandidates(List<Object> result, Object value) {
+    if (value == null) {
+      return;
+    }
+    if (value instanceof Iterable<?> iterable) {
+      for (Object entity : iterable) {
+        addEntityCandidate(result, entity);
+        if (result.size() >= MAX_ENTITIES) {
+          return;
+        }
+      }
+      return;
+    }
+    if (value.getClass().isArray()) {
+      int length = Math.min(MAX_ENTITIES, java.lang.reflect.Array.getLength(value));
+      for (int index = 0; index < length; index += 1) {
+        addEntityCandidate(result, java.lang.reflect.Array.get(value, index));
+      }
+    }
+  }
+
+  private static void addEntityCandidate(List<Object> result, Object entity) {
+    if (entity != null && !result.contains(entity) && invokeAny(entity, "getBoundingBox", "method_5829") != null
+        && (isLivingEntity(entity) || isItemEntity(entity))) {
+      result.add(entity);
+    }
+  }
+
+  private static boolean nearPlayer(Object entity, Object player) {
+    return distanceSquared(player, entity) <= MAX_DISTANCE_SQUARED;
+  }
+
+  private static double distanceSquared(Object left, Object right) {
+    double lx = readDouble(left, Double.NaN, "getX", "method_23317", "x");
+    double ly = readDouble(left, Double.NaN, "getY", "method_23318", "y");
+    double lz = readDouble(left, Double.NaN, "getZ", "method_23321", "z");
+    double rx = readDouble(right, Double.NaN, "getX", "method_23317", "x");
+    double ry = readDouble(right, Double.NaN, "getY", "method_23318", "y");
+    double rz = readDouble(right, Double.NaN, "getZ", "method_23321", "z");
+    if (!Double.isFinite(lx) || !Double.isFinite(ly) || !Double.isFinite(lz)
+        || !Double.isFinite(rx) || !Double.isFinite(ry) || !Double.isFinite(rz)) {
+      return Double.POSITIVE_INFINITY;
+    }
+    double dx = lx - rx;
+    double dy = ly - ry;
+    double dz = lz - rz;
+    return (dx * dx) + (dy * dy) + (dz * dz);
+  }
+
+  private static boolean isLivingEntity(Object entity) {
+    for (String className : new String[] { "net.minecraft.world.entity.LivingEntity", "net.minecraft.class_1309" }) {
+      try {
+        if (Class.forName(className).isInstance(entity)) {
+          return true;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return invokeAny(entity, "getHealth", "method_6032") instanceof Number;
+  }
+
+  private static boolean isPlayerEntity(Object entity) {
+    for (String className : new String[] { "net.minecraft.world.entity.player.Player", "net.minecraft.class_1657" }) {
+      try {
+        if (Class.forName(className).isInstance(entity)) {
+          return true;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return false;
+  }
+
+  private static boolean isItemEntity(Object entity) {
+    for (String className : new String[] { "net.minecraft.world.entity.item.ItemEntity", "net.minecraft.class_1542" }) {
+      try {
+        if (Class.forName(className).isInstance(entity)) {
+          return true;
+        }
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    String name = entity == null ? "" : entity.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+    return name.endsWith("itementity") || name.endsWith("class_1542");
+  }
+
+  private static Object vec3(double x, double y, double z) {
+    for (String className : new String[] { "net.minecraft.world.phys.Vec3", "net.minecraft.class_243" }) {
+      try {
+        Class<?> vec = Class.forName(className);
+        Constructor<?> constructor = vec.getConstructor(Double.TYPE, Double.TYPE, Double.TYPE);
+        return constructor.newInstance(Double.valueOf(x), Double.valueOf(y), Double.valueOf(z));
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return null;
+  }
+
+  private static Object minecraftClient() {
+    Object official = staticInvoke("net.minecraft.client.Minecraft", "getInstance");
+    return official != null ? official : staticInvoke("net.minecraft.class_310", "method_1551");
+  }
+
+  private static Object staticInvoke(String className, String methodName) {
+    try {
+      return Class.forName(className).getMethod(methodName).invoke(null);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static Object getAnyField(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      Class<?> type = target.getClass();
+      while (type != null) {
+        try {
+          java.lang.reflect.Field field = type.getDeclaredField(name);
+          field.setAccessible(true);
+          return field.get(target);
+        } catch (Throwable ignored) {
+          type = type.getSuperclass();
+        }
+      }
+      try {
+        return target.getClass().getField(name).get(target);
+      } catch (Throwable ignored) {
+        // Try the next field name.
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeAny(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name);
+        if (method.getParameterCount() == 0) {
+          return method.invoke(target);
+        }
+      } catch (Throwable ignored) {
+        try {
+          Method method = target.getClass().getDeclaredMethod(name);
+          method.setAccessible(true);
+          if (method.getParameterCount() == 0) {
+            return method.invoke(target);
+          }
+        } catch (Throwable alsoIgnored) {
+          // Try the next name.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeIntArg(Object target, int argument, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name, Integer.TYPE);
+        return method.invoke(target, Integer.valueOf(argument));
+      } catch (Throwable ignored) {
+        // Try the next name.
+      }
+    }
+    return null;
+  }
+
+  private static double readDouble(Object target, double fallback, String... names) {
+    if (target == null) {
+      return fallback;
+    }
+    for (String name : names) {
+      Object value = invokeAny(target, name);
+      if (value instanceof Number number) {
+        return number.doubleValue();
+      }
+      Object field = getAnyField(target, name);
+      if (field instanceof Number number) {
+        return number.doubleValue();
+      }
+    }
+    return fallback;
+  }
+
+  private static boolean booleanValue(Object value, boolean fallback) {
+    return value instanceof Boolean bool ? bool.booleanValue() : fallback;
+  }
+}
+`,
+  'dev/xlauncher/client/TargetFrameRenderer.java': String.raw`
+package dev.xlauncher.client;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+
+final class TargetFrameRenderer {
+  private static volatile boolean registered;
+
+  private TargetFrameRenderer() {
+  }
+
+  static void register() {
+    if (registered) {
+      return;
+    }
+    registered = true;
+    boolean modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "COLLECT_SUBMITS");
+    if (!modern) modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "BEFORE_GIZMOS");
+    if (!modern) modern = registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents", "AFTER_SOLID_FEATURES");
+    if (!modern) {
+      registerRenderEvent("net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents", "LAST");
+    }
+  }
+
+  static void drawWorldDirect(Object context) {
+    drawWorld(new Object[] { context });
+  }
+
+  private static boolean registerRenderEvent(String className, String fieldName) {
+    try {
+      Object event = Class.forName(className).getField(fieldName).get(null);
+      Object invoker = event.getClass().getMethod("invoker").invoke(event);
+      Class<?> listenerType = listenerInterface(invoker);
+      if (listenerType == null) {
+        return false;
+      }
+      InvocationHandler handler = (proxy, method, args) -> {
+        if (method.getDeclaringClass() == Object.class) {
+          if ("toString".equals(method.getName())) {
+            return "X Launcher Target Frame";
+          }
+          if ("hashCode".equals(method.getName())) {
+            return Integer.valueOf(System.identityHashCode(proxy));
+          }
+          if ("equals".equals(method.getName())) {
+            return Boolean.valueOf(args != null && args.length == 1 && proxy == args[0]);
+          }
+        }
+        drawWorld(args);
+        return defaultValue(method.getReturnType());
+      };
+      Object listener = Proxy.newProxyInstance(listenerType.getClassLoader(), new Class<?>[] { listenerType }, handler);
+      event.getClass().getMethod("register", Object.class).invoke(event, listener);
+      return true;
+    } catch (Throwable ignored) {
+      return false;
+    }
+  }
+
+  private static Class<?> listenerInterface(Object invoker) {
+    if (invoker == null) {
+      return null;
+    }
+    for (Class<?> candidate : invoker.getClass().getInterfaces()) {
+      if (!candidate.getName().startsWith("java.")) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  private static Object defaultValue(Class<?> type) {
+    if (type == null || type == Void.TYPE || !type.isPrimitive()) {
+      return null;
+    }
+    if (type == Boolean.TYPE) {
+      return Boolean.TRUE;
+    }
+    if (type == Integer.TYPE || type == Short.TYPE || type == Byte.TYPE || type == Character.TYPE) {
+      return Integer.valueOf(0);
+    }
+    if (type == Long.TYPE) {
+      return Long.valueOf(0L);
+    }
+    if (type == Float.TYPE) {
+      return Float.valueOf(0.0F);
+    }
+    if (type == Double.TYPE) {
+      return Double.valueOf(0.0D);
+    }
+    return null;
+  }
+
+  private static void drawWorld(Object[] eventArgs) {
+    if (!moduleEnabled()) {
+      return;
+    }
+    Object target = MobCameraTracker.trackedTarget();
+    if (!isValidTarget(target)) {
+      return;
+    }
+    Object client = minecraftClient();
+    if (client == null) {
+      return;
+    }
+    Object collectorScope = openGizmoCollector(eventArgs, client);
+    if (collectorScope == null) {
+      return;
+    }
+    try {
+      emitTargetFrame(target);
+    } catch (Throwable ignored) {
+      // Missing gizmo support disables the marker for this frame.
+    } finally {
+      closeQuietly(collectorScope);
+    }
+  }
+
+  private static boolean moduleEnabled() {
+    return MenuModules.enabled("mobtrack");
+  }
+
+  private static boolean isValidTarget(Object entity) {
+    if (entity == null) {
+      return false;
+    }
+    if (booleanValue(invokeAny(entity, "isRemoved", "method_31481"), false)
+        || booleanValue(invokeAny(entity, "isSpectator", "method_7325"), false)) {
+      return false;
+    }
+    Object alive = invokeAny(entity, "isAlive", "method_5805");
+    return !(alive instanceof Boolean bool) || bool.booleanValue();
+  }
+
+  private static Object openGizmoCollector(Object[] eventArgs, Object client) {
+    Object context = eventArgs != null && eventArgs.length > 0 ? eventArgs[0] : null;
+    Object levelRenderer = invokeAny(context, "levelRenderer");
+    if (levelRenderer == null) {
+      levelRenderer = getAnyField(client, "levelRenderer", "worldRenderer", "field_1769");
+    }
+    Object scope = invokeAny(levelRenderer, "collectPerFrameRenderThreadGizmos");
+    if (scope != null) {
+      return scope;
+    }
+    Object collector = getAnyField(levelRenderer, "collectedGizmos");
+    if (collector == null) {
+      return null;
+    }
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      for (Method method : gizmos.getMethods()) {
+        if (!"withCollector".equals(method.getName()) || method.getParameterCount() != 1 || !method.getParameterTypes()[0].isInstance(collector)) {
+          continue;
+        }
+        return method.invoke(null, collector);
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+    return null;
+  }
+
+  private static void closeQuietly(Object value) {
+    if (value == null) {
+      return;
+    }
+    try {
+      if (value instanceof AutoCloseable closeable) {
+        closeable.close();
+        return;
+      }
+      invokeAny(value, "close");
+    } catch (Throwable ignored) {
+      // Per-frame collector cleanup is best-effort.
+    }
+  }
+
+  private static void emitTargetFrame(Object entity) {
+    int rgb = LauncherTheme.accent();
+    int stroke = 0xFF000000 | (rgb & 0x00FFFFFF);
+    int fill = 0x76000000 | (rgb & 0x00FFFFFF);
+    int glow = 0x3E000000 | (rgb & 0x00FFFFFF);
+    Object box = invokeAny(entity, "getBoundingBox", "method_5829");
+    boolean drew = false;
+    if (box != null) {
+      drew = emitAabb(box, stroke, 8.0F, glow, true);
+      drew = emitAabb(box, stroke, 4.25F, fill, false) || drew;
+    }
+    if (drew) {
+      return;
+    }
+    double x = readDouble(entity, Double.NaN, "getX", "method_23317", "x");
+    double y = readDouble(entity, Double.NaN, "getY", "method_23318", "y");
+    double z = readDouble(entity, Double.NaN, "getZ", "method_23321", "z");
+    double height = readDouble(entity, 1.7D, "getBbHeight", "getHeight", "method_17682", "field_6013");
+    if (Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)) {
+      emitPoint(x, y + (Math.max(0.4D, height) * 0.5D), z, stroke, 20.0F);
+    }
+  }
+
+  private static boolean emitAabb(Object box, int stroke, float width, int fill, boolean corners) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object style = gizmoStyle(stroke, width, fill);
+      if (box == null || style == null) {
+        return false;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"cuboid".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        try {
+          if (types.length == 2 && types[0].isInstance(box) && types[1].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, box, style), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(box) && types[1].isInstance(style) && types[2] == Boolean.TYPE) {
+            applyGizmoProperties(method.invoke(null, box, style, Boolean.valueOf(corners)), true);
+            return true;
+          }
+          if (types.length == 3 && types[0].isInstance(box) && types[1] == Float.TYPE && types[2].isInstance(style)) {
+            applyGizmoProperties(method.invoke(null, box, Float.valueOf(corners ? 0.035F : 0.01F), style), true);
+            return true;
+          }
+        } catch (Throwable ignored) {
+          // Try the next overload.
+        }
+      }
+    } catch (Throwable ignored) {
+      return false;
+    }
+    return false;
+  }
+
+  private static void emitPoint(double x, double y, double z, int color, float size) {
+    try {
+      Class<?> gizmos = Class.forName("net.minecraft.gizmos.Gizmos");
+      Object position = vec3(x, y, z);
+      if (position == null) {
+        return;
+      }
+      for (Method method : gizmos.getMethods()) {
+        if (!"point".equals(method.getName())) {
+          continue;
+        }
+        Class<?>[] types = method.getParameterTypes();
+        if (types.length == 3 && types[0].isInstance(position) && types[1] == Integer.TYPE && types[2] == Float.TYPE) {
+          applyGizmoProperties(method.invoke(null, position, Integer.valueOf(color), Float.valueOf(size)), true);
+          return;
+        }
+      }
+    } catch (Throwable ignored) {
+      // Fallback point marker is optional.
+    }
+  }
+
+  private static Object gizmoStyle(int stroke, float width, int fill) {
+    try {
+      Class<?> style = Class.forName("net.minecraft.gizmos.GizmoStyle");
+      try {
+        return style.getMethod("strokeAndFill", Integer.TYPE, Float.TYPE, Integer.TYPE)
+            .invoke(null, Integer.valueOf(stroke), Float.valueOf(width), Integer.valueOf(fill));
+      } catch (Throwable ignored) {
+        // Fall through to stroke-only style.
+      }
+      try {
+        return style.getMethod("stroke", Integer.TYPE, Float.TYPE)
+            .invoke(null, Integer.valueOf(stroke), Float.valueOf(width));
+      } catch (Throwable ignored) {
+        return style.getMethod("stroke", Integer.TYPE).invoke(null, Integer.valueOf(stroke));
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static void applyGizmoProperties(Object properties, boolean alwaysOnTop) {
+    if (properties == null) {
+      return;
+    }
+    try {
+      if (alwaysOnTop) {
+        invokeAny(properties, "setAlwaysOnTop");
+      }
+      invokeIntArg(properties, 55, "persistForMillis");
+      invokeAny(properties, "fadeOut");
+    } catch (Throwable ignored) {
+      // Visual properties are optional across Minecraft builds.
+    }
+  }
+
+  private static Object vec3(double x, double y, double z) {
+    for (String className : new String[] { "net.minecraft.world.phys.Vec3", "net.minecraft.class_243" }) {
+      try {
+        Class<?> vec = Class.forName(className);
+        Constructor<?> constructor = vec.getConstructor(Double.TYPE, Double.TYPE, Double.TYPE);
+        return constructor.newInstance(Double.valueOf(x), Double.valueOf(y), Double.valueOf(z));
+      } catch (Throwable ignored) {
+        // Try the next mapping name.
+      }
+    }
+    return null;
+  }
+
+  private static Object minecraftClient() {
+    Object official = staticInvoke("net.minecraft.client.Minecraft", "getInstance");
+    return official != null ? official : staticInvoke("net.minecraft.class_310", "method_1551");
+  }
+
+  private static Object staticInvoke(String className, String methodName) {
+    try {
+      return Class.forName(className).getMethod(methodName).invoke(null);
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static Object getAnyField(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      Class<?> type = target.getClass();
+      while (type != null) {
+        try {
+          java.lang.reflect.Field field = type.getDeclaredField(name);
+          field.setAccessible(true);
+          return field.get(target);
+        } catch (Throwable ignored) {
+          type = type.getSuperclass();
+        }
+      }
+      try {
+        return target.getClass().getField(name).get(target);
+      } catch (Throwable ignored) {
+        // Try the next field name.
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeAny(Object target, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name);
+        if (method.getParameterCount() == 0) {
+          return method.invoke(target);
+        }
+      } catch (Throwable ignored) {
+        try {
+          Method method = target.getClass().getDeclaredMethod(name);
+          method.setAccessible(true);
+          if (method.getParameterCount() == 0) {
+            return method.invoke(target);
+          }
+        } catch (Throwable alsoIgnored) {
+          // Try the next name.
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Object invokeIntArg(Object target, int argument, String... names) {
+    if (target == null) {
+      return null;
+    }
+    for (String name : names) {
+      try {
+        Method method = target.getClass().getMethod(name, Integer.TYPE);
+        return method.invoke(target, Integer.valueOf(argument));
+      } catch (Throwable ignored) {
+        // Try the next name.
+      }
+    }
+    return null;
+  }
+
+  private static double readDouble(Object target, double fallback, String... names) {
+    if (target == null) {
+      return fallback;
+    }
+    for (String name : names) {
+      Object value = invokeAny(target, name);
+      if (value instanceof Number number) {
+        return number.doubleValue();
+      }
+      Object field = getAnyField(target, name);
+      if (field instanceof Number number) {
+        return number.doubleValue();
+      }
+    }
+    return fallback;
+  }
+
+  private static boolean booleanValue(Object value, boolean fallback) {
+    return value instanceof Boolean bool ? bool.booleanValue() : fallback;
+  }
+}
+`,
+  'dev/xlauncher/client/TimerDisplaySettings.java': String.raw`
+package dev.xlauncher.client;
+
+import java.util.prefs.Preferences;

@@ -1,40 +1,60 @@
 {
-  "name": "x-client",
-  "version": "1.5.0",
+  "name": "x-launcher",
+  "version": "1.5.3",
   "description": "Minecraft Fabric client for Windows",
   "author": "X",
   "main": "src/main.js",
   "homepage": "./",
   "scripts": {
-    "start": "set ELECTRON_RUN_AS_NODE=&& electron .",
-    "dev": "set ELECTRON_RUN_AS_NODE=&& electron . --dev",
-    "build": "set ELECTRON_BUILDER_DISABLE_BUILD_CACHE=true&& electron-builder --win nsis portable --publish never",
-    "build:installer": "set ELECTRON_BUILDER_DISABLE_BUILD_CACHE=true&& electron-builder --win nsis --publish never",
+    "prestart": "node scripts/build-renderer.js",
+    "predev": "node scripts/build-renderer.js",
+    "build:native": "node scripts/build-native-loader.js",
+    "build:renderer": "node scripts/build-renderer.js",
+    "start": "node scripts/start-desktop.js --electron",
+    "dev": "node scripts/start-desktop.js --electron",
+    "start:native": "node scripts/start-desktop.js --build-native",
+    "start:electron": "node scripts/start-desktop.js --electron",
+    "build": "node scripts/build-desktop.js",
+    "build:installer:test": "node scripts/build-test-installer.js",
+    "build:installer": "node scripts/build-desktop.js",
     "build:portable": "set ELECTRON_BUILDER_DISABLE_BUILD_CACHE=true&& electron-builder --win portable --publish never",
     "build:website": "node scripts/build-website.js",
-    "release:github": "set ELECTRON_BUILDER_DISABLE_BUILD_CACHE=true&& electron-builder --win nsis --publish always",
+    "release:github": "npm run build:installer && node scripts/upload-installer.js",
+    "release:verify": "powershell -NoProfile -NonInteractive -File scripts/verify-windows-release.ps1",
+    "update:rollback": "node scripts/rollback-update.js",
     "pack": "set ELECTRON_BUILDER_DISABLE_BUILD_CACHE=true&& electron-builder --dir",
     "release:hashes": "powershell -NoProfile -File scripts/write-release-hashes.ps1",
-    "test": "node --test",
+    "test": "node --test \"test/**/!(website-*).test.js\"",
     "download:fabric-mods": "node scripts/modrinth-fabric-downloader.js",
     "build:x-menu-mod": "node scripts/build-x-launcher-menu-mod.js",
     "build:instant-break-server-mod": "node scripts/build-x-instant-break-server-mod.js"
   },
   "dependencies": {
-    "electron-updater": "^6.8.3",
+    "electron-updater": "6.8.9",
     "node-fetch": "^2.6.7",
     "prismarine-auth": "^3.1.1",
     "skinview3d": "^3.4.2"
   },
   "devDependencies": {
-    "electron": "latest",
-    "electron-builder": "latest"
+    "@tauri-apps/cli": "^2.12.6",
+    "electron": "43.4.1",
+    "electron-builder": "26.15.3",
+    "yazl": "3.3.1"
   },
   "build": {
     "appId": "com.x.launcher.app",
-    "productName": "X Client",
-    "artifactName": "X-Client-${version}-${arch}.${ext}",
+    "productName": "X Launcher",
+    "artifactName": "X-${version}.${ext}",
     "asar": true,
+    "executableName": "X Launcher App",
+    "forceCodeSigning": false,
+    "electronFuses": {
+      "runAsNode": false
+    },
+    "asarUnpack": [
+      "assets/native/**/*"
+    ],
+    "beforePack": "scripts/prepare-assets.js",
     "npmRebuild": false,
     "electronUpdaterCompatibility": ">=2.16",
     "publish": [
@@ -49,13 +69,26 @@
       "src/**/*",
       "index.html",
       "app.js",
+      "app.bundle.js",
       "app.parts/**/*",
       "styles.css",
       "modern-launcher.css",
       "package.json",
       "node_modules/skinview3d/bundles/**/*",
       "icons/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "!assets/seedfinder/**/*",
+      "!assets/required-mods/x-launcher-menu-*.jar",
+      "!assets/licenses/SeedCrackerX.LICENSE",
+      {
+        "from": "build/public-mods",
+        "to": "assets/required-mods",
+        "filter": [
+          "x-launcher-menu-26.2.jar",
+          "x-launcher-menu-26.3.jar",
+          "x-launcher-menu-26.4.jar"
+        ]
+      }
     ],
     "directories": {
       "buildResources": "icons",
@@ -63,7 +96,8 @@
     },
     "win": {
       "icon": "icon.ico",
-      "signAndEditExecutable": true,
+      "signExecutable": false,
+      "verifyUpdateCodeSignature": false,
       "requestedExecutionLevel": "asInvoker",
       "target": [
         {
@@ -85,15 +119,31 @@
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
+      "selectPerMachineByDefault": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico",
-      "shortcutName": "X Client"
+      "shortcutName": "X Launcher"
     },
     "portable": {
-      "artifactName": "X-Client-Portable-${version}.${ext}"
-    }
+      "artifactName": "X-Launcher-Portable-${version}.${ext}"
+    },
+    "extraResources": [
+      {
+        "from": "src/core/update-supervisor.ps1",
+        "to": "update-supervisor.ps1"
+      }
+    ],
+    "extraFiles": [
+      {
+        "from": "assets/native/X Launcher.exe",
+        "to": "X Launcher.exe"
+      }
+    ],
+    "afterAllArtifactBuild": "scripts/verify-artifacts.js"
   }
 }

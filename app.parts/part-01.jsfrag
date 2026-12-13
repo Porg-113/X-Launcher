@@ -1,6 +1,7 @@
-﻿// Minecraft Launcher with Fabric Support
+// Minecraft Launcher with Fabric Support
 const X_LAUNCHER_LANGUAGE_STORAGE_KEY = 'xLauncherLanguagePreference';
-const X_LAUNCHER_SUPPORTED_LANGUAGES = ['de', 'en'];
+// English-only release policy. See X Client Website/launcher-language-policy.md before changing.
+const X_LAUNCHER_SUPPORTED_LANGUAGES = ['en'];
 const X_LAUNCHER_LANGUAGE_NAMES = {
   de: 'Deutsch',
   en: 'English'
@@ -33,13 +34,48 @@ function hasAdminPermission() {
 }
 
 const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
+  ["Alle Standard-Mods installieren", "Install all default mods"],
+  ["CurseForge ist ausgeschaltet.", "CurseForge is disabled."],
+  ["Name des Offline-Spielers", "Offline player name"],
+  ["Installiere Minecraft: Java &amp; Bedrock Edition f\u00fcr PC. Danach kannst du X Launcher verwenden.", "Install Minecraft: Java &amp; Bedrock Edition for PC to use X Launcher."],
+  ["Ohne Zusatzoptionen wird nur die Fabric API installiert.", "Without extra options, only Fabric API is installed."],
+  ["Reduziert die Startlast und verwendet 2D-Skinvorschauen.", "Reduces startup load and uses 2D skin previews."],
+  ["Zeigt Skins als 2D-Bilder und l\u00e4dt Mods sowie Profile erst beim \u00d6ffnen ihres Tabs.", "Uses 2D skin previews and loads mods and profiles when you open their tab."],
+  ["3D-Vorschauen und vollst\u00e4ndiges Laden sind aktiv.", "3D previews and full loading are enabled."],
+  ["Schaltet die CurseForge-Websuche im Download-Bereich frei.", "Enables CurseForge website search in Downloads."],
+  ["X Launcher ist ein unabh\u00e4ngiger, inoffizieller Client und steht in keiner Verbindung zu Mojang oder Microsoft.", "X Launcher is an independent, unofficial client and is not affiliated with Mojang or Microsoft."],
+  ["Launcher wird vorbereitet...", "Preparing launcher..."],
+  ["Lege den Namen fest, unter dem dein Offline-Spieler im Launcher gespeichert wird.", "Choose a name for your offline player."],
+  ["Discord \u00f6ffnen", "Open Discord"],
+  ["YouTube \u00f6ffnen", "Open YouTube"],
+  ["X Launcher auf YouTube", "X Launcher on YouTube"],
+  ["Starten &amp; Online", "Start &amp; go online"],
+  ["Ladebildschirm schlie\u00dfen", "Close loading screen"],
+  ["Launcher Update l\u00e4uft", "Launcher update in progress"],
+  ["Discord beitreten. YouTube abonnieren.", "Join Discord. Subscribe on YouTube."],
+  ["Discord beitreten", "Join Discord"],
+  ["Auf YouTube abonnieren", "Subscribe on YouTube"],
+  ["Weiter", "Continue"],
+  ['Skin umbenennen', 'Rename skin'],
+  ['Neuer Skin-Name', 'New skin name'],
+  ['Skin-Name', 'Skin name'],
+  ['Speichern', 'Save'],
+  ['Abbrechen', 'Cancel'],
+  ['Skin konnte nicht umbenannt werden.', 'Could not rename skin.'],
+  ['Skin umbenannt.', 'Skin renamed.'],
   ['Minimieren', 'Minimize'],
   ['Maximieren', 'Maximize'],
   ['Wiederherstellen', 'Restore'],
   ['Schließen', 'Close'],
   ['Keine Internetverbindung.', 'No internet connection.'],
   ['Modrinth ist momentan nicht erreichbar.', 'Modrinth is currently unreachable.'],
+  ['Modrinth wird geladen...', 'Loading Modrinth...'],
+  ['Modrinth konnte nicht geladen werden.', 'Modrinth could not be loaded.'],
   ['Microsoft-Anmeldung momentan nicht verfügbar.', 'Microsoft sign-in is currently unavailable.'],
+  ['Launcher nach Minecraft-Start minimieren', 'Minimize launcher after Minecraft starts'],
+  ['Minimiert den Launcher, sobald Minecraft erfolgreich gestartet wurde.', 'Minimizes the launcher once Minecraft has started successfully.'],
+  ['Launcher wird nach Minecraft-Start minimiert.', 'Launcher will be minimized after Minecraft starts.'],
+  ['Automatisches Minimieren des Launchers deaktiviert.', 'Automatic launcher minimization disabled.'],
   ['Launcher-Server antwortet nicht.', 'Launcher server is not responding.'],
   ['Downloads sind derzeit deaktiviert.', 'Downloads are currently disabled.'],
   ['Verbindung wiederhergestellt', 'Connection restored'],
@@ -66,7 +102,11 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Server-Favoriten', 'Server favorites'],
   ['Mods verwalten', 'Manage mods'],
   ['Mods-Ordner öffnen', 'Open mods folder'],
-  ['Alle prüfen', 'Check all'],
+  ['Alle anpassen', 'Adjust all'],
+  ['Standard-Mods neu installieren', 'Reinstall standard mods'],
+  ['Standard-Mods löschen und passend zur Minecraft-Version neu installieren', 'Delete and reinstall standard mods for the selected Minecraft version'],
+  ['Installiere Standard-Mods neu...', 'Reinstalling standard mods...'],
+  ['Standard-Mods wurden neu installiert.', 'Standard mods were reinstalled.'],
   ['Mods für diese Version', 'Mods for this version'],
   ['Ausgeblendet', 'Hidden'],
   ['Ausgeblendete Pflichtmods', 'Hidden required mods'],
@@ -79,6 +119,10 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Mods hier ablegen', 'Drop mods here'],
   ['JAR-Dateien', 'JAR files'],
   ['Mods herunterladen', 'Download mods'],
+  ['CurseForge im Launcher durchsuchen', 'Search CurseForge in the launcher'],
+  ['Download', 'Download'],
+  ['Download-Anbieter', 'Download provider'],
+  ['Nicht unterstützt', 'Not supported'],
   ['Installiert in den Launcher-Standard.', 'Installs into the launcher default.'],
   ['Modrinth Typen', 'Modrinth types'],
   ['Ressourcenpakete', 'Resource packs'],
@@ -93,11 +137,26 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Jedes Profil hat genau eine Fabric-Version und einen eigenen Mods-Ordner.', 'Each profile has exactly one Fabric version and its own mods folder.'],
   ['Profil-Name eingeben...', 'Enter profile name...'],
   ['Profil erstellen', 'Create profile'],
+  ['Profil umbenennen', 'Rename profile'],
+  ['Neuer Profilname', 'New profile name'],
+  ['Profil wurde umbenannt.', 'Profile renamed.'],
+  ['Vorbereiten…', 'Preparing…'],
+  ['Fertig', 'Finished'],
+  ['Löschen…', 'Deleting…'],
+  ['Installieren…', 'Installing…'],
+  ['Mods bereinigen…', 'Cleaning up mods…'],
+  ['Dateien herunterladen…', 'Downloading files…'],
+  ['Installierte Dateien prüfen…', 'Checking installed files…'],
+  ['Minecraft-Version prüfen…', 'Checking Minecraft version…'],
+  ['Minecraft-Dateien vorbereiten…', 'Preparing Minecraft files…'],
+  ['Profil und Einstellungen anlegen…', 'Creating profile and settings…'],
+  ['Profil-Mods installieren…', 'Installing profile mods…'],
+  ['Profil-Inhalte prüfen…', 'Checking profile content…'],
+  ['Profil-Dateien erfassen…', 'Scanning profile files…'],
+  ['Profil-Dateien kopieren…', 'Copying profile files…'],
+  ['Kopie und Einstellungen speichern…', 'Saving copy and settings…'],
   ['Deine Profile', 'Your profiles'],
-  ['Einstellungen kopieren', 'Copy settings'],
-  ['Einstellungen einfügen', 'Paste settings'],
   ['Profil-Aktionen', 'Profile actions'],
-  ['Einstellungen kopiert.', 'Settings copied.'],
   ['Kopiere zuerst die Einstellungen eines Profils.', 'Copy a profile’s settings first.'],
   ['Dieses Profil hat noch keine Minecraft-Einstellungen.', 'This profile does not have Minecraft settings yet.'],
   ['Server speichern', 'Save server'],
@@ -112,12 +171,59 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Offline hinzufügen', 'Add offline'],
   ['Gespeicherte Accounts', 'Saved accounts'],
   ['Noch keine Accounts geladen.', 'No accounts loaded yet.'],
-  ['Skin Auswahl', 'Skin selection'],
+  ['Skin-Auswahl', 'Skin selection'],
+  ['Skin auswählen und verwalten.', 'Select and manage skins.'],
+  ['Aktueller Skin', 'Current skin'],
+  ['Meine Skins', 'My skins'],
   ['Skin importieren', 'Import skin'],
   ['Noch kein Skin ausgewählt.', 'No skin selected yet.'],
   ['Aktiven Skin entfernen', 'Remove active skin'],
   ['Gespeicherte Skins', 'Saved skins'],
   ['Skin-Bibliothek', 'Skin library'],
+  ['Cape-Auswahl', 'Cape selection'],
+  ['Cape ablegen', 'Unequip cape'],
+  ['Eigene Capes', 'Custom capes'],
+  ['Offizielle Minecraft-Capes', 'Official Minecraft capes'],
+  ['Pixel-Cape erstellen', 'Create pixel cape'],
+  ['Jedes Quadrat entspricht genau einem Minecraft-Pixel.', 'Each square is exactly one Minecraft pixel.'],
+  ['Cape-Name', 'Cape name'],
+  ['Farbe', 'Color'],
+  ['Radierer', 'Eraser'],
+  ['Rückgängig', 'Undo'],
+  ['Wiederholen', 'Redo'],
+  ['Cape-Textur für Elytra verwenden', 'Use cape texture for Elytra'],
+  ['Cape-Seite', 'Cape face'],
+  ['Vorne', 'Front'],
+  ['Hinten', 'Back'],
+  ['Links', 'Left'],
+  ['Rechts', 'Right'],
+  ['Oben', 'Top'],
+  ['Unten', 'Bottom'],
+  ['Vorne · zum Spieler', 'Front · facing the player'],
+  ['Hinten · von außen sichtbar', 'Back · visible outside'],
+  ['Linke Kante', 'Left edge'],
+  ['Rechte Kante', 'Right edge'],
+  ['Obere Kante', 'Top edge'],
+  ['Untere Kante', 'Bottom edge'],
+  ['Cape-Pixeleditor', 'Cape pixel editor'],
+  ['Vorschau', 'Preview'],
+  ['Neues Cape erstellen', 'Create new cape'],
+  ['Neues Cape', 'New cape'],
+  ['Keine offiziellen Capes für diesen Account gefunden.', 'No official capes found for this account.'],
+  ['Cape bearbeiten', 'Edit cape'],
+  ['Cape löschen', 'Delete cape'],
+  ['Cape konnte nicht geändert werden.', 'Cape could not be changed.'],
+  ['Cape angelegt. Starte Minecraft neu, um es zu sehen.', 'Cape equipped. Restart Minecraft to see it.'],
+  ['Cape abgelegt.', 'Cape unequipped.'],
+  ['Cape konnte nicht gelöscht werden.', 'Cape could not be deleted.'],
+  ['Aktives Cape wurde abgelegt und gelöscht.', 'The active cape was unequipped and deleted.'],
+  ['Cape gelöscht.', 'Cape deleted.'],
+  ['Cape konnte nicht zum Bearbeiten geöffnet werden.', 'Cape could not be opened for editing.'],
+  ['Cape-Textur konnte nicht geladen werden.', 'Cape texture could not be loaded.'],
+  ['Bitte gib einen Namen für dein Cape ein.', 'Please enter a name for your cape.'],
+  ['Cape konnte nicht gespeichert werden.', 'Cape could not be saved.'],
+  ['Eigenes Cape aktualisiert und lokal angelegt.', 'Custom cape updated and equipped locally.'],
+  ['Eigenes Cape gespeichert und lokal angelegt.', 'Custom cape saved and equipped locally.'],
   ['Suche nach einem Namen, um passende Skins zu laden.', 'Search for a name to load matching skins.'],
   ['Name oder Skin-Typ...', 'Name or skin type...'],
   ['Design, Verhalten, Wartung und Speicherorte auf einen Blick.', 'Theme, behavior, maintenance, and folders at a glance.'],
@@ -128,14 +234,10 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Probleme prüfen oder die Einführung erneut ansehen.', 'Check problems or replay the introduction.'],
   ['Leistung', 'Performance'],
   ['Optionale Effekte und Ressourcenverbrauch.', 'Optional effects and resource usage.'],
-  ['Optik, Sprache und Sound des Launchers.', 'Launcher visuals, language, and sound.'],
+  ['Optik, Sprache und Sound des Launchers.', 'Launcher visuals and sound.'],
   ['Optik und Sound des Launchers.', 'Launcher visuals and sound.'],
   ['Design-Farbe', 'Theme color'],
   ['Primärfarbe für Akzente, Buttons und Markierungen.', 'Primary color for accents, buttons, and highlights.'],
-  ['Hell/Dunkel', 'Light/Dark'],
-  ['Dunkles Design wie bisher oder heller Launcher-Modus.', 'Dark design as before or a brighter launcher mode.'],
-  ['Hellmodus', 'Light mode'],
-  ['Synchronisiert den hellen Modus automatisch mit dem Launcher.', 'Automatically syncs light mode with the launcher.'],
   ['RGB-Modus', 'RGB mode'],
   ['Farben wechseln automatisch durch das Spektrum.', 'Colors cycle automatically through the spectrum.'],
   ['Rot:', 'Red:'],
@@ -208,6 +310,10 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Es ist noch kein Launcher-Update heruntergeladen.', 'No launcher update has been downloaded yet.'],
   ['Aktion bestätigen', 'Confirm action'],
   ['Bist du sicher?', 'Are you sure?'],
+  ['Minecraft erneut starten?', 'Launch Minecraft again?'],
+  ['Minecraft wurde in dieser Launcher-Sitzung bereits gestartet. Möchtest du es erneut starten?', 'Minecraft has already been launched during this launcher session. Do you want to launch it again?'],
+  ['Ja', 'Yes'],
+  ['Nein', 'No'],
   ['Abbrechen', 'Cancel'],
   ['Bestätigen', 'Confirm'],
   ['Skin-Modell wählen', 'Choose skin model'],
@@ -230,13 +336,6 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Nicht gefunden', 'Not found'],
   ['Vom aktiven Skin übernommen', 'Taken from the active skin'],
   ['Manuelle Design-Farbe', 'Manual theme color'],
-  ['Hellmodus aktiv', 'Light mode active'],
-  ['Dunkelmodus aktiv', 'Dark mode active'],
-  ['Automatisch: Hellmodus aktiv', 'Automatic: light mode active'],
-  ['Automatisch: Dunkelmodus aktiv', 'Automatic: dark mode active'],
-  ['Hellmodus aktiviert.', 'Light mode enabled.'],
-  ['Dunkelmodus aktiviert.', 'Dark mode enabled.'],
-  ['Systemdesign aktiviert.', 'System theme enabled.'],
   ['RGB-Modus aktiv', 'RGB mode active'],
   ['RGB-Modus wechselt die Launcher-Farbe automatisch.', 'RGB mode cycles the launcher color automatically.'],
   ['RGB-Modus aktiviert.', 'RGB mode enabled.'],
@@ -265,7 +364,7 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Auf der Startseite wählst du ein Profil und startest Minecraft. Der Status darüber zeigt, ob der Launcher bereit ist.', 'On the Home page you choose a profile and start Minecraft. The status above shows whether the launcher is ready.'],
   ['Gespeicherte Server-Favoriten erscheinen hier als Kacheln. Ein Klick startet das aktive Profil und verbindet direkt mit dem Server.', 'Saved server favorites appear here as tiles. One click starts the active profile and connects directly to the server.'],
   ['Dieses Feld bestimmt, mit welchem Profil gestartet wird. Profile haben eigene Fabric-Versionen und eigene Mods-Ordner.', 'This field decides which profile is launched. Profiles have their own Fabric versions and mods folders.'],
-  ['Links wechselst du zwischen Start, Mods, Modrinth, Profilen, Servern, Skins und Einstellungen. Accounts öffnest du oben rechts über deinen Namen.', 'Use the left side to switch between Home, Mods, Modrinth, Profiles, Servers, Skins, and Settings. Open accounts from your name in the top right.'],
+  ['Links wechselst du zwischen Start, Mods, Download, Profilen, Servern, Skins und Einstellungen. Accounts öffnest du oben rechts über deinen Namen.', 'Use the left side to switch between Home, Mods, Downloads, Profiles, Servers, Skins, and Settings. Open accounts from your name in the top right.'],
   ['Im Mods-Bereich legst du JAR-Dateien ab, öffnest den Mods-Ordner und prüfst installierte Mods passend zur ausgewählten Version.', 'In the Mods section you drop JAR files, open the mods folder, and check installed mods for the selected version.'],
   ['Hier suchst du direkt nach Mods, Shadern und Ressourcenpaketen. Die Treffer werden passend zum aktiven Profil gefiltert.', 'Search directly for mods, shaders, and resource packs here. Results are filtered for the active profile.'],
   ['Profile trennen Versionen und Modlisten voneinander. So kannst du mehrere Setups behalten, ohne die Mods jedes Mal umzubauen.', 'Profiles keep versions and mod lists separate, so you can keep multiple setups without rebuilding your mods each time.'],
@@ -276,27 +375,27 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Zusätzliche Offline-Accounts sind praktisch zum lokalen Testen. Online-Multiplayer funktioniert damit nur auf Offline-Mode-Servern.', 'Additional offline accounts are useful for local testing. Online multiplayer only works with them on offline-mode servers.'],
   ['In der Accountliste siehst du, welcher Account aktiv ist. Andere gespeicherte Accounts kannst du nutzen oder aus der Liste entfernen.', 'The account list shows which account is active. You can use other saved accounts or remove them from the list.'],
   ['Im Skin-Bereich importierst du Skins, setzt gespeicherte Skins aktiv und wählst bei Bedarf Slim oder Wide.', 'In the Skins section you import skins, activate saved skins, and choose Slim or Wide when needed.'],
-  ['In den Einstellungen änderst du Farbe, Sprache, Sound, Diagnose, Windows-Namen und den Standard-Mods-Ordner. Über diesen Button startest du das Tutorial erneut.', 'In Settings you change color, language, sound, diagnostics, Windows name, and the default mods folder. Use this button to replay the tutorial.'],
+  ['In den Einstellungen änderst du Farbe, Sprache, Sound, Diagnose, Windows-Namen und den Standard-Mods-Ordner. Über diesen Button startest du das Tutorial erneut.', 'In Settings you change color, sound, diagnostics, Windows name, and the default mods folder. Use this button to replay the tutorial.'],
   ['Das Tutorial ist abgeschlossen. Du kannst es jederzeit in den Einstellungen wiederholen.', 'The tutorial is complete. You can replay it from Settings at any time.'],
   ['Farbe übernommen. Du kannst jetzt fortfahren.', 'Color applied. You can continue now.'],
   ['Bitte zuerst eine Farbe einstellen.', 'Please set a color first.'],
   ['Tutorial übersprungen. Du kannst es in den Einstellungen erneut starten.', 'Tutorial skipped. You can restart it in Settings.'],
   ['Tutorial abgeschlossen. Du kannst es in den Einstellungen erneut starten.', 'Tutorial completed. You can restart it in Settings.'],
-  ['Dein X Client', 'Your X Client'],
+  ['Dein X Launcher', 'Your X Launcher'],
   ['Wähle zuerst deine Design-Farbe. Du kannst sie später jederzeit in den Einstellungen ändern.', 'First choose your theme color. You can change it later in Settings at any time.'],
   ['Farbe speichern', 'Save color'],
   ['Sicher anmelden', 'Sign in securely'],
-  ['Melde dich über Microsoft an. X Client ist ein unabhängiger, inoffizieller Client und steht in keiner Verbindung zu Mojang oder Microsoft.', 'Sign in through Microsoft. X Client is an independent, unofficial client and is not affiliated with Mojang or Microsoft.'],
+  ['Melde dich über Microsoft an. X Launcher ist ein unabhängiger, inoffizieller Client und steht in keiner Verbindung zu Mojang oder Microsoft.', 'Sign in through Microsoft. X Launcher is an independent, unofficial client and is not affiliated with Mojang or Microsoft.'],
   ['Offline spielen', 'Play offline'],
   ['Wenn du nur lokal testen willst, kannst du den Offline-Modus nutzen. Multiplayer funktioniert damit nur auf Offline-Mode-Servern.', 'For local testing, you can use offline mode. Multiplayer only works on offline-mode servers.'],
   ['Minecraft direkt starten', 'Launch Minecraft directly'],
-  ['Ein Klick startet Minecraft direkt mit dem ausgewählten Profil über X Client.', 'One click launches Minecraft directly with the selected profile through X Client.'],
+  ['Ein Klick startet Minecraft direkt mit dem ausgewählten Profil über X Launcher.', 'One click launches Minecraft directly with the selected profile through X Launcher.'],
   ['Direkt auf Server', 'Join a server directly'],
   ['Gespeicherte Server-Favoriten erscheinen hier als Kacheln. Ein Klick startet das aktive Profil und verbindet direkt mit dem Server.', 'Saved favorite servers appear here as tiles. One click launches the active profile and connects directly to the server.'],
   ['Aktives Profil', 'Active profile'],
   ['Das Standardprofil nutzt immer den normalen .minecraft/mods-Ordner. Zusätzliche Profile können weiterhin eigene Versionen und Mod-Sammlungen besitzen.', 'The default profile always uses the regular .minecraft/mods folder. Additional profiles can have their own versions and mod collections.'],
-  ['Links wechselst du zwischen Start, Mods, Modrinth, Profilen, Servern, Skins und Einstellungen. Accounts öffnest du oben rechts über deinen Namen.', 'Use the navigation on the left to switch between Home, Mods, Modrinth, Profiles, Servers, Skins, and Settings. Open Accounts using your name in the top right.'],
-  ['Ziehe Mod-JARs hier hinein oder verwalte installierte Mods. X Client achtet automatisch auf die Version des aktiven Profils.', 'Drop mod JARs here or manage installed mods. X Client automatically uses the version of the active profile.'],
+  ['Links wechselst du zwischen Start, Mods, Download, Profilen, Servern, Skins und Einstellungen. Accounts öffnest du oben rechts über deinen Namen.', 'Use the navigation on the left to switch between Home, Mods, Downloads, Profiles, Servers, Skins, and Settings. Open Accounts using your name in the top right.'],
+  ['Ziehe Mod-JARs hier hinein oder verwalte installierte Mods. X Launcher achtet automatisch auf die Version des aktiven Profils.', 'Drop mod JARs here or manage installed mods. X Launcher automatically uses the version of the active profile.'],
   ['Modrinth Suche', 'Modrinth search'],
   ['Hier suchst du direkt nach Mods, Shadern und Ressourcenpaketen. Die Treffer werden passend zum aktiven Profil gefiltert.', 'Search directly for mods, shaders, and resource packs here. Results are filtered for the active profile.'],
   ['Profile trennen Versionen und Modlisten voneinander. So kannst du mehrere Setups behalten, ohne die Mods jedes Mal umzubauen.', 'Profiles keep versions and mod lists separate, so you can maintain multiple setups without rearranging mods each time.'],
@@ -313,12 +412,38 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Accountliste', 'Account list'],
   ['In der Accountliste siehst du, welcher Account aktiv ist. Andere gespeicherte Accounts kannst du nutzen oder aus der Liste entfernen.', 'The account list shows which account is active. You can use other saved accounts or remove them from the list.'],
   ['Im Skin-Bereich importierst du Skins, setzt gespeicherte Skins aktiv und wählst bei Bedarf Slim oder Wide.', 'In the Skins section, you can import skins, activate saved skins, and choose Slim or Wide when needed.'],
-  ['Hier änderst du Design, Sprache, Sound und Diagnose. Über diesen Button kannst du die Einführung jederzeit erneut starten.', 'Change the theme, language, sound, and diagnostics here. You can replay this introduction at any time using this button.'],
-  ['Alles bereit. Wähle dein Profil und starte Minecraft direkt mit X Client.', 'Everything is ready. Select your profile and launch Minecraft directly with X Client.'],
+  ['Hier änderst du Design, Sprache, Sound und Diagnose. Über diesen Button kannst du die Einführung jederzeit erneut starten.', 'Change the theme, sound, and diagnostics here. You can replay this introduction at any time using this button.'],
+  ['Alles bereit. Wähle dein Profil und starte Minecraft direkt mit X Launcher.', 'Everything is ready. Select your profile and launch Minecraft directly with X Launcher.'],
   ['Fertig', 'Done'],
   ['Diese Farbe wird als Startfarbe verwendet. Du kannst sie behalten oder mit den Reglern ändern.', 'This color will be used as the initial color. You can keep it or change it with the sliders.'],
   ['Wähle eine Farbe oder behalte die bereits eingestellte Startfarbe.', 'Choose a color or keep the current initial color.'],
   ['Bitte zuerst eine Farbe einstellen.', 'Please choose a color first.'],
+  ['Willkommen bei X Launcher', 'Welcome to X Launcher'],
+  ['Wähle eine Design-Farbe. Du kannst sie später in den Einstellungen ändern.', 'Choose a theme color. You can change it later in Settings.'],
+  ['Anmelden', 'Sign in'],
+  ['Nutze Microsoft für Online-Spiel oder den Offline-Modus zum lokalen Testen.', 'Use Microsoft for online play or Offline mode for local testing.'],
+  ['Profil wählen und starten', 'Select a profile and play'],
+  ['Wähle dein Profil und drücke Play. Server-Favoriten starten direkt mit diesem Profil.', 'Select your profile and press Play. Server favorites launch directly with this profile.'],
+  ['Ziehe JAR-Dateien hier hinein. Version, Mods, Pakete, Shader und Datapacks verwaltest du oben.', 'Drop JAR files here. Manage the version, mods, packs, shaders, and datapacks above.'],
+  ['Inhalte finden', 'Find content'],
+  ['Suche auf Modrinth. Die Ergebnisse passen automatisch zur Version deines Profils.', 'Search Modrinth. Results automatically match your profile version.'],
+  ['Server speichern', 'Save servers'],
+  ['Speichere deine Lieblingsserver. Danach kannst du sie hier oder auf der Startseite öffnen.', 'Save your favorite servers, then open them here or from Home.'],
+  ['Skins und Capes', 'Skins and capes'],
+  ['Importiere Skins, wähle Slim oder Wide und verwalte deine Capes.', 'Import skins, choose Slim or Wide, and manage your capes.'],
+  ['Alles bereit', 'All set'],
+  ['Design, Updates und weitere Optionen findest du hier. Das Tutorial kannst du jederzeit wiederholen.', 'Find themes, updates, and more options here. You can replay the tutorial at any time.'],
+  ['Im Mods-Bereich legst du JAR-Dateien ab, öffnest den Mods-Ordner und verwaltest Mods, Ressourcenpakete, Shader und Datapacks.', 'In Mods, drop JAR files, open the mods folder, and manage mods, resource packs, shaders, and datapacks.'],
+  ['Profile trennen Versionen und Modlisten voneinander. So kannst du mehrere Setups behalten, ohne Mods jedes Mal neu zu sortieren.', 'Profiles keep versions and mod lists separate, so you can maintain multiple setups without rearranging mods each time.'],
+  ['Speichere Name und Adresse deiner Lieblingsserver. Danach kannst du sie direkt mit dem aktiven Profil starten.', 'Save the name and address of your favorite servers, then launch them directly with the active profile.'],
+  ['Gespeicherte Server kannst du hier beitreten oder wieder löschen.', 'Join or remove saved servers here.'],
+  ['Minecraft Hosting', 'Minecraft hosting'],
+  ['Hier erstellst und steuerst du lokale Minecraft-Server. Der Tab erscheint nur, wenn Hosting aktiviert ist.', 'Create and control local Minecraft servers here. This tab appears only when hosting is enabled.'],
+  ['Klicke oben rechts auf deinen Spielernamen, um die Accountverwaltung zu öffnen.', 'Click your player name in the top right to open account management.'],
+  ['Füge weitere Microsoft-Accounts hinzu und wechsle schnell zwischen ihnen.', 'Add more Microsoft accounts and switch between them quickly.'],
+  ['Offline-Accounts sind für lokale Tests. Online funktionieren sie nur auf Offline-Mode-Servern.', 'Offline accounts are for local testing. Online play works only on offline-mode servers.'],
+  ['Hier siehst du den aktiven Account und kannst gespeicherte Accounts nutzen oder entfernen.', 'See the active account here and use or remove saved accounts.'],
+  ['Hier änderst du Design, Sprache, Sound, Updates, Leistung und Speicherorte. Das Tutorial kannst du jederzeit wiederholen.', 'Change the theme, sound, updates, performance, and folders here. You can replay the tutorial at any time.'],
   ['Keine gültige JAR-Datei erkannt.', 'No valid JAR file detected.'],
   ['Fehler: Drag-and-drop Import ist nicht verfügbar.', 'Error: drag-and-drop import is not available.'],
   ['Mod hinzufügen', 'Add mod'],
@@ -357,6 +482,7 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Standard-Port', 'Default port'],
   ['Beitreten', 'Join'],
   ['Löschen', 'Delete'],
+  ['Aktivieren', 'Activate'],
   ['Mod löschen', 'Delete mod'],
   ['Ressourcenpaket löschen', 'Delete resource pack'],
   ['Shader löschen', 'Delete shader'],
@@ -382,6 +508,16 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Wähle eine Modpack-Version aus.', 'Choose a modpack version.'],
   ['Neue Shader werden im shaderpacks-Ordner des aktiven Profils gespeichert.', 'New shaders are saved in the active profile shaderpacks folder.'],
   ['Ressourcenpakete jeder Minecraft-Version werden im resourcepacks-Ordner des aktiven Profils gespeichert.', 'Resource packs for every Minecraft version are saved in the active profile resourcepacks folder.'],
+  ['Suche Ressourcenpakete für alle Minecraft-Versionen auf Modrinth.', 'Searching Modrinth for resource packs for every Minecraft version.'],
+  ['Top Ressourcenpakete für alle Minecraft-Versionen auf Modrinth.', 'Top resource packs for every Minecraft version on Modrinth.'],
+  ['Keine beliebten Ressourcenpakete gefunden.', 'No popular resource packs found.'],
+  ['Keine Ressourcenpakete auf Modrinth gefunden.', 'No resource packs found on Modrinth.'],
+  ['Ressourcenpakete hier ablegen', 'Drop resource packs here'],
+  ['ZIP-Dateien und entpackte Pack-Ordner · jede Minecraft-Version', 'ZIP files and unpacked pack folders · every Minecraft version'],
+  ['Shader bitte über den Modrinth-Tab installieren.', 'Install shaders through the Modrinth tab.'],
+  ['Keine ZIP-Datei oder kein Ressourcenpaket-Ordner erkannt.', 'No ZIP file or resource-pack folder was detected.'],
+  ['Fehler: Ressourcenpaket-Import ist nicht verfügbar.', 'Error: resource-pack import is not available.'],
+  ['Prüfe und kopiere Ressourcenpakete...', 'Checking and copying resource packs...'],
   ['Keine Fabric-Version verfügbar', 'No Fabric version available'],
   ['Keine unterstützte Version verfügbar', 'No supported version available'],
   ['Nutze den isolierten Standard-Mods-Ordner ohne eigenes Profil.', 'Use the isolated default mods folder without a custom profile.'],
@@ -418,6 +554,9 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['In Profil installieren', 'Install into profile'],
   ['Herunterladen', 'Download'],
   ['Installieren', 'Install'],
+  ['Installation gesperrt, solange Minecraft läuft', 'Installation is locked while Minecraft is running'],
+  ['Der aktuell verwendete Shader kann während Minecraft läuft nicht gelöscht werden.', 'The currently active shader cannot be deleted while Minecraft is running.'],
+  ['Das aktuell verwendete Ressourcenpaket kann während Minecraft läuft nicht gelöscht werden.', 'The currently active resource pack cannot be deleted while Minecraft is running.'],
   ['Top Modpacks auf Modrinth.', 'Top modpacks on Modrinth.'],
   ['Keine beliebten Modpacks gefunden.', 'No popular modpacks found.'],
   ['Keine Modpack-Treffer auf Modrinth.', 'No modpack results on Modrinth.'],
@@ -427,8 +566,8 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Jetzt installieren', 'Install now'],
   ['Keine Beschreibung verfügbar.', 'No description available.'],
   ['Schon installiert', 'Already installed'],
+  ['Installiert', 'Installed'],
   ['Falsche Version', 'Wrong version'],
-  ['Mehr anzeigen', 'Show more'],
   ['Lade...', 'Loading...'],
   ['Mods-Ordner konnte nicht geöffnet werden.', 'Mods folder could not be opened.'],
   ['Alle Mods werden bereits geprüft.', 'All mods are already being checked.'],
@@ -492,6 +631,10 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Serverstatus wird geladen...', 'Loading server status...'],
   ['Spieler sortieren', 'Sort players'],
   ['Spieler suchen', 'Search players'],
+  ['Spieler-Server finden', 'Find player server'],
+  ['Funktioniert nur bei angemeldeten X-Launcher-Spielern mit einer aktuellen Multiplayer-Sitzung.', 'Works only for signed-in X Launcher players with a current multiplayer session.'],
+  ['Minecraft Username', 'Minecraft username'],
+  ['Server suchen', 'Find server'],
   ['Spieler werden über die Konsole erkannt.', 'Players are detected through the console.'],
   ['Starten & Online', 'Start and go online'],
   ['Unpassende Mods löschen', 'Delete incompatible mods'],
@@ -503,12 +646,12 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Keine Spieler online.', 'No players online.'],
   ['Noch keine Dateien geladen.', 'No files loaded yet.'],
   ['Du hast noch keine Server erstellt.', 'You have not created any servers yet.'],
-  ['Keine bestehenden X-Client-VMs erkannt.', 'No existing X Client VMs detected.'],
+  ['Keine bestehenden X-Launcher-VMs erkannt.', 'No existing X Launcher VMs detected.'],
   ['Noch keine Server-Mods. Füge Fabric-kompatible JAR-Dateien hinzu.', 'No server mods yet. Add Fabric-compatible JAR files.'],
   ['Noch keine lokalen Server.', 'No local servers yet.'],
   ['Suche läuft...', 'Searching...'],
   ['Alle Mod-Dateien mit -2.jar am Ende werden gelöscht...', 'Deleting all mod files ending in -2.jar...'],
-  ['Alles bereit. Wähle dein Profil und starte Minecraft direkt mit X Client.', 'Everything is ready. Select your profile and launch Minecraft directly with X Client.'],
+  ['Alles bereit. Wähle dein Profil und starte Minecraft direkt mit X Launcher.', 'Everything is ready. Select your profile and launch Minecraft directly with X Launcher.'],
   ['Aurora-Hintergrund aktiv.', 'Aurora background enabled.'],
   ['Auto-Updates sind in dieser Launcher-Version nicht verfügbar.', 'Automatic updates are not available in this launcher version.'],
   ['Automatische Mod-Prüfung ist aktiv.', 'Automatic mod checking is enabled.'],
@@ -532,7 +675,7 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Cloud-Server löschen', 'Delete cloud server'],
   ['Das Standardprofil nutzt immer den normalen .minecraft/mods-Ordner. Zusätzliche Profile können weiterhin eigene Versionen und Mod-Sammlungen besitzen.', 'The default profile always uses the normal .minecraft/mods folder. Additional profiles can still use their own versions and mod collections.'],
   ['Das ausgewählte Profil wurde nicht gefunden.', 'The selected profile was not found.'],
-  ['Dein X Client', 'Your X Client'],
+  ['Dein X Launcher', 'Your X Launcher'],
   ['Dein aktueller Account-Skin wurde automatisch importiert.', 'Your current account skin was imported automatically.'],
   ['Diese Farbe wird als Startfarbe verwendet. Du kannst sie behalten oder mit den Reglern ändern.', 'This color is used as the initial color. You can keep it or change it with the sliders.'],
   ['Du hast bereits die aktuelle Launcher-Version.', 'You already have the latest launcher version.'],
@@ -568,7 +711,7 @@ const X_LAUNCHER_DE_TO_EN_TEXT = new Map([
   ['Link konnte nicht geöffnet werden.', 'The link could not be opened.'],
   ['Lokaler Server wurde als Favorit gespeichert.', 'Local server saved as a favorite.'],
   ['Lösche alle -2-Mods...', 'Deleting all -2 mods...'],
-  ['Melde dich mit Microsoft an. X Client startet Minecraft danach selbstständig und öffnet den offiziellen Minecraft Launcher nicht.', 'Sign in with Microsoft. X Client will then launch Minecraft directly without opening the official Minecraft Launcher.'],
+  ['Melde dich mit Microsoft an. X Launcher startet Minecraft danach selbstständig und öffnet den offiziellen Minecraft Launcher nicht.', 'Sign in with Microsoft. X Launcher will then launch Minecraft directly without opening the official Minecraft Launcher.'],
   ['Minecraft direkt starten', 'Launch Minecraft directly'],
   ['Minecraft starten', 'Launch Minecraft'],
   ['Minecraft startet bereits.', 'Minecraft is already starting.'],
@@ -628,15 +771,23 @@ const X_LAUNCHER_TRANSLATION_PATTERNS = [
   [/^Ressourcenpaket "(.+)" wirklich löschen\?$/u, 'Really delete resource pack "$1"?'],
   [/^Shader "(.+)" wirklich löschen\?$/u, 'Really delete shader "$1"?'],
   [/^Mod "(.+)" wirklich löschen\?$/u, 'Really delete mod "$1"?'],
+  [/^Drücke Enter oder Suchen, um (.+) auf Modrinth zu suchen\.$/u, 'Press Enter or Search to search for $1 on Modrinth.'],
+  [/^(\d+) geladene (.+) angezeigt\.$/u, '$1 loaded $2 shown.'],
+  [/^Cape „(.+)“ dauerhaft löschen\?$/u, 'Delete cape “$1” permanently?'],
+  [/^(.+) bearbeiten$/u, 'Edit $1'],
+  [/^(.+) löschen$/u, 'Delete $1'],
   [/^(.+) wurde hinzugefügt und aktiviert\.$/u, '$1 was added and activated.'],
   [/^Profil (.+)$/u, 'Profile $1'],
   [/^Mods in (.+)$/u, 'Mods in $1'],
-  [/^(.+) nutzt (.+)\. Alle prüfen korrigiert die verwalteten Mods in diesem Profil\.$/u, '$1 uses $2. Check all fixes managed mods in this profile.'],
-  [/^Launcher-Standard nutzt (.+)\. Alle prüfen korrigiert die verwalteten Mods im Standard-Mods-Ordner\.$/u, 'Launcher default uses $1. Check all fixes managed mods in the default mods folder.'],
+  [/^(.+) nutzt (.+)\. Die Mods dieses Profils werden beim Versionswechsel automatisch angepasst\.$/u, '$1 uses $2. Mods in this profile are adapted automatically when the version changes.'],
+  [/^Launcher-Standard nutzt (.+)\. Die Mods werden beim Versionswechsel automatisch angepasst\.$/u, 'Launcher default uses $1. Mods are adapted automatically when the version changes.'],
   [/^Neue Mods werden direkt in (.+) installiert\.$/u, 'New mods are installed directly into $1.'],
   [/^(.+) ist aktiv\.$/u, '$1 is active.'],
   [/^Launcher-Standard \((.+)\)$/u, 'Launcher Default ($1)'],
   [/^Erstelle Profil (.+)\.\.\.$/u, 'Creating profile $1...'],
+  [/^Profil erstellen: (.+)$/u, 'Create profile: $1'],
+  [/^Profil duplizieren: (.+)$/u, 'Duplicate profile: $1'],
+  [/^Installieren: (.+)$/u, 'Install: $1'],
   [/^Profil (.+) wurde erstellt\.$/u, 'Profile $1 was created.'],
   [/^Aktiviere (.+)\.\.\.$/u, 'Activating $1...'],
   [/^Speichere Launcher-Standard (.+)\.\.\.$/u, 'Saving launcher default $1...'],
@@ -658,13 +809,13 @@ const X_LAUNCHER_TRANSLATION_PATTERNS = [
   [/^Skin (.+) entfernt\.$/u, 'Skin $1 removed.'],
   [/^Aktiven Skin "(.+)" wirklich entfernen\?$/u, 'Remove active skin "$1"?'],
   [/^Fabric (.+) ist bereits installiert$/u, 'Fabric $1 is already installed'],
-  [/^Fabric (.+) ist wird beim Download geladen$/u, 'Fabric $1 will be downloaded when needed'],
+  [/^Fabric (.+) wird beim Download geladen$/u, 'Fabric $1 will be downloaded when needed'],
   [/^Speichere Fabric (.+)\.\.\.$/u, 'Saving Fabric $1...'],
   [/^Fabric (.+) ausgewählt\.(.*)$/u, 'Fabric $1 selected.$2'],
   [/^Lade Fabric (.+) herunter\.\.\.$/u, 'Downloading Fabric $1...'],
-  [/^Suche Modpacks auf Modrinth für jede Version\.$/u, 'Searches modpacks on Modrinth for any version.'],
-  [/^Suche Modpacks auf Modrinth für Minecraft (.+)\.$/u, 'Searches modpacks on Modrinth for Minecraft $1.'],
-  [/^Suche (.+) für (.+) auf Fabric (.+)\.$/u, 'Searches $1 for $2 on Fabric $3.'],
+  [/^Suche Modpacks auf Modrinth für jede Version\.$/u, 'Searching for modpacks on Modrinth for any Minecraft version.'],
+  [/^Suche Modpacks auf Modrinth für Minecraft (.+)\.$/u, 'Searching for modpacks on Modrinth for Minecraft $1.'],
+  [/^Suche (.+) für (.+) auf Fabric (.+)\.$/u, 'Searching for $1 for $2 with Fabric $3.'],
   [/^Suche (.+) auf Modrinth\.\.\.$/u, 'Searching $1 on Modrinth...'],
   [/^Lade Top (.+) von Modrinth\.\.\.$/u, 'Loading top $1 from Modrinth...'],
   [/^(\d+) Treffer für Modpacks auf Modrinth\.$/u, '$1 results for modpacks on Modrinth.'],
@@ -699,7 +850,7 @@ const X_LAUNCHER_TRANSLATION_PATTERNS = [
   [/^Aktiv: (.+) \| (.+)$/u, 'Active: $1 | $2'],
   [/^Aktiv: (.+)$/u, 'Active: $1'],
   [/^Keine Mods für (.+) installiert\.$/u, 'No mods installed for $1.'],
-  [/^(\d+) aktive Mod(?:s)? sind manuell und können nicht sicher automatisch korrigiert werden\. Alle prüfen übernimmt erkennbare Modrinth-JARs oder schaltet unpassende Dateien aus\.$/u, '$1 active manual mod(s) cannot be safely fixed automatically. Check all adopts recognizable Modrinth JARs or disables incompatible files.'],
+  [/^(\d+) aktive Mod(?:s)? sind manuell importiert und bleiben unverändert\.$/u, '$1 active manual mod(s) were imported by you and stay unchanged.'],
   [/^(\d+) Mod(?:s)? sind ausgeschaltet, weil keine passende Version für (.+) gefunden wurde\.$/u, '$1 mod(s) disabled because no matching version for $2 was found.'],
   [/^(\d+) Mod(?:s)? (?:ist|s sind) ausgeschaltet\. Aktive verwaltete Mods sind passend für (.+)\.$/u, '$1 mod(s) disabled. Active managed mods match $2.'],
   [/^Alles richtig: (\d+) verwaltete Mod(?:s)? sind passend für (.+) aktiv\.(.*)$/u, 'All good: $1 managed mod(s) are active and match $2.$3'],
@@ -784,6 +935,8 @@ class LauncherLoadingManager {
 class MinecraftLauncher {
   constructor() {
     this.user = null;
+    this.microsoftLoginPromise = null;
+    this.microsoftLoginIpcActive = false;
     this.anonymousStatsTimer = null;
     this.anonymousLoginCountPending = false;
     this.anonymousStatsActive = false;
@@ -810,7 +963,6 @@ class MinecraftLauncher {
     this.capeUndoStack = [];
     this.capeRedoStack = [];
     this.minecraftPath = null;
-    this.hasCopiedProfileSettings = false;
     this.standardModsPath = null;
     this.launcherStatus = null;
     this.authConfig = null;
@@ -839,8 +991,11 @@ class MinecraftLauncher {
     this.modrinthSearchCache = new Map();
     this.modrinthSearchDebounceTimer = null;
     this.modrinthSearchRequestId = 0;
+    this.profileContextRequestId = 0;
     this.modrinthSearchInFlight = false;
     this.pendingModrinthInstalls = new Set();
+    this.contentOperationStates = new Map();
+    this.installedContentSnapshotSignature = '';
     this.pendingModRemovals = new Set();
     this.pendingModToggles = new Set();
     this.modOperationState = 'idle';
@@ -885,26 +1040,30 @@ class MinecraftLauncher {
     this.hostingBanList = [];
     this.hostedServerListSignature = '';
     this.accountsConfig = null;
-    this.adminCapabilities = { owner: false, hosting: false };
-    this.adminPlayers = [];
-    this.adminPlayerSearch = '';
+    this.hostingCapabilities = { owner: false, hosting: false };
+    this.hostingCapabilitiesLoadPromise = null;
     this.selectedDirectServerId = '';
     this.minecraftLaunchState = 'idle';
     this.minecraftLaunchInProgress = false;
-    this.minecraftLaunchButtonIdleText = 'Play';
+    this.minecraftLaunchRequestPending = false;
+    this.minecraftHasLaunchedThisSession = false;
+    this.minecraftLaunchButtonIdleText = 'Launch';
     this.minecraftRuntimeStatusTimer = null;
-    this.minecraftLaunchProgress = 0;
-    this.minecraftProgressAnimationFrame = null;
+    this.minecraftLaunchTimerStartedAt = 0;
+    this.minecraftLaunchTimerFrame = null;
     this.minecraftRunningTransitionTimer = null;
     this.loadedSections = new Set();
     this.sectionLoadPromises = new Map();
     this.loadingManager = new LauncherLoadingManager({ concurrency: 6 });
     this.contentCacheTtlMs = 5 * 60 * 1000;
     this.modsRenderGeneration = 0;
+    this.gameDataLoadPromise = null;
+    this.skinview3dLoadPromise = null;
     this.datapacksLoadedAt = 0;
     this.startupDataReady = false;
     this.startupFolderChangePending = false;
-    this.startupFolderRefreshSuppressedUntil = 0;
+    this.modFolderRevision = 0;
+    this.modFolderRefreshPromise = null;
     this.pendingLauncherReleaseNotes = '';
     this.primaryColor = localStorage.getItem('primaryColor') || '#00d9ff';
     this.rgb = this.hexToRgb(this.primaryColor);
@@ -920,8 +1079,6 @@ class MinecraftLauncher {
     this.rgbModeListenersAttached = false;
     this.themeModeSaveTimer = null;
     this.appearanceModeSaveTimer = null;
-    this.appearanceModeListenersAttached = false;
-    this.systemAppearanceModeListenersAttached = false;
     this.themeConfigSyncTimer = null;
     this.lastThemeConfigSignature = '';
     this.liveThemeColorInFlight = false;
@@ -936,10 +1093,14 @@ class MinecraftLauncher {
     this.backgroundAnimationListenersAttached = false;
     this.skinColorSyncStorageKey = 'xLauncherSkinColorSync';
     this.skinColorSyncEnabled = this.readSkinColorSyncEnabled();
+    this.minimizeLauncherOnMinecraftStartStorageKey = 'xLauncherMinimizeOnMinecraftStart';
+    this.minimizeLauncherOnMinecraftStartEnabled = this.readStoredBoolean(this.minimizeLauncherOnMinecraftStartStorageKey, true);
     this.autoUpdateModsStorageKey = 'xLauncherAutoUpdateMods';
     this.automaticUpdatesEnabled = true;
     this.requireDroppedModApprovalStorageKey = 'xLauncherRequireDroppedModApproval';
     this.modrinthResultsLimitStorageKey = 'xLauncherModrinthResultsLimit';
+    this.curseForgeBetaEnabledStorageKey = 'xLauncherCurseForgeBetaEnabled';
+    this.curseForgeBetaEnabled = this.readStoredBoolean(this.curseForgeBetaEnabledStorageKey, false);
     this.autoUpdateModsEnabled = this.readStoredBoolean(this.autoUpdateModsStorageKey, true);
     this.requireDroppedModApprovalEnabled = this.readStoredBoolean(this.requireDroppedModApprovalStorageKey, true);
     this.modrinthResultsLimit = this.readModrinthResultsLimit();
@@ -955,25 +1116,29 @@ class MinecraftLauncher {
     this.rgbListenersAttached = false;
     this.colorSaveTimer = null;
     this.applyStartupThemeColor();
-    this.tutorialStorageKey = 'xLauncherTutorialCompletedV3';
-    this.tutorialActive = false;
-    this.tutorialStepIndex = 0;
-    this.tutorialSteps = [];
-    this.tutorialOriginalState = null;
-    // The currently configured startup color is already a valid choice. Users
-    // can keep it without having to move a slider first.
-    this.tutorialColorTouched = true;
     this.isWindowMaximized = false;
     this.dashboardSkinAnimationFrame = null;
     this.dashboardSkinAnimationStartedAt = 0;
     this.dashboardSkinLastFrameAt = 0;
     this.dashboardSkinRenderInFlight = false;
-    this.dashboardSkinSpecialAnimation = null;
-    this.dashboardSkinNextSpecialAt = 0;
+    this.dashboardSkinRenderGeneration = 0;
+    this.dashboardSkinTurn = 0;
+    this.dashboardSkinDragging = false;
+    this.dashboardSkinDragPointerId = null;
+    this.dashboardSkinDragStartX = 0;
+    this.dashboardSkinDragStartTurn = 0;
+    this.dashboardSkinReturnAt = 0;
+    this.dashboardSkinReturnTarget = 0;
+    this.dashboardSkinTurnLastUpdatedAt = 0;
+    this.dashboardSkinRenderedTurn = 0;
+    this.dashboardSkinViewerTurnAppliedAt = 0;
+    this.dashboardSkinDragControlCanvas = null;
     this.dashboardSkinViewer = null;
     this.dashboardSkinIdleAnimation = null;
     this.dashboardSkinWalkAnimation = null;
     this.dashboardSkinViewerSource = '';
+    this.dashboardSkinViewerCapeSource = '';
+    this.dashboardSkinViewerNameTag = '';
     this.dashboardSkinEffectTimers = [];
     this.dashboardSkinCanvasAnimation = null;
     this.dashboardSkinReturnAnimationEndHandler = null;
@@ -987,6 +1152,7 @@ class MinecraftLauncher {
     this.dashboardSkinCursorTrackingInFlight = false;
     this.skinPreviewAnimationFrame = null;
     this.skinTextureCache = new Map();
+    this.capeTextureCache = new Map();
     this.buttonAudioContext = null;
     this.clickSoundPlayers = new Map();
     this.clickSoundAudioNodes = new Map();
@@ -1023,17 +1189,21 @@ class MinecraftLauncher {
     this.neonFramesEnabled = false;
     this.writeStoredBoolean(this.neonFrameStorageKey, false);
     this.neonFrameSettingsListenersAttached = false;
-    localStorage.removeItem('xLauncherLowPerformanceMode');
-    document.documentElement.classList.remove('low-performance-mode');
+    this.lowPerformanceModeStorageKey = 'xLauncherLowPerformanceMode';
+    this.lowPerformanceMode = this.readStoredBoolean(this.lowPerformanceModeStorageKey, false);
+    this.dashboardSkinAnimationStorageKey = 'xLauncherDashboardSkinAnimations';
+    this.dashboardSkinAnimationsEnabled = this.readStoredBoolean(this.dashboardSkinAnimationStorageKey, true);
+    this.performanceModeSettingsListenersAttached = false;
+    document.documentElement.classList.toggle('low-performance-mode', this.lowPerformanceMode);
     this.launcherUpdateReady = false;
     this.launcherUpdateChecking = false;
-    this.launcherUpdateInstallPromptOpen = false;
     this.lastLauncherUpdateProgressPercent = -1;
     this.loadingProgress = 0;
     this.loadingHideTimer = null;
     this.loadingAutoHideTimer = null;
     this.loadingWelcomeTimer = null;
     this.loadingWelcomeDelayMs = 0;
+    this.startupLoadingTimeout = null;
     this.startupLoadingActive = false;
     this.startupLoadingStartedAt = Date.now();
     this.notificationHideTimer = null;
@@ -1144,19 +1314,7 @@ class MinecraftLauncher {
   }
 
   setupLanguageSettings() {
-    const languageSelect = document.getElementById('language-select');
-    languageSelect?.addEventListener('change', (event) => this.setLanguagePreference(event.target.value));
-    window.addEventListener('languagechange', () => {
-      if (this.languagePreference !== 'auto') {
-        return;
-      }
-      const nextLanguage = this.resolveLanguagePreference('auto');
-      if (nextLanguage === this.language) {
-        return;
-      }
-      this.language = nextLanguage;
-      this.applyLocalization({ rerender: true });
-    });
+    // Do not attach change or system-language listeners while language is locked.
     this.syncLanguageSettingsUI();
   }
 
@@ -1164,7 +1322,9 @@ class MinecraftLauncher {
     const languageSelect = document.getElementById('language-select');
     const languageStatus = document.getElementById('language-status');
     if (languageSelect) {
-      languageSelect.value = this.languagePreference;
+      languageSelect.value = 'en';
+      languageSelect.disabled = true;
+      languageSelect.hidden = true;
     }
     if (languageStatus) {
       languageStatus.textContent = this.languagePreference === 'auto'
@@ -1182,8 +1342,46 @@ class MinecraftLauncher {
     });
   }
 
+  setupCurseForgeBetaGate() {
+    const toggle = document.getElementById('curseforge-beta-toggle');
+    if (toggle) {
+      toggle.checked = this.curseForgeBetaEnabled;
+      this.syncSettingToggleVisualState(toggle);
+      toggle.addEventListener('change', (event) => this.setCurseForgeBetaEnabled(event.target.checked));
+    }
+    this.updateCurseForgeBetaUI();
+  }
+
+  setCurseForgeBetaEnabled(enabled) {
+    this.curseForgeBetaEnabled = Boolean(enabled);
+    this.writeStoredBoolean(this.curseForgeBetaEnabledStorageKey, this.curseForgeBetaEnabled);
+    if (!this.curseForgeBetaEnabled) this.setDownloadProvider('modrinth');
+    this.updateCurseForgeBetaUI();
+    if (this.activeSectionId === 'modrinth') {
+      this.searchModrinthMods({ showLoading: false, forceRefresh: true });
+    }
+    this.showNotification(this.curseForgeBetaEnabled
+      ? 'CurseForge-Beta eingeschaltet.'
+      : 'CurseForge-Beta ausgeschaltet.');
+  }
+
+  updateCurseForgeBetaUI() {
+    const toggle = document.getElementById('curseforge-beta-toggle');
+    const status = document.getElementById('curseforge-beta-status');
+    if (toggle && toggle.checked !== this.curseForgeBetaEnabled) {
+      toggle.checked = this.curseForgeBetaEnabled;
+      this.syncSettingToggleVisualState(toggle);
+    }
+    if (status) status.textContent = this.curseForgeBetaEnabled
+      ? 'CurseForge-Beta ist eingeschaltet.'
+      : 'CurseForge ist ausgeschaltet.';
+    const button = document.querySelector('[data-download-provider="curseforge"]');
+    button?.classList.toggle('hidden', !this.curseForgeBetaEnabled);
+    if (button) button.disabled = !this.curseForgeBetaEnabled;
+  }
+
   isHostingBetaEnabled() {
-    return this.adminCapabilities.hosting === true
+    return this.hostingCapabilities.hosting === true
       && (hasAdminPermission()
         ? (this.hostingBetaEnabled || localStorage.getItem(this.hostingBetaEnabledStorageKey) === 'true')
         : true);
@@ -1208,7 +1406,7 @@ class MinecraftLauncher {
   }
 
   updateHostingBetaUI() {
-    const owner = this.adminCapabilities.owner === true;
+    const owner = this.hostingCapabilities.owner === true;
     const enabled = this.isHostingBetaEnabled();
     const hostingNavItem = document.querySelector('.nav-item[data-section="hosting"]');
     const hostingSetting = document.getElementById('hosting-beta-setting');
@@ -1229,100 +1427,27 @@ class MinecraftLauncher {
     }
   }
 
-  setupAdminPanel() {
-    document.getElementById('admin-refresh-btn')?.addEventListener('click', () => this.loadAdminPlayers());
-    document.getElementById('admin-player-search')?.addEventListener('input', (event) => {
-      this.adminPlayerSearch = String(event.target?.value || '').trim().toLowerCase();
-      this.renderAdminPlayers();
-    });
-    const list = document.getElementById('admin-player-list');
-    list?.addEventListener('click', (event) => {
-      if (event.target.closest('input, label')) return;
-      const card = event.target.closest('.admin-player-card');
-      if (card) card.setAttribute('aria-expanded', card.getAttribute('aria-expanded') === 'true' ? 'false' : 'true');
-    });
-    list?.addEventListener('error', (event) => {
-      const image = event.target.closest('.admin-player-avatar img');
-      if (!image) return;
-      const avatar = image.parentElement;
-      image.remove();
-      avatar.textContent = avatar.dataset.fallback || '?';
-    }, true);
-    list?.addEventListener('change', async (event) => {
-      const toggle = event.target.closest('[data-admin-permission]');
-      if (!toggle) return;
-      toggle.disabled = true;
-      try {
-        const result = await window.electronAPI.setAdminPlayerPermission(toggle.dataset.uuid, toggle.dataset.adminPermission, toggle.checked);
-        if (!result?.success) throw new Error(result?.error || 'Berechtigung konnte nicht gespeichert werden.');
-        this.showNotification('Berechtigung gespeichert.');
-      } catch (error) {
-        toggle.checked = !toggle.checked;
-        this.showNotification('Fehler: ' + error.message);
-      } finally {
-        toggle.disabled = false;
+  async loadHostingCapabilities() {
+    if (this.hostingCapabilitiesLoadPromise) {
+      return this.hostingCapabilitiesLoadPromise;
+    }
+    const loadPromise = (async () => {
+      const result = await window.electronAPI.getHostingCapabilities();
+      this.hostingCapabilities = result?.success
+        ? { owner: result.owner === true, hosting: result.hosting === true }
+        : { owner: false, hosting: false };
+      this.updateHostingBetaUI();
+    })();
+    this.hostingCapabilitiesLoadPromise = loadPromise;
+    try {
+      await loadPromise;
+    } finally {
+      if (this.hostingCapabilitiesLoadPromise === loadPromise) {
+        this.hostingCapabilitiesLoadPromise = null;
       }
-    });
-  }
-
-  async loadAdminCapabilities() {
-    const result = await window.electronAPI.getMyAdminCapabilities();
-    this.adminCapabilities = result?.success
-      ? { owner: result.owner === true, hosting: result.hosting === true }
-      : { owner: false, hosting: false };
-    const owner = this.adminCapabilities.owner === true;
-    const adminNav = document.getElementById('admin-nav-item');
-    adminNav?.classList.toggle('hidden', !owner);
-    adminNav?.setAttribute('aria-hidden', owner ? 'false' : 'true');
-    this.updateHostingBetaUI();
-    if (this.capeConfig) {
-      this.capeConfig.canCreateCustomCapes = true;
-      this.renderCapes();
     }
   }
 
-  setupAdminPermissionSync() {
-    if (typeof window.electronAPI?.onAdminPermissionsChanged !== 'function') return;
-    window.electronAPI.onAdminPermissionsChanged(async () => {
-      const hadHosting = this.adminCapabilities.hosting === true;
-      await this.loadAdminCapabilities();
-      if (hadHosting && !this.adminCapabilities.hosting && this.activeSectionId === 'hosting') {
-        this.activateSection('dashboard');
-        this.showNotification('Die Hosting-Berechtigung wurde entzogen. Der Server wurde gestoppt.');
-      }
-      if (this.adminCapabilities.owner && this.activeSectionId === 'admin') await this.loadAdminPlayers();
-    });
-  }
-
-  async loadAdminPlayers() {
-    if (!this.adminCapabilities.owner) return;
-    const list = document.getElementById('admin-player-list');
-    if (list) list.innerHTML = '<p class="admin-empty-state">Spieler werden geladen...</p>';
-    const result = await window.electronAPI.getAdminPlayers();
-    if (!result?.success) {
-      if (list) list.innerHTML = `<p class="admin-empty-state">${this.escapeHtml(result?.error || 'Spieler konnten nicht geladen werden.')}</p>`;
-      return;
-    }
-    this.adminPlayers = Array.isArray(result.players) ? result.players : [];
-    this.renderAdminPlayers();
-  }
-
-  renderAdminPlayers() {
-    const list = document.getElementById('admin-player-list');
-    if (!list) return;
-    const players = this.adminPlayers.filter((player) => `${player.username} ${player.uuid}`.toLowerCase().includes(this.adminPlayerSearch));
-    const count = document.getElementById('admin-player-count');
-    if (count) count.textContent = `${players.length} Spieler`;
-    list.innerHTML = players.length ? players.map((player) => {
-      const name = this.escapeHtml(player.username || 'Unbekannt');
-      const uuid = this.escapeHtml(player.uuid || '');
-      const lastSeen = player.lastSeenAt ? new Date(player.lastSeenAt).toLocaleString() : 'Unbekannt';
-      const avatarUrl = `https://mc-heads.net/avatar/${encodeURIComponent(player.uuid || player.username)}/48`;
-      const permissionRow = (permission, title, description) => `<label class="admin-permission-row"><span><strong>${title}</strong><small>${player.isOwner ? 'Owner – immer freigeschaltet.' : description}</small></span><input type="checkbox" data-admin-permission="${permission}" data-uuid="${uuid}" ${player.permissions?.[permission] ? 'checked' : ''} ${player.isOwner ? 'disabled' : ''}></label>`;
-      const cape = player.capeEnabled ? `${player.capeType || 'XClient'} Cape · aktiv` : 'Kein XClient-Cape';
-      return `<article class="admin-player-card" aria-expanded="false" tabindex="0"><div class="admin-player-avatar" data-fallback="${name.slice(0, 1).toUpperCase()}"><img src="${avatarUrl}" alt="Kopf von ${name}" loading="lazy" referrerpolicy="no-referrer"></div><div class="admin-player-info"><span class="admin-player-name">${name}</span><span class="admin-player-meta">${uuid} · XClient ${this.escapeHtml(player.capeStatus || 'registered')} · ${this.escapeHtml(cape)} · Zuletzt ${this.escapeHtml(lastSeen)}</span></div><span class="admin-online-dot ${player.online ? 'online' : ''}" title="${player.online ? 'Online' : 'Offline'}"></span><div class="admin-player-menu"><div class="admin-player-permissions">${permissionRow('hosting', 'Hosting verwalten', 'Erlaubt die geschützten Hosting-Funktionen im Launcher.')}${permissionRow('xclient_xray', 'X Client: Xray', 'Schaltet das Owner-Modul Xray für diesen Spieler frei.')}${permissionRow('xclient_mobtrack', 'X Client: MobTrack', 'Schaltet das Owner-Modul MobTrack für diesen Spieler frei.')}${permissionRow('xclient_flight', 'X Client: Admin Flight', 'Erlaubt die Flight-Anfrage; der Spielserver muss den Spieler zusätzlich als OP bestätigen.')}</div></div></article>`;
-    }).join('') : '<p class="admin-empty-state">Keine passenden Spieler gefunden.</p>';
-  }
 
   setupLocalizationObserver() {
     if (!document.body || this.localizationObserver || typeof MutationObserver === 'undefined') {
@@ -1352,7 +1477,8 @@ class MinecraftLauncher {
     document.documentElement.lang = this.language;
     this.syncLanguageSettingsUI();
     this.setMaximizeButtonState(this.isWindowMaximized);
-    this.scheduleRuntimeLocalization();
+    // Translate initial content synchronously before the window is presented.
+    this.applyRuntimeLocalization();
     if (rerender) {
       this.refreshLocalizedDynamicUI();
     }
@@ -1367,23 +1493,17 @@ class MinecraftLauncher {
     this.initializeSettingToggleStateSync();
     this.updatePackContextUI();
     this.renderPacks();
-    this.renderStartPackSelect();
     this.renderServerFavorites();
     this.renderStartServerList();
     this.renderAccounts();
     this.updateSkinUI();
-    this.updateAppearanceModeSettingUI();
     this.updateModrinthTypeUI();
     this.updateModrinthSearchStatus();
     this.renderModrinthResults();
     this.renderMods();
-    this.updateLauncherVersionLabels();
     this.updateMinecraftStatus();
     this.updateJavaStatus();
     this.updateModsCheckStatus();
-    if (this.tutorialActive) {
-      this.renderTutorialStep();
-    }
     this.scheduleRuntimeLocalization();
   }
 
@@ -1461,11 +1581,11 @@ class MinecraftLauncher {
       return false;
     }
 
-    if (parent.closest('#launch-btn')) {
+    if (parent.closest('#launch-btn') || parent.closest('#launch-progress-corner')) {
       return false;
     }
 
-    return !parent.closest('script, style, textarea, canvas');
+    return !parent.closest('script, style, textarea, canvas, [translate="no"]');
   }
 
   localizeTextNode(node) {
@@ -1566,11 +1686,9 @@ class MinecraftLauncher {
       .replace(/Ressourcenpakete/g, 'Resource packs')
       .replace(/ressourcenpakete/g, 'resource packs')
       .replace(/Modpacks/g, 'Modpacks')
-      .replace(/\bShader\b/g, 'Shaders')
       .replace(/Fehler:/g, 'Error:')
       .replace(/Hinweis:/g, 'Note:')
       .replace(/Warnung:/g, 'Warning:')
-      .replace(/Downloads/g, 'downloads')
       .replace(/wurde heruntergeladen/g, 'was downloaded')
       .replace(/heruntergeladen/g, 'downloaded')
       .replace(/wurde aktualisiert/g, 'was updated')
@@ -1672,44 +1790,223 @@ class MinecraftLauncher {
 
   async init() {
     this.startupLoadingStartedAt = Date.now();
-    this.showLoading('Launcher wird vorbereitet...', {
-      progress: 12,
-      playerName: this.user?.username || '',
-      waitForCompletion: true,
-      startup: true
-    });
     this.setupEventListeners();
     this.setupNavigation();
     this.setupScrollFade();
     this.setupWindowStateSync();
-    this.setupMinecraftLifecycleSync();
-    this.setupAdminPermissionSync();
     try {
-      await Promise.allSettled([this.loadThemeConfig(), this.loadAuthConfig()]);
-      this.updateLoadingState({ text: 'Theme is loading...', progress: 34 });
-      this.setupSystemAppearanceModeSync();
-      this.applyTheme();
+      const startupConfiguration = Promise.allSettled([
+        this.loadLauncherVersion(),
+        this.loadStartupProfiles(),
+        this.loadThemeConfig({ apply: true }),
+        this.loadAuthConfig()
+      ]);
       this.setupWindowGroupSync();
       this.setupLauncherAppUpdateSync();
       this.setupReactBitsMotion();
-      this.updateLoadingState({ text: 'Konfigurationen und Status...', progress: 46 });
       await this.loadUserInfo();
-      this.updateLoadingPlayerName(this.user?.username || '');
-      this.updateLoadingState({ text: 'Oberfläche wird vorbereitet...', progress: 96 });
+      await this.notifyStartupReady();
+      this.setupMinecraftLifecycleSync();
       this.completeStartupUiInitialization();
-      this.finishLoading('Launcher bereit.');
+      await startupConfiguration;
+      this.applyTheme();
+      const hasMinecraft = await window.electronAPI.hasMinecraftInstallation?.();
+      if (hasMinecraft === false) this.showMinecraftPurchaseScreen();
+      else if (hasMinecraft === true) await this.prepareXClientInstallOffer();
     } catch (error) {
       console.error('Launcher init error:', error);
-      this.showLoginScreen();
+      if (this.user) {
+        this.showMainScreen();
+      } else {
+        await this.loadAccounts({ render: false });
+        const savedAccount = this.getPreferredSavedAccount();
+        if (savedAccount?.id && typeof window.electronAPI?.switchAccount === 'function') {
+          try {
+            const restored = await window.electronAPI.switchAccount(savedAccount.id);
+            if (restored?.success && restored.user) {
+              this.user = setCurrentUser(restored.user);
+              this.accountsConfig = {
+                activeAccountId: restored.activeAccountId || savedAccount.id,
+                accounts: restored.accounts || this.accountsConfig?.accounts || []
+              };
+              this.showMainScreen();
+            } else if (restored?.user) {
+              this.user = setCurrentUser(restored.user);
+              this.accountsConfig.activeAccountId = restored.activeAccountId || savedAccount.id;
+              this.showMainScreen();
+            } else {
+              this.showLoginScreen();
+            }
+          } catch (restoreError) {
+            console.warn('Could not recover the active saved account:', restoreError);
+            this.showLoginScreen();
+          }
+        } else {
+          this.showLoginScreen();
+        }
+      }
       this.showNotification('Startwarnung: ' + error.message);
-      this.finishLoading('Startwarnung.');
     }
-    requestAnimationFrame(() => this.maybeStartFirstRunTutorial());
+    // Tab-only test: startup/update invitations stay inactive for now.
+  }
+
+  async loadLauncherVersion() {
+    try {
+      const result = await window.electronAPI?.getAppVersion?.();
+      const label = document.getElementById('launcher-version');
+      if (!result?.success || !result.version || !label) return;
+      label.textContent = `v${result.version}`;
+      label.hidden = false;
+    } catch (error) {
+      console.warn('Could not load launcher version:', error);
+    }
+  }
+
+  async prepareXClientInstallOffer() {
+    try {
+      const offer = await window.electronAPI?.getXClientModInstallOffer?.();
+      if (!offer?.success || !offer.offer) return;
+      const modal = document.getElementById('xclient-install-modal');
+      const description = document.getElementById('xclient-install-description');
+      const laterButton = document.getElementById('xclient-install-later-btn');
+      const installButton = document.getElementById('xclient-install-now-btn');
+      if (!modal || !laterButton || !installButton) return;
+      if (description) description.textContent = `A compatible ${offer.modName || 'X-Client mod'} build is available for Minecraft ${offer.minecraftVersion}. Install it now?`;
+      const close = () => modal.classList.add('hidden');
+      laterButton.onclick = close;
+      installButton.onclick = async () => {
+        installButton.disabled = true;
+        laterButton.disabled = true;
+        installButton.textContent = 'Installing…';
+        try {
+          const result = await window.electronAPI.installXClientModForActiveProfile();
+          if (!result?.success) throw new Error(result?.error || 'Installation failed.');
+          close();
+          this.showNotification(result.warning || 'X-Client Performance installed.');
+          if (this.activeSectionId === 'mods') await this.loadMods({ force: true, skipManagedSync: true });
+        } catch (error) {
+          if (description) description.textContent = error?.message || 'The mod could not be installed.';
+        } finally {
+          installButton.disabled = false;
+          laterButton.disabled = false;
+          installButton.textContent = 'Install now';
+        }
+      };
+      modal.classList.remove('hidden');
+      installButton.focus();
+    } catch (error) {
+      console.warn('Could not check for a compatible X-Client mod:', error);
+    }
+  }
+
+  async prepareCommunityUpdateReminder() {
+    try {
+      const result = await window.electronAPI?.getAppVersion?.();
+      if (!result?.success || !result.version) return;
+      if (localStorage.getItem('xLauncherCommunityShownVersion') === result.version) return;
+      this.communityReminderPendingVersion = result.version;
+      const tryShow = (attempt = 0) => {
+        if (!this.communityReminderPendingVersion) return;
+        this.showCommunityWelcome();
+        if (this.communityReminderPendingVersion && attempt < 30) {
+          window.setTimeout(() => tryShow(attempt + 1), 2000);
+        }
+      };
+      window.setTimeout(() => tryShow(), 1000);
+    } catch (error) {
+      console.warn('Could not prepare community update reminder:', error);
+    }
+  }
+
+  maybeShowCommunityReminder({ testMode = false } = {}) {
+    // Test mode can explicitly bypass chance and cooldown during development.
+    if (testMode) {
+      window.setTimeout(() => this.showCommunityWelcome({ testMode: true }), 350);
+      return;
+    }
+    if (this.communityReminderPendingVersion) {
+      this.showCommunityWelcome();
+      return;
+    }
+    const now = Date.now();
+    const cooldown = 60 * 60 * 1000;
+    if (this.communityReminderShown || now - (this.communityReminderLastCheck || 0) < 10000) return;
+    try {
+      const lastShown = Number(localStorage.getItem('xLauncherCommunityLastShownAt') || 0);
+      if (lastShown > 0 && now - lastShown < cooldown) return;
+    } catch (_error) {
+      // Without persistent storage we cannot guarantee the cooldown.
+      return;
+    }
+    this.communityReminderLastCheck = now;
+    // Five percent chance per eligible tab click.
+    if (Math.random() >= 0.05) return;
+    // Let the original button action run first, including Play.
+    window.setTimeout(() => this.showCommunityWelcome(), 350);
+  }
+
+  showCommunityWelcome({ testMode = false } = {}) {
+    const dialog = document.getElementById('community-welcome');
+    if (!dialog || dialog.open || (!testMode && this.communityReminderShown && !this.communityReminderPendingVersion)
+        || [...document.querySelectorAll('dialog[open], [role="dialog"], .update-overlay')]
+          .some((element) => element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }))) return;
+    const now = Date.now();
+    try {
+      const lastShown = Number(localStorage.getItem('xLauncherCommunityLastShownAt') || 0);
+      if (!testMode && !this.communityReminderPendingVersion && lastShown > 0 && now - lastShown < 60 * 60 * 1000) return;
+      // Save on display so exiting without dismissing still respects the cooldown.
+      localStorage.setItem('xLauncherCommunityLastShownAt', String(now));
+    } catch (_error) {
+      return;
+    }
+    document.getElementById('community-welcome-dismiss').onclick = () => dialog.close();
+    dialog.showModal();
+    this.communityReminderShown = true;
+    if (this.communityReminderPendingVersion) {
+      try {
+        localStorage.setItem('xLauncherCommunityShownVersion', this.communityReminderPendingVersion);
+        this.communityReminderPendingVersion = null;
+      } catch (error) {
+        console.warn('Could not save community update reminder version:', error);
+      }
+    }
   }
 
   completeStartupUiInitialization() {
     this.initializeSoundSettings();
     this.syncWindowState().catch((error) => console.warn('Window state initialization failed:', error));
+    // Initialisiere die Mods-Tab-Sichtbarkeit basierend auf dem aktiven Profilmodus
+    this.updateModsTabVisibilityFromLauncherStatus();
+  }
+
+  loadStartupProfiles() {
+    if (this.startupProfilesPromise) return this.startupProfilesPromise;
+    const requestId = this.profileContextRequestId;
+    this.startupProfilesPromise = window.electronAPI.getPacks().then((result) => {
+      if (!result?.success) throw new Error(result?.error || 'Profile konnten nicht geladen werden.');
+      if (this.profileContextRequestId !== requestId || this.profileVersionChangeRequestPending) return result;
+      this.packsConfig = result;
+      this.selectedVersionId = result.standardVersionId ?? this.selectedVersionId;
+      this.renderPacks();
+      this.updatePackContextUI();
+      if (this.normalizeBackgroundAnimation(this.backgroundAnimation) === 'minecraft') this.applySelectedMinecraftBackground();
+      return result;
+    }).catch((error) => {
+      this.startupProfilesPromise = null;
+      throw error;
+    });
+    return this.startupProfilesPromise;
+  }
+
+  notifyStartupReady() {
+    if (this.startupPresentationPromise) return this.startupPresentationPromise;
+    if (typeof window.electronAPI?.notifyRendererReady !== 'function') return Promise.resolve();
+    this.startupPresentationPromise = new Promise((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+    }).then(() => window.electronAPI.notifyRendererReady()).catch((error) => {
+      console.error('Window presentation failed:', error);
+    });
+    return this.startupPresentationPromise;
   }
 
   setupWindowStateSync() {
@@ -1736,6 +2033,30 @@ class MinecraftLauncher {
       }
     } catch (error) {
       console.error('Window state sync error:', error);
+    }
+  }
+
+  async updateModsTabVisibilityFromLauncherStatus() {
+    try {
+      const status = await window.electronAPI.getLauncherStatus();
+      if (status?.isVanilla) {
+        // updateModsTabVisibility ist in part-03.jsfrag definiert
+        const modsNavBtn = document.querySelector('[data-section="mods"]');
+        if (modsNavBtn) {
+          modsNavBtn.classList.add('hidden');
+        }
+      } else {
+        const modsNavBtn = document.querySelector('[data-section="mods"]');
+        if (modsNavBtn) {
+          modsNavBtn.classList.remove('hidden');
+        }
+      }
+    } catch (error) {
+      console.warn('Failed to update mods tab visibility from launcher status:', error);
+      const modsNavBtn = document.querySelector('[data-section="mods"]');
+      if (modsNavBtn) {
+        modsNavBtn.classList.remove('hidden');
+      }
     }
   }
 
@@ -1792,9 +2113,15 @@ class MinecraftLauncher {
       return;
     }
 
+    let revision = 0;
     window.electronAPI.onLauncherAppUpdateState((state) => {
+      revision++;
       this.handleLauncherAppUpdateState(state);
     });
+    const initialRevision = revision;
+    window.electronAPI.getLauncherAppUpdateState?.().then(state => {
+      if (state && revision === initialRevision) this.handleLauncherAppUpdateState(state);
+    }).catch(error => console.warn('Could not restore update status:', error));
   }
 
   setupMinecraftLifecycleSync() {
@@ -1803,137 +2130,403 @@ class MinecraftLauncher {
     }
 
     window.electronAPI.onGameEvent('minecraft-launch-progress', (_event, payload) => {
+      if (payload?.profileLaunch) return;
       this.updateMinecraftLaunchProgress(payload?.progress, payload?.status);
     });
-    window.electronAPI.onGameEvent('minecraft-process-created', () => this.setMinecraftLaunchState('launching'));
-    window.electronAPI.onGameEvent('minecraft-started', () => this.completeMinecraftLaunch());
-    window.electronAPI.onGameEvent('minecraft-closed', () => {
-      this.cancelMinecraftProgressAnimation();
+    window.electronAPI.onGameEvent('minecraft-process-created', (_event, payload) => {
+      void this.refreshMinecraftInstancesView();
+      if (payload?.profileLaunch) {
+        return;
+      }
+      this.runningInstanceName = this.getActivePack()?.name || 'Launcher Default';
+      this.setMinecraftLaunchState('launching');
+    });
+    window.electronAPI.onGameEvent('minecraft-started', (_event, payload) => {
+      void this.refreshMinecraftInstancesView();
+      if (payload?.profileLaunch) {
+        this.runningInstanceName = payload.profileName || this.runningInstanceName;
+        this.minecraftHasLaunchedThisSession = true;
+        void this.refreshMinecraftInstancesView();
+        return;
+      }
+      this.renderInstancesView();
+      this.minecraftHasLaunchedThisSession = true;
+      this.completeMinecraftLaunch();
+    });
+    window.electronAPI.onGameEvent('minecraft-closed', (_event, payload) => {
+      void this.refreshMinecraftInstancesView();
+      if (payload?.profileLaunch) {
+        void window.electronAPI.getMinecraftRuntimeStatus().then((status) => {
+          this.minecraftRuntimeInstances = Array.isArray(status?.instances) ? status.instances : [];
+          this.runningInstanceName = status?.instances?.find((instance) => instance.state === 'running')?.profileName || '';
+          this.renderInstancesView();
+          void this.refreshProfileLaunchButtons(status);
+        });
+        this.playDashboardSkinReturnAnimation();
+        return;
+      }
+      this.runningInstanceName = '';
+      this.renderInstancesView();
+      this.stopMinecraftLaunchTimer(true);
       clearTimeout(this.minecraftRunningTransitionTimer);
       this.setMinecraftLaunchState('idle');
       this.playDashboardSkinReturnAnimation();
     });
     window.electronAPI.onGameEvent('minecraft-crash-repaired', (_event, payload) => {
-      const messages = Array.isArray(payload?.messages) ? payload.messages.filter(Boolean) : [];
-      const message = payload?.repaired
-        ? `Minecraft-Absturz automatisch repariert. ${messages.join(' | ')}`
-        : `Minecraft ist unerwartet beendet. ${messages.join(' | ') || 'Die Diagnose wurde gespeichert.'}`;
-      this.showNotification(message);
+      this.showMinecraftCrashAnalysis(payload || {});
     });
+    if (typeof window.electronAPI?.onModOperationProgress === 'function') {
+      window.electronAPI.onModOperationProgress((payload) => {
+        this.handleModOperationProgress(payload);
+      });
+    }
 
     if (typeof window.electronAPI.getMinecraftRuntimeStatus === 'function') {
       const refreshRuntimeStatus = () => window.electronAPI.getMinecraftRuntimeStatus().then((status) => {
-        if (status?.running && this.minecraftLaunchState !== 'launching' && this.minecraftLaunchState !== 'running') {
+        this.minecraftRuntimeInstances = Array.isArray(status?.instances) ? status.instances : [];
+        void this.refreshProfileLaunchButtons(status);
+        this.runningInstanceName = status?.instances?.find((instance) => instance.state === 'running')?.profileName
+          || (status?.source === 'system' && status.running ? this.getActivePack()?.name || 'Minecraft' : '');
+        this.renderInstancesView();
+        if (!status?.running && !status?.launching) this.runningInstanceName = '';
+        if (!this.minecraftLaunchRequestPending && status?.running && this.minecraftLaunchState !== 'running') {
           this.setMinecraftLaunchState('running');
-        } else if (status?.launching && this.minecraftLaunchState !== 'launching') {
+        } else if (!this.minecraftLaunchRequestPending && status?.launching && this.minecraftLaunchState !== 'launching') {
           this.setMinecraftLaunchState('launching');
-        } else if (this.minecraftLaunchState === 'running') {
-          // This releases externally started Minecraft instances. A launch in
-          // preparation is intentionally never released by a negative poll.
+        } else if (!status?.running && !status?.launching
+            && !this.minecraftLaunchRequestPending
+            && this.minecraftLaunchState !== 'idle'
+            && this.minecraftLaunchState !== 'launching') {
+          // Release every busy state when the main process confirms that no
+          // launch reservation or Minecraft process remains. Keep an in-flight
+          // launch request busy until its IPC result or lifecycle event resolves it.
           this.setMinecraftLaunchState('idle');
         }
       }).catch((error) => console.warn('Minecraft status check failed:', error));
-      refreshRuntimeStatus();
+      const startupInventory = this.sectionLoadPromises?.get('mods');
+      if (startupInventory) void startupInventory.then(refreshRuntimeStatus, refreshRuntimeStatus);
+      else refreshRuntimeStatus();
       clearInterval(this.minecraftRuntimeStatusTimer);
       this.minecraftRuntimeStatusTimer = setInterval(() => {
         if (!document.hidden) {
           refreshRuntimeStatus();
         }
       }, 10000);
+      clearInterval(this.minecraftRuntimeBusyStatusTimer);
+      this.minecraftRuntimeBusyStatusTimer = setInterval(() => {
+        if (this.minecraftLaunchState !== 'idle') {
+          refreshRuntimeStatus();
+        }
+      }, 2000);
     }
+  }
+
+  showDragDroppedModCrashScreen(mods) {
+    document.getElementById('drag-dropped-mod-crash-screen')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'drag-dropped-mod-crash-screen';
+    overlay.className = 'drag-dropped-mod-crash-overlay';
+    const cards = mods.map((mod) => `
+      <div class="drag-dropped-crash-mod">
+        ${mod.iconUrl ? `<img src="${this.escapeHtml(mod.iconUrl)}" alt="">` : '<div class="drag-dropped-crash-mod-placeholder">M</div>'}
+        <div><strong>${this.escapeHtml(mod.name || mod.fileName || 'Unbekannte Mod')}</strong><span>${this.escapeHtml(mod.fileName || '')}</span></div>
+      </div>`).join('');
+    overlay.innerHTML = `<section class="drag-dropped-crash-panel" role="dialog" aria-modal="true" aria-labelledby="drag-dropped-crash-title">
+      <div class="drag-dropped-crash-mark">!</div>
+      <h2 id="drag-dropped-crash-title">Mod als mögliche Absturzursache erkannt</h2>
+      <p>Minecraft wurde unerwartet beendet. Diese per Drag-and-Drop hinzugefügten Mod(s) werden im Crash-Log genannt. Die Dateien bleiben im Mods-Ordner.</p>
+      <div class="drag-dropped-crash-mod-list">${cards}</div>
+      <button class="btn btn-primary" type="button" data-close-drag-crash-screen>Schließen</button>
+    </section>`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay || event.target.closest('[data-close-drag-crash-screen]')) overlay.remove();
+    });
+  }
+
+  showMinecraftCrashAnalysis(payload) {
+    document.getElementById('minecraft-crash-analysis')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'minecraft-crash-analysis';
+    overlay.className = 'drag-dropped-crash-overlay';
+    const findings = Array.isArray(payload.findings) ? payload.findings : [];
+    const issueTitles = {
+      'java-version': 'Java version mismatch', 'missing-dependency': 'Missing mod dependency',
+      'mod-conflict': 'Mod conflict', mixin: 'Mod compatibility issue', resourcepack: 'Resource pack issue',
+      'shader-render': 'Graphics or shader issue', 'suspect-mods': 'Possible problem mods', unknown: 'Cause not identified'
+    };
+    const issueMessages = {
+      'java-version': 'Minecraft or a mod may require a newer Java version.',
+      'missing-dependency': 'A mod may need another mod or a different version.',
+      'mod-conflict': 'Two or more mods may be incompatible with each other.',
+      mixin: 'A mod may not match this Minecraft version.',
+      resourcepack: 'A resource pack may be damaged or incompatible.',
+      'shader-render': 'A shader or graphics setting may have caused the crash.',
+      'suspect-mods': 'These mods appear near an error in the crash report.',
+      unknown: 'A crash report was found, but no known cause was recognized.'
+    };
+    const suspects = [...new Set([...(payload.suspectMods || []), ...(payload.dragDroppedCrashMods || []).map((mod) => mod.name || mod.fileName)])].filter(Boolean);
+    const detailList = findings.length
+      ? findings.map((finding) => `<li><strong>${this.escapeHtml(issueTitles[finding.id] || 'Issue detected')}</strong><span>${this.escapeHtml(issueMessages[finding.id] || 'The crash report contains details about this issue.')}</span></li>`).join('')
+      : '<li><strong>No specific cause identified</strong><span>The crash report did not match a known issue.</span></li>';
+    const modList = suspects.length
+      ? suspects.map((name) => `<li>${this.escapeHtml(name)}</li>`).join('')
+      : '<li>No specific mods were identified in the crash report.</li>';
+    const installedMods = [...new Set(payload.installedMods || [])];
+    const installedModList = installedMods.length
+      ? installedMods.map((name) => `<li>${this.escapeHtml(name)}</li>`).join('')
+      : '<li>No installed mods were found for this profile.</li>';
+    overlay.innerHTML = `<section class="drag-dropped-crash-panel minecraft-crash-analysis-panel" role="dialog" aria-modal="true" aria-labelledby="minecraft-crash-analysis-title">
+      <div class="drag-dropped-crash-mark">!</div><h2 id="minecraft-crash-analysis-title">Minecraft crashed</h2>
+      <p><strong>Profile:</strong> ${this.escapeHtml(payload.profile || 'Unknown profile')}</p>
+      <h3>Possible issues</h3><ul class="minecraft-crash-findings">${detailList}</ul>
+      <h3>Mods in this profile (${installedMods.length})</h3><ul class="minecraft-crash-mods">${installedModList}</ul>
+      <h3>Mods mentioned in the report</h3><ul class="minecraft-crash-mods">${modList}</ul>
+      <p>Choose Fix to let the launcher try to repair this profile.</p>
+      <div class="minecraft-crash-actions"><button class="btn btn-secondary" type="button" data-cancel-crash>Cancel</button><button class="btn btn-primary" type="button" data-fix-crash>Fix</button></div>
+    </section>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-cancel-crash]').onclick = () => overlay.remove();
+    overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });
+    overlay.querySelector('[data-fix-crash]').onclick = async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = 'Fixing...';
+      try {
+        const result = await window.electronAPI.fixMinecraftCrash(payload.crashId);
+        overlay.remove();
+        this.showNotification(result?.repaired
+          ? `Repair complete. ${(result.messages || []).join(' | ')}`
+          : `Repair finished with no changes. ${result?.error || (result?.messages || []).join(' | ')}`);
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = 'Fix';
+        this.showNotification(`Repair failed: ${error.message}`);
+      }
+    };
+  }
+
+  handleModOperationProgress(payload = {}) {
+    if (String(payload.Context?.packId || '') !== String(this.getActivePack()?.id || '')) return;
+    const status = String(payload.Status || '').trim();
+    const stage = String(payload.Stage || '').trim();
+    const operation = String(payload.Operation || '').trim();
+    const currentMod = String(payload.CurrentMod || '').trim();
+    const currentModStatus = String(payload.CurrentModStatus || '').trim();
+    const completed = Number(payload.Completed) || 0;
+    const total = Number(payload.Total) || 0;
+    const progress = Number.isFinite(Number(payload.progress)) ? Number(payload.progress) : 0;
+    if (operation === 'Play-Check') return;
+    const stageText = {
+      Starting: 'Bereite Mod-Vorgang vor...',
+      PreparingMinecraftVersion: 'Bereite Minecraft-Version vor...',
+      CheckingMods: 'Prüfe Mods...',
+      CheckingCompatibility: currentMod ? `${currentMod} wird überprüft...` : 'Prüfe Kompatibilität...',
+      CheckingDependencies: currentMod ? `${currentMod} wird überprüft...` : 'Prüfe Abhängigkeiten...',
+      InstallingMods: currentMod
+        ? (currentModStatus || `${currentMod} wird angepasst...${total ? ` ${completed} / ${total}` : ''}`)
+        : `Mods werden angepasst...${total ? ` ${completed} / ${total}` : ''}`,
+      VerifyingDownloads: 'Prüfe Downloads und Dateien...',
+      RemovingIncompatibleMods: 'Schließe Mod-Installation ab...',
+      FinalVerification: 'Führe abschließende Prüfung durch...',
+      Finished: 'Finished'
+    };
+
+    if (status === 'Running') {
+      this.modOperationActive = true;
+      if (operation === 'VersionChange' && !this.profileVersionChangeRequestPending) {
+        this.showLoading(stageText[stage] || 'Profilversion wird angepasst...', {
+          progress, lock: true, reset: false
+        });
+      }
+      const inlineStatus = document.getElementById('content-install-status');
+      if (inlineStatus) {
+        inlineStatus.hidden = false;
+        inlineStatus.textContent = `${stageText[stage] || operation} ${Math.round(progress)}%`;
+      }
+      this.setModOperationControlsDisabled(true);
+      return;
+    }
+
+    if (status === 'Finished') {
+      this.modOperationActive = false;
+      const dismissButton = document.getElementById('loading-dismiss-btn');
+      if (dismissButton) dismissButton.disabled = false;
+      this.setModOperationControlsDisabled(false);
+      const inlineStatus = document.getElementById('content-install-status');
+      if (inlineStatus) inlineStatus.hidden = true;
+      return;
+    }
+
+    if (status === 'Interrupted') {
+      this.modOperationActive = false;
+      const dismissButton = document.getElementById('loading-dismiss-btn');
+      if (dismissButton) dismissButton.disabled = false;
+      this.setModOperationControlsDisabled(false);
+      const inlineStatus = document.getElementById('content-install-status');
+      if (inlineStatus) inlineStatus.hidden = true;
+    }
+  }
+
+  setModOperationControlsDisabled(disabled) {
+    const controls = [
+      document.getElementById('mods-profile-version-select'),
+      document.getElementById('version-select'),
+      document.getElementById('download-version-btn')
+    ];
+    controls.forEach((control) => {
+      if (!control) return;
+      if (disabled) {
+        if (control.dataset.modOperationDisabled === 'true') return;
+        control.dataset.modOperationWasDisabled = control.disabled ? 'true' : 'false';
+        control.dataset.modOperationDisabled = 'true';
+        control.disabled = true;
+      } else if (control.dataset.modOperationDisabled === 'true') {
+        const wasDisabled = control.dataset.modOperationWasDisabled === 'true';
+        delete control.dataset.modOperationWasDisabled;
+        delete control.dataset.modOperationDisabled;
+        control.disabled = wasDisabled;
+      }
+    });
+    this.updateAllModsButtonState();
+    this.updateLaunchButtonAvailability();
   }
 
   setMinecraftLaunchState(nextState) {
     const normalizedState = ['idle', 'launching', 'running'].includes(nextState) ? nextState : 'idle';
     const previousState = this.minecraftLaunchState;
+    const busy = normalizedState !== 'idle';
     if (this.minecraftLaunchState === 'launching' && normalizedState === 'idle') {
       // Only an explicit launch failure or minecraft-closed handler may call
       // this transition. Runtime polling never requests it while launching.
     }
     this.minecraftLaunchState = normalizedState;
     this.minecraftLaunchInProgress = normalizedState !== 'idle';
+    this.updateAllModsButtonState();
+    if (normalizedState === 'launching' && previousState !== 'launching') {
+      this.startMinecraftLaunchTimer();
+    } else if (normalizedState === 'idle' || normalizedState === 'running') {
+      this.stopMinecraftLaunchTimer(true);
+    }
     if (normalizedState === 'idle') {
-      this.cancelMinecraftProgressAnimation();
       clearTimeout(this.minecraftRunningTransitionTimer);
     }
     const launchButton = document.getElementById('launch-btn');
     if (launchButton) {
-      const busy = normalizedState !== 'idle';
       launchButton.disabled = busy;
       const label = launchButton.querySelector('.launch-progress-label');
-      const percent = launchButton.querySelector('.launch-progress-percent');
+      const timer = launchButton.querySelector('.launch-time-readout');
       if (label) label.textContent = busy
         ? this.localizeText(normalizedState === 'running' ? 'Minecraft läuft' : 'Minecraft wird gestartet')
-        : (this.minecraftLaunchButtonIdleText || 'Play');
-      if (!busy) {
-        this.minecraftLaunchProgress = 0;
-        if (percent) percent.textContent = '';
-      } else if (normalizedState === 'launching' && previousState === 'idle' && percent) {
-        this.minecraftLaunchProgress = 0;
-        percent.textContent = '0%';
-        percent.setAttribute('aria-hidden', 'false');
+        : (this.minecraftLaunchButtonIdleText || 'Launch');
+      if (timer) {
+        timer.setAttribute('aria-hidden', normalizedState === 'launching' ? 'false' : 'true');
       }
       launchButton.classList.toggle('is-minecraft-running', busy);
       launchButton.classList.toggle('is-launching', normalizedState === 'launching');
       launchButton.dataset.minecraftState = normalizedState;
     }
+    const corner = document.getElementById('launch-progress-corner');
+    if (corner) {
+      if (!busy) {
+        corner.textContent = '';
+        corner.classList.remove('is-visible');
+      } else if (normalizedState === 'launching' && previousState === 'idle') {
+        corner.textContent = '0.00 s';
+        corner.classList.add('is-visible');
+      } else if (normalizedState === 'running') {
+        corner.textContent = '';
+        corner.classList.remove('is-visible');
+      }
+    }
     document.querySelectorAll('#start-server-list .start-server-tile').forEach((serverButton) => {
       serverButton.disabled = normalizedState !== 'idle';
       serverButton.setAttribute('aria-disabled', normalizedState !== 'idle' ? 'true' : 'false');
     });
-    this.updateModCompatibilityUI();
+    const refreshContentUi = () => {
+      this.renderInstancesView();
+      this.updateModCompatibilityUI();
+      if (previousState !== normalizedState && this.loadedSections?.has('mods')) {
+        this.modsRenderSignature = '';
+        this.renderMods();
+        void this.loadMods({ skipManagedSync: true, force: true });
+      }
+      if (previousState !== normalizedState && this.loadedSections?.has('modrinth')) {
+        this.renderModrinthResults({ force: true });
+      }
+    };
+    // Let the launch button paint immediately. Refreshing the large mod views
+    // synchronously here can block the first visible launch response.
+    if (normalizedState === 'launching' && previousState !== normalizedState) {
+      // Paint the button immediately; instance and mod views can be large.
+      window.setTimeout(refreshContentUi, 250);
+    } else {
+      refreshContentUi();
+    }
   }
 
   updateMinecraftLaunchProgress(progress, status = '') {
-    const launchButton = document.getElementById('launch-btn');
-    if (!launchButton) return;
-    const normalized = Math.max(this.minecraftLaunchProgress || 0, Math.min(100, Number(progress) || 0));
-    this.animateMinecraftProgress(normalized);
-    const percent = launchButton.querySelector('.launch-progress-percent');
-    if (percent) percent.setAttribute('aria-hidden', 'false');
+    if (this.minecraftLaunchState !== 'launching') return;
     const statusEl = document.getElementById('minecraft-status');
     if (statusEl && status) statusEl.textContent = this.localizeText(status);
   }
 
-  animateMinecraftProgress(targetProgress, onComplete = null) {
-    this.cancelMinecraftProgressAnimation();
-    const start = Number(this.minecraftLaunchProgress) || 0;
-    const target = Math.max(start, Math.min(100, Number(targetProgress) || 0));
-    const duration = Math.max(180, Math.min(520, (target - start) * 18));
-    const startedAt = performance.now();
-    const percent = document.querySelector('#launch-btn .launch-progress-percent');
-    const tick = (now) => {
-      const elapsed = Math.min(1, (now - startedAt) / duration);
-      const eased = 1 - Math.pow(1 - elapsed, 3);
-      this.minecraftLaunchProgress = start + ((target - start) * eased);
-      if (percent) percent.textContent = `${Math.round(this.minecraftLaunchProgress)}%`;
-      if (elapsed < 1) {
-        this.minecraftProgressAnimationFrame = requestAnimationFrame(tick);
-      } else {
-        this.minecraftProgressAnimationFrame = null;
-        this.minecraftLaunchProgress = target;
-        if (percent) percent.textContent = `${Math.round(target)}%`;
-        onComplete?.();
+  startMinecraftLaunchTimer() {
+    this.stopMinecraftLaunchTimer(true);
+    this.minecraftLaunchTimerStartedAt = performance.now();
+    const tick = () => {
+      if (this.minecraftLaunchState !== 'launching' || !this.minecraftLaunchTimerStartedAt) return;
+      const elapsedSeconds = (performance.now() - this.minecraftLaunchTimerStartedAt) / 1000;
+      const text = `${elapsedSeconds.toFixed(2)} s`;
+      const timer = document.querySelector('#launch-btn .launch-time-readout');
+      const corner = document.getElementById('launch-progress-corner');
+      if (timer) timer.textContent = text;
+      if (corner) {
+        corner.textContent = text;
+        corner.classList.add('is-visible');
       }
+      this.minecraftLaunchTimerFrame = requestAnimationFrame(tick);
     };
-    this.minecraftProgressAnimationFrame = requestAnimationFrame(tick);
+    tick();
   }
 
-  cancelMinecraftProgressAnimation() {
-    if (this.minecraftProgressAnimationFrame) {
-      cancelAnimationFrame(this.minecraftProgressAnimationFrame);
-      this.minecraftProgressAnimationFrame = null;
+  stopMinecraftLaunchTimer(clear = false) {
+    if (this.minecraftLaunchTimerFrame) {
+      cancelAnimationFrame(this.minecraftLaunchTimerFrame);
+      this.minecraftLaunchTimerFrame = null;
+    }
+    const elapsedSeconds = this.minecraftLaunchTimerStartedAt
+      ? (performance.now() - this.minecraftLaunchTimerStartedAt) / 1000
+      : 0;
+    this.minecraftLaunchTimerStartedAt = 0;
+    const timer = document.querySelector('#launch-btn .launch-time-readout');
+    const corner = document.getElementById('launch-progress-corner');
+    if (clear) {
+      if (timer) {
+        timer.textContent = '';
+        timer.setAttribute('aria-hidden', 'true');
+      }
+      if (corner) {
+        corner.textContent = '';
+        corner.classList.remove('is-visible');
+      }
+      return;
+    }
+    const text = `${elapsedSeconds.toFixed(2)} s`;
+    if (timer) timer.textContent = text;
+    if (corner) {
+      corner.textContent = text;
+      corner.classList.add('is-visible');
     }
   }
 
   completeMinecraftLaunch() {
     clearTimeout(this.minecraftRunningTransitionTimer);
     this.updateMinecraftStatusText('Minecraft läuft');
-    this.animateMinecraftProgress(100, () => {
-      this.minecraftRunningTransitionTimer = window.setTimeout(() => {
-        if (this.minecraftLaunchState === 'launching') this.setMinecraftLaunchState('running');
-      }, 1000);
-    });
+    this.stopMinecraftLaunchTimer(false);
+    this.minecraftRunningTransitionTimer = window.setTimeout(() => {
+      if (this.minecraftLaunchState === 'launching') this.setMinecraftLaunchState('running');
+    }, 1000);
   }
 
   updateMinecraftStatusText(text) {
@@ -1950,156 +2543,141 @@ class MinecraftLauncher {
     if (status === 'available') {
       this.lastLauncherUpdateProgressPercent = -1;
       this.showLauncherUpdateOverlay({
-        title: 'Launcher-Update wird geladen',
-        message: 'Bitte den Launcher geöffnet lassen. Die neue Version wird automatisch heruntergeladen.',
+        title: 'Launcher update is downloading',
+        message: 'Please keep the launcher open. The new version is downloading automatically.',
         version: state?.version,
         progress: 4
       });
-      this.showNotification(`Launcher-Update${versionText} wird heruntergeladen...`);
+      this.showNotification(`Launcher update${versionText} is downloading...`);
       return;
     }
 
     if (status === 'download-progress') {
       const percent = Math.floor(Number(state?.percent) || 0);
       this.showLauncherUpdateOverlay({
-        title: 'Launcher-Update wird geladen',
-        message: 'Download läuft. Danach installiert der Launcher die neue Version automatisch.',
+        title: 'Launcher update is downloading',
+        message: 'Download in progress. The launcher will install the update automatically when it finishes.',
         version: state?.version,
         progress: percent
       });
       if (percent >= 100 || percent >= this.lastLauncherUpdateProgressPercent + 25) {
         this.lastLauncherUpdateProgressPercent = percent;
-        this.showNotification(`Launcher-Update: ${percent}% heruntergeladen`);
+        this.showNotification(`Launcher update: ${percent}% downloaded`);
       }
       return;
     }
 
     if (status === 'downloaded') {
       this.pendingLauncherReleaseNotes = String(state?.releaseNotes || '').trim();
-      this.hideLauncherUpdateOverlay();
-      this.showNotification(`Launcher-Update${versionText} ist bereit. Der Launcher bleibt geöffnet.`);
-      void this.promptLauncherAppUpdateInstall(state);
+      this.showLauncherUpdateOverlay({
+        title: 'Installing X Launcher',
+        message: 'Download complete. The launcher is updating in the background and will restart automatically.',
+        version: state?.version,
+        progress: 100
+      });
+      window.setTimeout(() => void this.installLauncherAppUpdateManually(), 650);
       return;
     }
 
     if (status === 'installing') {
       this.showLauncherUpdateOverlay({
-        title: 'Update wird installiert',
-        message: 'Bitte einen Moment warten. Die neue Version wird ohne weitere Klicks installiert.',
+        title: 'Installing update',
+        message: 'The launcher is closing and updating in the background. The new version will start automatically.',
         version: state?.version,
         progress: 100
       });
-      this.showNotification('Launcher wird für das Update neu gestartet...');
+      this.showNotification('Restarting the launcher to install the update...');
       return;
     }
 
     if (status === 'error' && state?.error) {
+      this.hideLauncherUpdateOverlay();
+      if (this.backgroundTaskStates?.has('launcher-app-update')) {
+        this.launcherUpdateTaskRevision = (this.launcherUpdateTaskRevision || 0) + 1;
+        this.applyBackgroundTaskStatus({ ...this.backgroundTaskStates.get('launcher-app-update'), state: 'error',
+          detail: state.error, revision: this.launcherUpdateTaskRevision });
+      }
       console.warn('Launcher app update failed:', state.error);
     }
   }
-
   updateLauncherUpdateStatusUI(state = {}) {
     const statusEl = document.getElementById('launcher-update-status');
-    const checkButton = document.getElementById('check-launcher-update-btn');
     const installButton = document.getElementById('install-launcher-update-btn');
-    if (!statusEl) {
-      return;
-    }
+    if (!statusEl) return;
 
     const status = String(state?.status || '').trim();
     const versionText = state?.version ? ` ${state.version}` : '';
     statusEl.classList.remove('is-ok', 'is-warning', 'is-error');
 
     let message = this.automaticUpdatesEnabled
-      ? 'Automatische Updates sind aktiv.'
-      : 'Automatische Updates sind ausgeschaltet. Du kannst weiterhin manuell prüfen.';
+      ? 'Automatic updates are enabled.'
+      : 'Automatic updates are disabled.';
     if (status === 'checking') {
       this.launcherUpdateChecking = true;
       this.launcherUpdateReady = false;
-      message = 'Suche nach Launcher-Updates...';
+      message = 'Checking for launcher updates...';
     } else if (status === 'available') {
       this.launcherUpdateChecking = false;
       this.launcherUpdateReady = false;
-      message = `Launcher-Update${versionText} gefunden. Download startet...`;
+      message = `Launcher update${versionText} found. Download starting...`;
       statusEl.classList.add('is-warning');
     } else if (status === 'download-progress') {
       this.launcherUpdateChecking = false;
       this.launcherUpdateReady = false;
       const percent = Math.floor(Number(state?.percent) || 0);
-      message = `Launcher-Update wird heruntergeladen: ${percent}%`;
+      message = `Downloading launcher update: ${percent}%`;
       statusEl.classList.add('is-warning');
     } else if (status === 'downloaded') {
       this.launcherUpdateChecking = false;
       this.launcherUpdateReady = true;
-      message = `Launcher-Update${versionText} ist bereit. Neustart erst nach deiner Bestätigung.`;
+      message = `Launcher update${versionText} is ready. Installation will start automatically.`;
       statusEl.classList.add('is-ok');
     } else if (status === 'automatic-enabled' || status === 'automatic-disabled') {
       this.launcherUpdateChecking = false;
       message = status === 'automatic-enabled'
-        ? 'Automatische Updates sind aktiv.'
-        : 'Automatische Updates sind ausgeschaltet. Du kannst weiterhin manuell prüfen.';
+        ? 'Automatic updates are enabled.'
+        : 'Automatic updates are disabled. You can still check manually.';
     } else if (status === 'not-available') {
       this.launcherUpdateChecking = false;
       this.launcherUpdateReady = false;
-      message = 'Du hast bereits die aktuelle Launcher-Version.';
+      message = 'You already have the latest launcher version.';
       statusEl.classList.add('is-ok');
     } else if (status === 'skipped') {
       this.launcherUpdateChecking = false;
       this.launcherUpdateReady = false;
-      message = state?.reason || 'Auto-Updates sind in dieser Launcher-Version nicht verfügbar.';
+      message = state?.reason || 'Automatic updates are unavailable in this launcher version.';
       statusEl.classList.add('is-warning');
     } else if (status === 'installing') {
       this.launcherUpdateChecking = false;
-      message = 'Launcher wird für das Update neu gestartet...';
+      message = 'Restarting the launcher to install the update...';
       statusEl.classList.add('is-warning');
     } else if (status === 'error') {
       this.launcherUpdateChecking = false;
       this.launcherUpdateReady = false;
-      message = `Update-Fehler: ${state?.error || 'Unbekannter Fehler.'}`;
+      message = `Update error: ${state?.error || 'Unknown error.'}`;
       statusEl.classList.add('is-error');
     }
 
-    statusEl.textContent = this.localizeText(message);
-    if (checkButton) {
-      checkButton.disabled = this.launcherUpdateChecking;
-    }
-    if (installButton) {
-      installButton.classList.toggle('hidden', !this.launcherUpdateReady);
-    }
+    statusEl.textContent = message;
+    if (installButton) installButton.classList.toggle('hidden', !this.launcherUpdateReady);
   }
-
   showLauncherUpdateOverlay({ title, message, version, progress } = {}) {
     const overlay = document.getElementById('update-overlay');
-    const titleEl = document.getElementById('update-title');
-    const messageEl = document.getElementById('update-message');
-    const versionEl = document.getElementById('update-version-label');
-    const progressBar = document.getElementById('update-progress');
-    const percentEl = document.getElementById('update-percent');
-    if (!overlay) {
-      return;
-    }
-
-    const normalizedProgress = Math.min(100, Math.max(0, Number(progress) || 0));
-    if (titleEl && title) {
-      titleEl.textContent = this.localizeText(title);
-    }
-    if (messageEl && message) {
-      messageEl.textContent = this.localizeText(message);
-    }
-    if (versionEl) {
-      const versionText = String(version || '').trim();
-      versionEl.textContent = this.localizeText(versionText ? `X Client ${versionText}` : 'Client-Update');
-    }
-    if (progressBar) {
-      progressBar.style.width = `${Math.round(normalizedProgress)}%`;
-    }
-    if (percentEl) {
-      percentEl.textContent = `${Math.round(normalizedProgress)}%`;
-    }
-
+    if (!overlay) return;
+    const setText = (id, value) => {
+      const element = document.getElementById(id);
+      if (element && value) element.textContent = value;
+    };
+    const percent = Math.round(Math.min(100, Math.max(0, Number(progress) || 0)));
+    setText('update-title', title);
+    setText('update-message', message);
+    if (version) setText('update-version-label', `X Launcher ${version}`);
+    setText('update-percent', `${percent}%`);
+    const bar = document.getElementById('update-progress');
+    if (bar) bar.style.width = `${percent}%`;
     overlay.classList.remove('hidden');
     overlay.setAttribute('aria-hidden', 'false');
-    overlay.setAttribute('aria-busy', normalizedProgress < 100 ? 'true' : 'false');
+    overlay.setAttribute('aria-busy', percent < 100 ? 'true' : 'false');
   }
 
   hideLauncherUpdateOverlay() {
@@ -2160,31 +2738,6 @@ class MinecraftLauncher {
     }
   }
 
-  async promptLauncherAppUpdateInstall(state = {}) {
-    if (this.launcherUpdateInstallPromptOpen) {
-      return;
-    }
-
-    this.launcherUpdateInstallPromptOpen = true;
-    try {
-      const version = String(state?.version || '').trim();
-      const confirmed = await this.showConfirm({
-        title: 'Launcher-Update bereit',
-        message: version
-          ? `X Client ${version} wurde heruntergeladen. Jetzt neu starten und installieren?`
-          : 'Ein Launcher-Update wurde heruntergeladen. Jetzt neu starten und installieren?',
-        confirmText: 'Jetzt installieren',
-        cancelText: 'Später'
-      });
-
-      if (confirmed) {
-        await this.installLauncherAppUpdateManually();
-      }
-    } finally {
-      this.launcherUpdateInstallPromptOpen = false;
-    }
-  }
-
   setMaximizeButtonState(isMaximized) {
     this.isWindowMaximized = Boolean(isMaximized);
     const maximizeButton = document.getElementById('window-maximize-btn');
@@ -2199,57 +2752,20 @@ class MinecraftLauncher {
   }
 
   normalizeAppearanceMode(value) {
-    const normalized = String(value || '').trim().toLowerCase();
-    return ['system', 'light', 'dark'].includes(normalized) ? normalized : 'system';
+    return 'dark';
   }
 
   getSystemAppearanceMode() {
-    return window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
+    return 'dark';
   }
 
   getEffectiveAppearanceMode(value = this.appearanceMode) {
-    const normalizedMode = this.normalizeAppearanceMode(value);
-    return normalizedMode === 'system' ? this.getSystemAppearanceMode() : normalizedMode;
+    return 'dark';
   }
 
   readAppearanceMode() {
-    const storedValue = localStorage.getItem(this.appearanceModeStorageKey);
-    const migrationKey = `${this.appearanceModeStorageKey}SystemDefaultV1`;
-
-    if (localStorage.getItem(migrationKey) !== 'true') {
-      localStorage.setItem(migrationKey, 'true');
-      localStorage.setItem(this.appearanceModeStorageKey, 'system');
-      return 'system';
-    }
-
-    const normalizedMode = this.normalizeAppearanceMode(storedValue);
-    if (storedValue !== normalizedMode) {
-      localStorage.setItem(this.appearanceModeStorageKey, normalizedMode);
-    }
-    return normalizedMode;
-  }
-
-  setupSystemAppearanceModeSync() {
-    if (this.systemAppearanceModeListenersAttached || typeof window.matchMedia !== 'function') {
-      return;
-    }
-
-    const systemAppearanceQuery = window.matchMedia('(prefers-color-scheme: light)');
-    const handleSystemAppearanceChange = () => {
-      if (this.appearanceMode !== 'system') {
-        return;
-      }
-
-      this.applyTheme();
-    };
-
-    if (typeof systemAppearanceQuery.addEventListener === 'function') {
-      systemAppearanceQuery.addEventListener('change', handleSystemAppearanceChange);
-    } else if (typeof systemAppearanceQuery.addListener === 'function') {
-      systemAppearanceQuery.addListener(handleSystemAppearanceChange);
-    }
-
-    this.systemAppearanceModeListenersAttached = true;
+    localStorage.setItem(this.appearanceModeStorageKey, 'dark');
+    return 'dark';
   }
 
   applyStartupThemeColor() {
@@ -2278,13 +2794,9 @@ class MinecraftLauncher {
   }
 
   applyAppearanceMode() {
-    const effectiveAppearanceMode = this.getEffectiveAppearanceMode();
-    const lightMode = effectiveAppearanceMode === 'light';
-    document.documentElement.classList.toggle('theme-light', lightMode);
-    document.documentElement.classList.toggle('theme-dark', !lightMode);
-    document.documentElement.classList.toggle('theme-system', this.appearanceMode === 'system');
-    document.documentElement.style.colorScheme = lightMode ? 'light' : 'dark';
-    this.updateAppearanceModeSettingUI();
+    document.documentElement.classList.remove('theme-light', 'theme-system');
+    document.documentElement.classList.add('theme-dark');
+    document.documentElement.style.colorScheme = 'dark';
   }
 
   applyThemeColor(color) {
@@ -2312,33 +2824,31 @@ class MinecraftLauncher {
     return {
       default: {
         label: 'Standard',
-        status: 'Standard-Hintergrund aktiv.',
         notification: 'Standard-Hintergrund aktiviert.'
       },
       aurora: {
         label: 'Aurora',
-        status: 'Aurora-Hintergrund aktiv.',
         notification: 'Aurora-Hintergrund aktiviert.'
       },
       grid: {
         label: 'Grid Motion',
-        status: 'Grid Motion aktiv.',
         notification: 'Grid Motion aktiviert.'
       },
       galaxy: {
         label: 'Galaxy',
-        status: 'Galaxy-Hintergrund aktiv.',
         notification: 'Galaxy-Hintergrund aktiviert.'
       },
       silk: {
         label: 'Silk',
-        status: 'Silk-Hintergrund aktiv.',
         notification: 'Silk-Hintergrund aktiviert.'
       },
       hyperspeed: {
         label: 'Hyperspeed',
-        status: 'Hyperspeed-Hintergrund aktiv.',
         notification: 'Hyperspeed-Hintergrund aktiviert.'
+      },
+      minecraft: {
+        label: 'Minecraft',
+        notification: 'Minecraft background activated.'
       }
     };
   }
@@ -2374,6 +2884,7 @@ class MinecraftLauncher {
     const mode = this.normalizeBackgroundAnimation(this.backgroundAnimation);
     document.documentElement.classList.remove(...this.getBackgroundAnimationClassNames());
     document.documentElement.classList.add(`background-mode-${mode}`);
+    if (mode === 'minecraft') this.applySelectedMinecraftBackground();
   }
 
   initializeBackgroundAnimationSetting() {
@@ -2392,18 +2903,85 @@ class MinecraftLauncher {
 
   updateBackgroundAnimationSettingUI() {
     const mode = this.normalizeBackgroundAnimation(this.backgroundAnimation);
-    const options = this.getBackgroundAnimationOptions();
-    const status = document.getElementById('background-animation-status');
-
     document.querySelectorAll('[data-background-animation]').forEach((button) => {
       const active = button.dataset.backgroundAnimation === mode;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+  }
 
-    if (status) {
-      status.textContent = options[mode]?.status || options.default.status;
+  async applySelectedMinecraftBackground() {
+    const versionId = String(this.getActiveContextVersionId?.() || this.selectedVersionId || '').trim();
+    if (!versionId || typeof window.electronAPI?.getMinecraftTitlePanorama !== 'function') return;
+    if (this.minecraftPanoramaVersionId === versionId && this.minecraftPanoramaImage) return;
+    const requestId = (this.minecraftPanoramaRequestId || 0) + 1;
+    this.minecraftPanoramaRequestId = requestId;
+    this.minecraftPanoramaVersionId = '';
+    this.minecraftPanoramaImage = '';
+    document.querySelector('.container')?.style.removeProperty('--minecraft-panorama-image');
+    try {
+      const result = await window.electronAPI.getMinecraftTitlePanorama(versionId);
+      if (requestId !== this.minecraftPanoramaRequestId || this.normalizeBackgroundAnimation(this.backgroundAnimation) !== 'minecraft') return;
+      if (!result?.success || !Array.isArray(result.faces) || result.faces.length !== 6) {
+        console.warn('Official Minecraft background is unavailable for the selected version.', result?.error || versionId);
+        return;
+      }
+      const imageUrl = await this.createMinecraftPanoramaImage(result.faces);
+      if (requestId !== this.minecraftPanoramaRequestId) return;
+      this.minecraftPanoramaVersionId = versionId;
+      this.minecraftPanoramaImage = imageUrl;
+      document.querySelector('.container')?.style.setProperty('--minecraft-panorama-image', `url("${imageUrl}")`);
+    } catch (error) {
+      if (requestId === this.minecraftPanoramaRequestId) console.warn('Could not load the Minecraft background.', error);
     }
+  }
+
+  async createMinecraftPanoramaImage(faceUrls) {
+    const images = await Promise.all(faceUrls.map((url) => new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not decode the Minecraft title panorama.'));
+      image.src = url;
+    })));
+    const facePixels = images.map((image) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(image, 0, 0);
+      return { width: canvas.width, height: canvas.height, pixels: context.getImageData(0, 0, canvas.width, canvas.height).data };
+    });
+    const width = 1024;
+    const height = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const output = canvas.getContext('2d').createImageData(width, height);
+    for (let y = 0; y < height; y += 1) {
+      const latitude = (0.5 - y / height) * Math.PI;
+      const cosLatitude = Math.cos(latitude);
+      for (let x = 0; x < width; x += 1) {
+        const longitude = (x / width - 0.5) * Math.PI * 2;
+        const direction = [cosLatitude * Math.sin(longitude), Math.sin(latitude), cosLatitude * Math.cos(longitude)];
+        const [dx, dy, dz] = direction;
+        const ax = Math.abs(dx); const ay = Math.abs(dy); const az = Math.abs(dz);
+        let faceIndex; let sc; let tc; let major;
+        if (ax >= ay && ax >= az) { major = ax; faceIndex = dx >= 0 ? 0 : 1; sc = dx >= 0 ? -dz : dz; tc = -dy; }
+        else if (ay >= ax && ay >= az) { major = ay; faceIndex = dy >= 0 ? 2 : 3; sc = dx; tc = dy >= 0 ? dz : -dz; }
+        else { major = az; faceIndex = dz >= 0 ? 4 : 5; sc = dz >= 0 ? dx : -dx; tc = -dy; }
+        const face = facePixels[faceIndex];
+        const sourceX = Math.min(face.width - 1, Math.max(0, Math.floor(((sc / major + 1) * 0.5) * face.width)));
+        const sourceY = Math.min(face.height - 1, Math.max(0, Math.floor(((tc / major + 1) * 0.5) * face.height)));
+        const sourceOffset = (sourceY * face.width + sourceX) * 4;
+        const outputOffset = (y * width + x) * 4;
+        output.data[outputOffset] = face.pixels[sourceOffset];
+        output.data[outputOffset + 1] = face.pixels[sourceOffset + 1];
+        output.data[outputOffset + 2] = face.pixels[sourceOffset + 2];
+        output.data[outputOffset + 3] = 255;
+      }
+    }
+    canvas.getContext('2d').putImageData(output, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.88);
   }
 
   setBackgroundAnimation(value, options = {}) {
@@ -2566,72 +3144,6 @@ class MinecraftLauncher {
     document.documentElement.classList.remove('theme-rgb-mode');
   }
 
-  initializeAppearanceModeSetting() {
-    const toggle = document.getElementById('appearance-mode-toggle');
-    if (!toggle) {
-      return;
-    }
-
-    this.setSettingToggleChecked(toggle, this.getEffectiveAppearanceMode() === 'light');
-    if (!this.appearanceModeListenersAttached) {
-      toggle.addEventListener('change', () => this.handleAppearanceModeChange(toggle.checked));
-      this.appearanceModeListenersAttached = true;
-    }
-
-    this.updateAppearanceModeSettingUI();
-  }
-
-  updateAppearanceModeSettingUI() {
-    const toggle = document.getElementById('appearance-mode-toggle');
-    const toggleWrap = document.querySelector('.appearance-mode-toggle');
-    const status = document.getElementById('appearance-mode-status');
-    const automaticMode = this.appearanceMode === 'system';
-    const lightMode = this.getEffectiveAppearanceMode() === 'light';
-    const activeStatusText = lightMode ? 'Hellmodus aktiv' : 'Dunkelmodus aktiv';
-    const statusText = automaticMode
-      ? (lightMode ? 'Automatisch: Hellmodus aktiv' : 'Automatisch: Dunkelmodus aktiv')
-      : activeStatusText;
-
-    if (toggle) {
-      this.setSettingToggleChecked(toggle, lightMode);
-      toggle.title = statusText;
-    }
-
-    toggleWrap?.classList.toggle('is-active', lightMode);
-    if (status) {
-      status.textContent = statusText;
-    }
-  }
-
-  handleAppearanceModeChange(enabled) {
-    this.setAppearanceMode(enabled ? 'light' : 'dark', { notify: true });
-  }
-
-  setAppearanceMode(appearanceMode, options = {}) {
-    const nextMode = this.normalizeAppearanceMode(appearanceMode);
-    const changed = this.appearanceMode !== nextMode;
-    this.appearanceMode = nextMode;
-    localStorage.setItem(this.appearanceModeStorageKey, nextMode);
-
-    if (options.persist !== false && changed) {
-      this.scheduleAppearanceModeSave();
-    }
-
-    if (options.apply !== false) {
-      this.applyTheme();
-    } else {
-      this.applyAppearanceMode();
-      this.syncThemeStateToMod(this.getEffectivePrimaryColor());
-    }
-
-    if (options.notify && changed) {
-      const message = nextMode === 'system'
-        ? 'Systemdesign aktiviert.'
-        : (nextMode === 'light' ? 'Hellmodus aktiviert.' : 'Dunkelmodus aktiviert.');
-      this.showNotification(message);
-    }
-  }
-
   initializeRgbModeSetting() {
     const toggle = document.getElementById('rgb-mode-toggle');
     if (!toggle) {
@@ -2718,6 +3230,12 @@ class MinecraftLauncher {
   }
 
   handleRGBChange() {
+    if (this.skinColorSyncEnabled) {
+      this.skinColorSyncEnabled = false;
+      this.skinPrimaryColor = null;
+      localStorage.setItem(this.skinColorSyncStorageKey, 'false');
+      this.scheduleThemeModeSave();
+    }
     if (this.rgbModeEnabled) {
       this.setRgbModeEnabled(false, { apply: false });
     }
@@ -2742,6 +3260,11 @@ class MinecraftLauncher {
   }
 
   updateRGBDisplay() {
+    for (const [channel, value] of Object.entries(this.rgb)) {
+      const id = { r: 'red', g: 'green', b: 'blue' }[channel];
+      const slider = document.getElementById(`${id}-slider`);
+      if (slider) slider.value = value;
+    }
     const redValue = document.getElementById('red-value');
     const greenValue = document.getElementById('green-value');
     const blueValue = document.getElementById('blue-value');
@@ -2773,7 +3296,6 @@ class MinecraftLauncher {
     const slidersWrap = document.querySelector('.rgb-sliders');
     const sliderIds = ['red-slider', 'green-slider', 'blue-slider'];
     const skinSyncActive = this.skinColorSyncEnabled && Boolean(this.skinConfig?.activeSkin);
-    const controlsDisabled = this.rgbModeEnabled || skinSyncActive;
 
     if (toggle) {
       this.setSettingToggleChecked(toggle, this.skinColorSyncEnabled);
@@ -2794,7 +3316,7 @@ class MinecraftLauncher {
     sliderIds.forEach((id) => {
       const slider = document.getElementById(id);
       if (slider) {
-        slider.disabled = controlsDisabled;
+        slider.disabled = false;
       }
     });
   }
@@ -2895,6 +3417,9 @@ class MinecraftLauncher {
     document.getElementById('auto-update-mods')?.addEventListener('change', (event) => {
       this.handleAutoUpdateModsChange(event.target.checked);
     });
+    document.getElementById('minimize-launcher-on-minecraft-start')?.addEventListener('change', (event) => {
+      this.handleMinimizeLauncherOnMinecraftStartChange(event.target.checked);
+    });
     document.getElementById('automatic-updates-toggle')?.addEventListener('change', (event) => {
       this.handleAutomaticUpdatesChange(event.target.checked);
     });
@@ -2902,6 +3427,106 @@ class MinecraftLauncher {
       this.handleRequireDroppedModApprovalChange(event.target.checked);
     });
     this.automationSettingsListenersAttached = true;
+  }
+
+  isDashboardSkinAnimationsEnabled() {
+    return Boolean(this.dashboardSkinAnimationsEnabled) && !this.lowPerformanceMode;
+  }
+
+  initializePerformanceModeSettings() {
+    this.updatePerformanceModeSettingsUI();
+
+    if (this.performanceModeSettingsListenersAttached) {
+      return;
+    }
+
+    document.getElementById('low-performance-mode-toggle')?.addEventListener('change', (event) => {
+      this.setLowPerformanceMode(event.target.checked, { notify: true });
+    });
+    document.getElementById('dashboard-animation-toggle')?.addEventListener('change', (event) => {
+      this.setDashboardSkinAnimationsEnabled(event.target.checked);
+    });
+    this.performanceModeSettingsListenersAttached = true;
+  }
+
+  updatePerformanceModeSettingsUI() {
+    this.setSettingToggleChecked('low-performance-mode-toggle', this.lowPerformanceMode);
+
+    const performanceStatus = document.getElementById('low-performance-mode-status');
+    if (performanceStatus) {
+      performanceStatus.textContent = this.lowPerformanceMode
+        ? 'Aktiv: Skins sind 2D, und Mods sowie Profile werden erst beim Öffnen geladen.'
+        : '3D-Vorschauen und vollständiges Laden sind aktiv.';
+    }
+
+    const animationToggle = document.getElementById('dashboard-animation-toggle');
+    const animationRow = document.getElementById('dashboard-animation-toggle-row');
+    const animationEnabled = this.isDashboardSkinAnimationsEnabled();
+    if (animationToggle) {
+      animationToggle.checked = animationEnabled;
+      animationToggle.disabled = this.lowPerformanceMode;
+      animationToggle.setAttribute('aria-label', this.lowPerformanceMode
+        ? 'Animationen sind im Low Performance Mode deaktiviert'
+        : 'Animationen des Spielermodells');
+    }
+    animationRow?.classList.toggle('is-disabled', this.lowPerformanceMode);
+    animationRow?.setAttribute('aria-disabled', this.lowPerformanceMode ? 'true' : 'false');
+    const dashboardCanvas = document.getElementById('dashboard-skin-canvas');
+    dashboardCanvas?.classList.toggle('is-animations-disabled', !animationEnabled);
+  }
+
+  setDashboardSkinAnimationsEnabled(enabled) {
+    this.dashboardSkinAnimationsEnabled = Boolean(enabled);
+    this.writeStoredBoolean(this.dashboardSkinAnimationStorageKey, this.dashboardSkinAnimationsEnabled);
+    this.updatePerformanceModeSettingsUI();
+
+    if (this.lowPerformanceMode) {
+      return;
+    }
+
+    if (!this.dashboardSkinAnimationsEnabled) {
+      // Keep the disabled Home model in the same neutral pose as the preview
+      // in the Skins tab.
+      this.dashboardSkinDragging = false;
+      this.dashboardSkinDragPointerId = null;
+      document.getElementById('dashboard-skin-canvas')?.classList.remove('is-dragging');
+      this.dashboardSkinTurn = 0;
+      this.dashboardSkinRenderedTurn = 0;
+      this.dashboardSkinReturnAt = 0;
+      this.dashboardSkinReturnTarget = 0;
+    }
+
+    const activeSkin = this.skinConfig?.activeSkin;
+    if (activeSkin) {
+      this.setDashboardSkinPreview(activeSkin)
+        .catch((error) => console.error('Dashboard animation update failed:', error));
+    }
+  }
+
+  setLowPerformanceMode(enabled, options = {}) {
+    const nextEnabled = Boolean(enabled);
+    const changed = nextEnabled !== this.lowPerformanceMode;
+    this.lowPerformanceMode = nextEnabled;
+    this.writeStoredBoolean(this.lowPerformanceModeStorageKey, nextEnabled);
+    document.documentElement.classList.toggle('low-performance-mode', nextEnabled);
+    this.updatePerformanceModeSettingsUI();
+
+    if (nextEnabled) {
+      // Release the WebGL renderer immediately; the replacement previews use
+      // ordinary 2D canvases from this point on.
+      this.disposeDashboardSkinViewer();
+    }
+
+    const activeSkin = this.skinConfig?.activeSkin;
+    if (activeSkin) {
+      this.updateSkinHeads(activeSkin).catch((error) => console.error('Performance preview update failed:', error));
+    }
+
+    if (options.notify && changed) {
+      this.showNotification(nextEnabled
+        ? 'Low Performance Mode aktiv. Beim nächsten Start werden Mods und Profile erst beim Öffnen geladen.'
+        : 'Low Performance Mode ausgeschaltet. 3D-Vorschauen sind wieder aktiv.');
+    }
   }
 
   initializeNeonFrameSettings() {
@@ -2959,6 +3584,7 @@ class MinecraftLauncher {
   }
 
   updateAutomationSettingsUI() {
+    this.setSettingToggleChecked('minimize-launcher-on-minecraft-start', this.minimizeLauncherOnMinecraftStartEnabled);
     const autoUpdateToggle = document.getElementById('auto-update-mods');
     const requireDroppedModApprovalToggle = document.getElementById('require-dropped-mod-approval');
     const modrinthLimitSlider = document.getElementById('modrinth-results-limit-slider');
@@ -2990,6 +3616,15 @@ class MinecraftLauncher {
     if (modrinthLimitStatus) {
       modrinthLimitStatus.textContent = `${this.modrinthResultsLimit} Mods pro Suche.`;
     }
+  }
+
+  handleMinimizeLauncherOnMinecraftStartChange(enabled) {
+    this.minimizeLauncherOnMinecraftStartEnabled = Boolean(enabled);
+    this.writeStoredBoolean(this.minimizeLauncherOnMinecraftStartStorageKey, this.minimizeLauncherOnMinecraftStartEnabled);
+    this.updateAutomationSettingsUI();
+    this.showNotification(this.minimizeLauncherOnMinecraftStartEnabled
+      ? 'Launcher wird nach Minecraft-Start minimiert.'
+      : 'Automatisches Minimieren des Launchers deaktiviert.');
   }
 
   normalizeModrinthResultsLimit(value) {
@@ -3327,919 +3962,72 @@ class MinecraftLauncher {
     }
   }
 
-  setupTutorialEvents() {
-    document.getElementById('tutorial-skip-btn')?.addEventListener('click', () => this.finishTutorial({ skipped: true }));
-    document.getElementById('tutorial-prev-btn')?.addEventListener('click', () => this.previousTutorialStep());
-    document.getElementById('tutorial-next-btn')?.addEventListener('click', () => this.nextTutorialStep());
-
-    ['tutorial-red-slider', 'tutorial-green-slider', 'tutorial-blue-slider'].forEach((id) => {
-      document.getElementById(id)?.addEventListener('input', () => this.handleTutorialColorChange());
-    });
-
-    document.getElementById('tutorial-overlay')?.addEventListener('pointerdown', (event) => {
-      if (!event.target.closest('#tutorial-card')) {
-        event.preventDefault();
-      }
-    });
-
-    document.addEventListener('keydown', (event) => this.handleTutorialKeydown(event), true);
-    window.addEventListener('resize', () => this.positionTutorialElements());
-  }
-
-  maybeStartFirstRunTutorial() {
-    if (localStorage.getItem(this.tutorialStorageKey) === 'done') {
-      return;
-    }
-
-    setTimeout(() => this.startTutorial(), 450);
-  }
-
-  createTutorialSteps() {
-    const steps = [
-      {
-        id: 'color',
-        type: 'color',
-        title: 'Dein X Client',
-        message: 'Wähle zuerst deine Design-Farbe. Du kannst sie später jederzeit in den Einstellungen ändern.',
-        nextText: 'Farbe speichern'
-      }
-    ];
-
-    if (!this.user) {
-      steps.push(
-        {
-          id: 'login',
-          screen: 'login',
-          target: '#login-btn',
-          title: 'Sicher anmelden',
-          message: 'Melde dich über Microsoft an. X Client ist ein unabhängiger, inoffizieller Client und steht in keiner Verbindung zu Mojang oder Microsoft.'
-        },
-        {
-          id: 'offline',
-          screen: 'login',
-          target: '#offline-btn',
-          title: 'Offline spielen',
-          message: 'Wenn du nur lokal testen willst, kannst du den Offline-Modus nutzen. Multiplayer funktioniert damit nur auf Offline-Mode-Servern.'
-        }
-      );
-    }
-
-    steps.push(
-      {
-        id: 'start',
-        screen: 'main',
-        section: 'dashboard',
-        target: '#launch-btn',
-        title: 'Minecraft direkt starten',
-        message: 'Ein Klick startet Minecraft direkt mit dem ausgewählten Profil über X Client.'
-      },
-      {
-        id: 'direct-server',
-        screen: 'main',
-        section: 'dashboard',
-        target: '#start-server-list',
-        title: 'Direkt auf Server',
-        message: 'Gespeicherte Server-Favoriten erscheinen hier als Kacheln. Ein Klick startet das aktive Profil und verbindet direkt mit dem Server.'
-      },
-      {
-        id: 'profile-select',
-        screen: 'main',
-        section: 'dashboard',
-        target: '#start-pack-select',
-        title: 'Aktives Profil',
-        message: 'Das Standardprofil nutzt immer den normalen .minecraft/mods-Ordner. Zusätzliche Profile können weiterhin eigene Versionen und Mod-Sammlungen besitzen.'
-      },
-      {
-        id: 'navigation',
-        screen: 'main',
-        section: 'dashboard',
-        target: '.nav-menu',
-        title: 'Navigation',
-        message: 'Links wechselst du zwischen Start, Mods, Modrinth, Profilen, Servern, Skins und Einstellungen. Accounts öffnest du oben rechts über deinen Namen.'
-      },
-      {
-        id: 'mods',
-        screen: 'main',
-        section: 'mods',
-        target: '#mods-drop-zone',
-        title: 'Mods verwalten',
-        message: 'Ziehe Mod-JARs hier hinein oder verwalte installierte Mods. X Client achtet automatisch auf die Version des aktiven Profils.'
-      },
-      {
-        id: 'modrinth',
-        screen: 'main',
-        section: 'modrinth',
-        target: '.modrinth-panel',
-        title: 'Modrinth Suche',
-        message: 'Hier suchst du direkt nach Mods, Shadern und Ressourcenpaketen. Die Treffer werden passend zum aktiven Profil gefiltert.'
-      },
-      {
-        id: 'packs',
-        screen: 'main',
-        section: 'packs',
-        target: '.packs-layout',
-        title: 'Profile',
-        message: 'Profile trennen Versionen und Modlisten voneinander. So kannst du mehrere Setups behalten, ohne die Mods jedes Mal umzubauen.'
-      },
-      {
-        id: 'server-favorites',
-        screen: 'main',
-        section: 'servers',
-        target: '#server-host-input',
-        title: 'Server-Favoriten',
-        message: 'Im Server-Bereich speicherst du Name und Adresse deiner Lieblingsserver. Danach kannst du sie aus der Favoritenliste oder direkt von der Startseite starten.'
-      },
-      {
-        id: 'server-list',
-        screen: 'main',
-        section: 'servers',
-        target: '#servers-list',
-        title: 'Favoriten verwalten',
-        message: 'Gespeicherte Server lassen sich hier beitreten oder wieder löschen. Der Launcher nutzt beim Beitreten immer das aktuell ausgewählte Profil.'
-      },
-      {
-        id: 'account-entry',
-        screen: 'main',
-        section: 'dashboard',
-        target: '#username-display',
-        highlightPadding: { x: 2, y: 2 },
-        title: 'Account wechseln',
-        message: 'Der Spielername oben rechts öffnet die Accountverwaltung. So wechselst du schnell zwischen gespeicherten Microsoft- und Offline-Accounts.'
-      },
-      {
-        id: 'accounts',
-        screen: 'main',
-        section: 'accounts',
-        target: '#add-microsoft-account-btn',
-        title: 'Mehrere Accounts',
-        message: 'Hier fügst du weitere Microsoft-Accounts hinzu. Neue Accounts werden gespeichert und direkt als aktiver Spieler übernommen.'
-      },
-      {
-        id: 'offline-accounts',
-        screen: 'main',
-        section: 'accounts',
-        target: '#offline-account-name-input',
-        title: 'Offline-Accounts',
-        message: 'Zusätzliche Offline-Accounts sind praktisch zum lokalen Testen. Online-Multiplayer funktioniert damit nur auf Offline-Mode-Servern.'
-      },
-      {
-        id: 'saved-accounts',
-        screen: 'main',
-        section: 'accounts',
-        target: '#accounts-list',
-        title: 'Accountliste',
-        message: 'In der Accountliste siehst du, welcher Account aktiv ist. Andere gespeicherte Accounts kannst du nutzen oder aus der Liste entfernen.'
-      },
-      {
-        id: 'skins',
-        screen: 'main',
-        section: 'skins',
-        target: '#choose-skin-btn',
-        title: 'Skins',
-        message: 'Im Skin-Bereich importierst du Skins, setzt gespeicherte Skins aktiv und wählst bei Bedarf Slim oder Wide.'
-      },
-      {
-        id: 'settings',
-        screen: 'main',
-        section: 'settings',
-        target: '#replay-tutorial-btn',
-        title: 'Einstellungen',
-        message: 'Hier änderst du Design, Sound und Diagnose. Über diesen Button kannst du die Einführung jederzeit erneut starten.'
-      },
-      {
-        id: 'finish',
-        screen: 'main',
-        section: 'dashboard',
-        target: '#launch-btn',
-        title: 'Fertig',
-        message: 'Alles bereit. Wähle dein Profil und starte Minecraft direkt mit X Client.',
-        nextText: 'Fertig'
-      }
-    );
-
-    return steps;
-  }
-
-  startTutorial({ force = false } = {}) {
-    if (this.tutorialActive) {
-      return;
-    }
-
-    if (!force && localStorage.getItem(this.tutorialStorageKey) === 'done') {
-      return;
-    }
-
-    this.tutorialOriginalState = this.getCurrentTutorialState();
-    this.tutorialSteps = this.createTutorialSteps();
-    this.tutorialStepIndex = 0;
-    this.tutorialColorTouched = true;
-    this.tutorialActive = true;
-
-    const overlay = document.getElementById('tutorial-overlay');
-    overlay?.classList.remove('hidden');
-    overlay?.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('tutorial-running');
-
-    this.syncTutorialColorControls();
-    this.renderTutorialStep();
-  }
-
-  getCurrentTutorialState() {
-    return {
-      screenId: document.querySelector('.screen.active')?.id || (this.user ? 'main-screen' : 'login-screen'),
-      sectionId: document.querySelector('.content-section.active')?.id || 'dashboard'
-    };
-  }
-
-  renderTutorialStep() {
-    const step = this.tutorialSteps[this.tutorialStepIndex];
-    if (!step) {
-      this.finishTutorial();
-      return;
-    }
-
-    this.prepareTutorialView(step);
-
-    const titleEl = document.getElementById('tutorial-title');
-    const messageEl = document.getElementById('tutorial-message');
-    const stepLabelEl = document.getElementById('tutorial-step-label');
-    const progressBar = document.getElementById('tutorial-progress-bar');
-    const colorControls = document.getElementById('tutorial-color-controls');
-    const prevButton = document.getElementById('tutorial-prev-btn');
-    const nextButton = document.getElementById('tutorial-next-btn');
-
-    if (titleEl) {
-      titleEl.textContent = this.localizeText(step.title);
-    }
-    if (messageEl) {
-      messageEl.textContent = this.localizeText(step.message);
-    }
-    if (stepLabelEl) {
-      stepLabelEl.textContent = this.language === 'en'
-        ? `Step ${this.tutorialStepIndex + 1} of ${this.tutorialSteps.length}`
-        : `Schritt ${this.tutorialStepIndex + 1} von ${this.tutorialSteps.length}`;
-    }
-    if (progressBar) {
-      progressBar.style.width = `${((this.tutorialStepIndex + 1) / this.tutorialSteps.length) * 100}%`;
-    }
-    colorControls?.classList.toggle('hidden', step.type !== 'color');
-    if (prevButton) {
-      prevButton.disabled = this.tutorialStepIndex === 0;
-    }
-    if (nextButton) {
-      nextButton.textContent = this.localizeText(step.nextText || 'Weiter');
-      nextButton.disabled = step.type === 'color' && !this.tutorialColorTouched;
-    }
-
-    this.syncTutorialColorControls();
-    this.focusTutorialStep(step);
-    this.scrollTutorialTargetIntoView(step);
-
-    requestAnimationFrame(() => {
-      this.positionTutorialElements();
-      setTimeout(() => this.positionTutorialElements(), 90);
-      setTimeout(() => this.positionTutorialElements(), 240);
-      setTimeout(() => this.positionTutorialElements(), 430);
-    });
-  }
-
-  scrollTutorialTargetIntoView(step) {
-    if (!step.target) {
-      return;
-    }
-
-    if (step.section === 'modrinth') {
-      document.getElementById('modrinth')?.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-      return;
-    }
-
-    const target = document.querySelector(step.target);
-    if (!target || typeof target.scrollIntoView !== 'function') {
-      return;
-    }
-
-    if (step.section === 'dashboard' || target.closest('#dashboard')) {
-      return;
-    }
-
-    target.scrollIntoView({ block: 'center', inline: 'nearest' });
-  }
-
-  prepareTutorialView(step) {
-    if (step.screen === 'login') {
-      this.showLoginScreen();
-      return;
-    }
-
-    if (step.screen === 'main') {
-      this.showMainScreen();
-    }
-
-    if (step.section) {
-      this.activateSection(step.section);
-    }
-  }
-
-  activateSection(sectionId, options = {}) {
-    if (sectionId === 'admin' && !this.adminCapabilities.owner) {
-      sectionId = 'dashboard';
-      this.showNotification('Nur der XClient Owner darf das Admin Panel öffnen.');
-    }
-    if (sectionId === 'hosting' && !this.isHostingBetaEnabled()) {
-      this.updateHostingBetaUI();
-      sectionId = 'settings';
-      this.showNotification('Hosting ist ausgeschaltet. Aktiviere den Schalter in den Einstellungen.');
-    }
-
-    if (sectionId === this.activeSectionId
-      && document.getElementById(sectionId)?.classList.contains('active')) {
-      return;
-    }
-
-    const broadcast = options.broadcast !== false;
-    const navItems = document.querySelectorAll('.nav-item');
-    const sections = document.querySelectorAll('.content-section');
-    const previousSectionId = this.activeSectionId || document.querySelector('.content-section.active')?.id || '';
-    const navOrder = Array.from(navItems).map((navItem) => navItem.getAttribute('data-section'));
-    const previousIndex = navOrder.indexOf(previousSectionId);
-    const nextIndex = navOrder.indexOf(sectionId);
-    const hasDirection = previousSectionId && previousSectionId !== sectionId && previousIndex !== -1 && nextIndex !== -1;
-    const enterX = hasDirection && nextIndex < previousIndex ? '-10px' : (hasDirection ? '10px' : '0px');
-
-    navItems.forEach((navItem) => {
-      const isActive = navItem.getAttribute('data-section') === sectionId;
-      navItem.classList.toggle('active', isActive);
-      navItem.setAttribute('aria-selected', isActive ? 'true' : 'false');
-      if (isActive) {
-        navItem.setAttribute('aria-current', 'page');
-      } else {
-        navItem.removeAttribute('aria-current');
-      }
-    });
-
-    sections.forEach((section) => {
-      const isActive = section.id === sectionId;
-      section.classList.toggle('active', isActive);
-      section.classList.remove('section-enter-forward', 'section-enter-back');
-
-      if (isActive) {
-        section.style.setProperty('--section-enter-x', enterX);
-        section.classList.add(enterX === '-10px' ? 'section-enter-back' : 'section-enter-forward');
-        this.prepareSectionMotion(section);
-      }
-
-      if (section.id === 'dashboard' && isActive) {
-        section.scrollTop = 0;
-      }
-    });
-
-    this.activeSectionId = sectionId;
-    this.windowGroupState.activeSectionId = sectionId;
-    this.refreshSectionFromPreloadedState(sectionId);
-    void this.ensureSectionDataLoaded(sectionId);
-    if (sectionId === 'hosting') {
-      this.closeHostedServerEditor();
-    }
-    if (broadcast && typeof window.electronAPI?.setWindowActiveSection === 'function') {
-      window.electronAPI.setWindowActiveSection(sectionId).catch((error) => {
-        console.error('Window section broadcast error:', error);
-      });
-    }
-    this.scheduleScrollFadeUpdate();
-  }
-
-  refreshSectionFromPreloadedState(sectionId) {
-    // A section change may require a layout pass because hidden sections have
-    // no usable viewport dimensions. This method only renders cached startup
-    // state; it never reads files or starts a network request.
-    switch (sectionId) {
-      case 'dashboard':
-        this.renderStartPackSelect();
-        this.renderStartServerList();
-        this.updateMinecraftStatus();
-        break;
-      case 'mods':
-        this.renderMods();
-        this.updateModsCheckStatus();
-        if (this.modsViewType === 'datapack' && Date.now() - this.datapacksLoadedAt > this.contentCacheTtlMs) {
-          this.loadDatapacks().catch((error) => console.error('Datapack refresh failed:', error));
-        }
-        break;
-      case 'modrinth':
-        this.renderModrinthResults({ force: true });
-        this.updateModrinthSearchStatus();
-        break;
-      case 'packs':
-        this.renderPacks();
-        break;
-      case 'servers':
-        this.renderServerFavorites();
-        break;
-      case 'hosting':
-        this.updateHostedServerStatus(this.hostedServerStatus || {});
-        break;
-      case 'admin':
-        this.loadAdminPlayers().catch((error) => this.showNotification('Fehler: ' + error.message));
-        break;
-      case 'skins':
-        this.updateSkinUI();
-        this.renderAccounts();
-        break;
-      case 'settings':
-        this.syncLanguageSettingsUI();
-        this.updateMicrosoftConfigUI();
-        break;
-      default:
-        break;
-    }
-  }
-
-  ensureSectionDataLoaded(sectionId) {
-    if (!this.user || this.loadedSections.has(sectionId)) return Promise.resolve();
-    if (this.sectionLoadPromises.has(sectionId)) return this.sectionLoadPromises.get(sectionId);
-
-    let loader = null;
-    if (sectionId === 'mods') loader = () => this.loadMods();
-    if (sectionId === 'modrinth') loader = () => this.searchModrinthMods({ showLoading: false });
-    if (sectionId === 'skins' || sectionId === 'accounts') {
-      loader = () => Promise.allSettled([
-        this.skinConfigLoaded ? Promise.resolve() : this.loadSkinConfig(),
-        this.loadCapeConfig(),
-        this.loadAccounts()
-      ]);
-    }
-    if (sectionId === 'hosting') loader = () => this.loadHostedServerStatus();
-    if (sectionId === 'settings') {
-      loader = () => Promise.allSettled([
-        this.loadStandardModsPath(),
-        this.loadDiagnosticSettings(),
-        this.loadAuthConfig()
-      ]);
-    }
-    if (!loader) {
-      this.loadedSections.add(sectionId);
-      return Promise.resolve();
-    }
-
-    const promise = Promise.resolve().then(loader).then(() => {
-      this.loadedSections.add(sectionId);
-      if (sectionId === 'skins' || sectionId === 'accounts') {
-        this.loadedSections.add('skins');
-        this.loadedSections.add('accounts');
-      }
-    }).catch((error) => {
-      console.error(`Section ${sectionId} could not be loaded:`, error);
-    }).finally(() => {
-      this.sectionLoadPromises.delete(sectionId);
-    });
-    this.sectionLoadPromises.set(sectionId, promise);
-    return promise;
-  }
-
-  focusTutorialStep(step) {
-    const nextButton = document.getElementById('tutorial-next-btn');
-    const redSlider = document.getElementById('tutorial-red-slider');
-
-    setTimeout(() => {
-      if (!this.tutorialActive) {
-        return;
-      }
-
-      if (step.type === 'color' && redSlider) {
-        redSlider.focus();
-        return;
-      }
-
-      nextButton?.focus();
-    }, 80);
-  }
-
-  positionTutorialElements() {
-    if (!this.tutorialActive) {
-      return;
-    }
-
-    const step = this.tutorialSteps[this.tutorialStepIndex];
-    const card = document.getElementById('tutorial-card');
-    const highlight = document.getElementById('tutorial-highlight');
-    const arrow = document.getElementById('tutorial-arrow');
-    if (!step || !card || !highlight || !arrow) {
-      return;
-    }
-
-    const target = step.target ? document.querySelector(step.target) : null;
-    const targetRect = target?.getBoundingClientRect();
-    const hasTarget = Boolean(targetRect && targetRect.width > 0 && targetRect.height > 0);
-
-    if (!hasTarget) {
-      highlight.classList.remove('visible');
-      arrow.classList.remove('visible');
-      this.positionTutorialBlurPanes();
-      this.centerTutorialCard(card);
-      return;
-    }
-
-    const targetPadding = this.getTutorialTargetPadding(step);
-    const rect = this.getTutorialTargetRect(targetRect, targetPadding);
-    const targetStyle = window.getComputedStyle(target);
-
-    highlight.style.left = `${rect.left}px`;
-    highlight.style.top = `${rect.top}px`;
-    highlight.style.width = `${rect.width}px`;
-    highlight.style.height = `${rect.height}px`;
-    const highlightRadius = this.getTutorialHighlightRadius(targetStyle, rect, targetPadding);
-    highlight.style.borderRadius = `${highlightRadius}px`;
-    highlight.classList.add('visible');
-
-    this.positionTutorialBlurPanes(rect, highlightRadius);
-    this.placeTutorialCard(card, rect);
-    this.placeTutorialArrow(arrow, rect, card.getBoundingClientRect());
-  }
-
-  toDevicePixel(value) {
-    const ratio = window.devicePixelRatio || 1;
-    return Math.round(value * ratio) / ratio;
-  }
-
-  getPixelPerfectRect(domRect) {
-    const left = this.toDevicePixel(Math.max(0, domRect.left));
-    const top = this.toDevicePixel(Math.max(0, domRect.top));
-    const right = this.toDevicePixel(Math.min(window.innerWidth, domRect.right));
-    const bottom = this.toDevicePixel(Math.min(window.innerHeight, domRect.bottom));
-
-    return {
-      left,
-      top,
-      right,
-      bottom,
-      width: Math.max(0, right - left),
-      height: Math.max(0, bottom - top)
-    };
-  }
-
-  getTutorialTargetPadding(step) {
-    const minimumPadding = 10;
-    const padding = step?.highlightPadding ?? 0;
-    if (typeof padding === 'number') {
-      return {
-        top: minimumPadding + padding,
-        right: minimumPadding + padding,
-        bottom: minimumPadding + padding,
-        left: minimumPadding + padding
-      };
-    }
-
-    const x = Number(padding.x ?? 0);
-    const y = Number(padding.y ?? 0);
-    return {
-      top: minimumPadding + (Number(padding.top ?? y) || 0),
-      right: minimumPadding + (Number(padding.right ?? x) || 0),
-      bottom: minimumPadding + (Number(padding.bottom ?? y) || 0),
-      left: minimumPadding + (Number(padding.left ?? x) || 0)
-    };
-  }
-
-  getTutorialTargetRect(domRect, padding = this.getTutorialTargetPadding()) {
-    return this.getPixelPerfectRect({
-      left: domRect.left - padding.left,
-      top: domRect.top - padding.top,
-      right: domRect.right + padding.right,
-      bottom: domRect.bottom + padding.bottom
-    });
-  }
-
-  getTutorialHighlightRadius(targetStyle, targetRect, padding = this.getTutorialTargetPadding()) {
-    const rawRadius = targetStyle?.borderTopLeftRadius || targetStyle?.borderRadius || '';
-    const parsedRadius = Number.parseFloat(rawRadius);
-    const targetRadius = Number.isFinite(parsedRadius) ? parsedRadius : 0;
-    const radiusOffset = Math.max(padding.top, padding.right, padding.bottom, padding.left);
-    const maxRadius = Math.max(0, Math.min(targetRect.width, targetRect.height) / 2);
-    const radius = Math.min(24, maxRadius, targetRadius > 0 ? targetRadius + radiusOffset : 12);
-    return this.toDevicePixel(radius);
-  }
-
-  positionTutorialBlurPanes(targetRect = null, targetRadius = 0) {
-    const panes = {
-      top: document.querySelector('.tutorial-blur-top'),
-      right: document.querySelector('.tutorial-blur-right'),
-      bottom: document.querySelector('.tutorial-blur-bottom'),
-      left: document.querySelector('.tutorial-blur-left')
-    };
-    const corners = {
-      topLeft: document.querySelector('.tutorial-blur-corner-top-left'),
-      topRight: document.querySelector('.tutorial-blur-corner-top-right'),
-      bottomLeft: document.querySelector('.tutorial-blur-corner-bottom-left'),
-      bottomRight: document.querySelector('.tutorial-blur-corner-bottom-right')
-    };
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-
-    const setPane = (pane, left, top, width, height) => {
-      if (!pane) {
-        return;
-      }
-
-      pane.style.left = `${this.toDevicePixel(Math.max(0, left))}px`;
-      pane.style.top = `${this.toDevicePixel(Math.max(0, top))}px`;
-      pane.style.width = `${this.toDevicePixel(Math.max(0, width))}px`;
-      pane.style.height = `${this.toDevicePixel(Math.max(0, height))}px`;
-    };
-
-    const setCorner = (corner, left, top, radius) => {
-      if (!corner) {
-        return;
-      }
-
-      const size = this.toDevicePixel(Math.max(0, radius));
-      corner.style.left = `${this.toDevicePixel(Math.max(0, left))}px`;
-      corner.style.top = `${this.toDevicePixel(Math.max(0, top))}px`;
-      corner.style.width = `${size}px`;
-      corner.style.height = `${size}px`;
-      corner.style.setProperty('--tutorial-corner-radius', `${size}px`);
-    };
-
-    if (!targetRect) {
-      setPane(panes.top, 0, 0, viewportWidth, viewportHeight);
-      setPane(panes.right, 0, 0, 0, 0);
-      setPane(panes.bottom, 0, 0, 0, 0);
-      setPane(panes.left, 0, 0, 0, 0);
-      Object.values(corners).forEach((corner) => setCorner(corner, 0, 0, 0));
-      return;
-    }
-
-    setPane(panes.top, 0, 0, viewportWidth, targetRect.top);
-    setPane(panes.bottom, 0, targetRect.bottom, viewportWidth, viewportHeight - targetRect.bottom);
-    setPane(panes.left, 0, targetRect.top, targetRect.left, targetRect.height);
-    setPane(panes.right, targetRect.right, targetRect.top, viewportWidth - targetRect.right, targetRect.height);
-
-    const radius = Math.min(targetRadius, targetRect.width / 2, targetRect.height / 2);
-    setCorner(corners.topLeft, targetRect.left, targetRect.top, radius);
-    setCorner(corners.topRight, targetRect.right - radius, targetRect.top, radius);
-    setCorner(corners.bottomLeft, targetRect.left, targetRect.bottom - radius, radius);
-    setCorner(corners.bottomRight, targetRect.right - radius, targetRect.bottom - radius, radius);
-  }
-
-  centerTutorialCard(card) {
-    const cardRect = card.getBoundingClientRect();
-    const left = Math.max(16, (window.innerWidth - cardRect.width) / 2);
-    const top = Math.max(16, (window.innerHeight - cardRect.height) / 2);
-    card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
-  }
-
-  placeTutorialCard(card, targetRect) {
-    const margin = 16;
-    const gap = 28;
-    const cardRect = card.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    let left;
-    let top;
-
-    if (targetRect.right + gap + cardRect.width <= viewportWidth - margin) {
-      left = targetRect.right + gap;
-      top = targetRect.top + (targetRect.height / 2) - (cardRect.height / 2);
-    } else if (targetRect.left - gap - cardRect.width >= margin) {
-      left = targetRect.left - gap - cardRect.width;
-      top = targetRect.top + (targetRect.height / 2) - (cardRect.height / 2);
-    } else if (targetRect.bottom + gap + cardRect.height <= viewportHeight - margin) {
-      left = targetRect.left + (targetRect.width / 2) - (cardRect.width / 2);
-      top = targetRect.bottom + gap;
-    } else {
-      left = targetRect.left + (targetRect.width / 2) - (cardRect.width / 2);
-      top = targetRect.top - gap - cardRect.height;
-    }
-
-    left = Math.min(Math.max(margin, left), viewportWidth - cardRect.width - margin);
-    top = Math.min(Math.max(margin, top), viewportHeight - cardRect.height - margin);
-    card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
-  }
-
-  placeTutorialArrow(arrow, targetRect, cardRect) {
-    const start = {
-      x: targetRect.left + (targetRect.width / 2),
-      y: targetRect.top + (targetRect.height / 2)
-    };
-    const end = {
-      x: cardRect.left + (cardRect.width / 2),
-      y: cardRect.top + (cardRect.height / 2)
-    };
-    const deltaX = end.x - start.x;
-    const deltaY = end.y - start.y;
-    const distance = Math.max(36, Math.sqrt((deltaX * deltaX) + (deltaY * deltaY)) - 28);
-    const angle = Math.atan2(deltaY, deltaX) * (180 / Math.PI);
-
-    arrow.style.left = `${start.x}px`;
-    arrow.style.top = `${start.y}px`;
-    arrow.style.width = `${distance}px`;
-    arrow.style.transform = `rotate(${angle}deg)`;
-    arrow.classList.add('visible');
-  }
-
-  syncTutorialColorControls() {
-    const controls = [
-      { slider: 'tutorial-red-slider', label: 'tutorial-red-value', value: this.rgb.r },
-      { slider: 'tutorial-green-slider', label: 'tutorial-green-value', value: this.rgb.g },
-      { slider: 'tutorial-blue-slider', label: 'tutorial-blue-value', value: this.rgb.b }
-    ];
-
-    controls.forEach((control) => {
-      const slider = document.getElementById(control.slider);
-      const label = document.getElementById(control.label);
-      if (slider && document.activeElement !== slider) {
-        slider.value = control.value;
-      }
-      if (label) {
-        label.textContent = control.value;
-      }
-    });
-
-    const preview = document.getElementById('tutorial-color-preview');
-    if (preview) {
-      preview.style.background = this.primaryColor;
-    }
-
-    const requiredText = document.getElementById('tutorial-color-required');
-    if (requiredText) {
-      requiredText.textContent = this.localizeText(this.tutorialColorTouched
-        ? 'Diese Farbe wird als Startfarbe verwendet. Du kannst sie behalten oder mit den Reglern ändern.'
-        : 'Wähle eine Farbe oder behalte die bereits eingestellte Startfarbe.');
-    }
-  }
-
-  handleTutorialColorChange() {
-    const redSlider = document.getElementById('tutorial-red-slider');
-    const greenSlider = document.getElementById('tutorial-green-slider');
-    const blueSlider = document.getElementById('tutorial-blue-slider');
-    if (!redSlider || !greenSlider || !blueSlider) {
-      return;
-    }
-
-    this.rgb = this.keepAccentVisible(
-      parseInt(redSlider.value, 10),
-      parseInt(greenSlider.value, 10),
-      parseInt(blueSlider.value, 10)
-    );
-    redSlider.value = this.rgb.r;
-    greenSlider.value = this.rgb.g;
-    blueSlider.value = this.rgb.b;
-    this.primaryColor = this.rgbToHex(this.rgb.r, this.rgb.g, this.rgb.b);
-    this.tutorialColorTouched = true;
-    if (this.rgbModeEnabled) {
-      this.setRgbModeEnabled(false, { apply: false });
-    }
-
-    localStorage.setItem('primaryColor', this.primaryColor);
-    this.applyTheme();
-    this.updateRGBDisplay();
-    this.syncTutorialColorControls();
-    this.schedulePrimaryColorSave();
-
-    const nextButton = document.getElementById('tutorial-next-btn');
-    if (nextButton) {
-      nextButton.disabled = false;
-    }
-  }
-
-  nextTutorialStep() {
-    const step = this.tutorialSteps[this.tutorialStepIndex];
-    if (step?.type === 'color' && !this.tutorialColorTouched) {
-      this.showNotification('Bitte zuerst eine Farbe einstellen.');
-      return;
-    }
-
-    if (this.tutorialStepIndex >= this.tutorialSteps.length - 1) {
-      this.finishTutorial();
-      return;
-    }
-
-    this.tutorialStepIndex += 1;
-    this.renderTutorialStep();
-  }
-
-  previousTutorialStep() {
-    if (this.tutorialStepIndex <= 0) {
-      return;
-    }
-
-    this.tutorialStepIndex -= 1;
-    this.renderTutorialStep();
-  }
-
-  finishTutorial({ skipped = false } = {}) {
-    if (!this.tutorialActive) {
-      return;
-    }
-
-    localStorage.setItem(this.tutorialStorageKey, 'done');
-    this.tutorialActive = false;
-    document.body.classList.remove('tutorial-running');
-
-    const overlay = document.getElementById('tutorial-overlay');
-    overlay?.classList.add('hidden');
-    overlay?.setAttribute('aria-hidden', 'true');
-    document.getElementById('tutorial-highlight')?.classList.remove('visible');
-    document.getElementById('tutorial-arrow')?.classList.remove('visible');
-
-    this.restoreTutorialState();
-    this.showNotification(skipped ? 'Tutorial übersprungen. Du kannst es in den Einstellungen erneut starten.' : 'Tutorial abgeschlossen. Du kannst es in den Einstellungen erneut starten.');
-  }
-
-  restoreTutorialState() {
-    const state = this.tutorialOriginalState;
-    this.tutorialOriginalState = null;
-    if (!state) {
-      return;
-    }
-
-    if (state.screenId === 'login-screen' || !this.user) {
-      this.showLoginScreen();
-    } else {
-      this.showMainScreen();
-    }
-
-    this.activateSection(state.sectionId || 'dashboard');
-  }
-
-  handleTutorialKeydown(event) {
-    if (!this.tutorialActive) {
-      return;
-    }
-
-    const overlay = document.getElementById('tutorial-overlay');
-    if (!overlay) {
-      return;
-    }
-
-    if (!overlay.contains(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      document.getElementById('tutorial-next-btn')?.focus();
-      return;
-    }
-
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
-    if (event.key !== 'Tab') {
-      return;
-    }
-
-    const focusable = Array.from(overlay.querySelectorAll('button:not(:disabled), input:not(:disabled)'));
-    if (!focusable.length) {
-      event.preventDefault();
-      return;
-    }
-
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-      return;
-    }
-
-    if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
   async loadUserInfo() {
     try {
       this.updateLoadingState({
         text: 'Profil...',
         progress: 54
       });
-      this.user = setCurrentUser(await window.electronAPI.getUserInfo());
+      const [, savedUser] = await Promise.all([
+        this.loadAccounts({ render: false }),
+        window.electronAPI.getUserInfo()
+      ]);
+      const activeSavedAccount = this.getPreferredSavedAccount();
+      this.user = setCurrentUser(savedUser);
+      if (activeSavedAccount?.id && typeof window.electronAPI?.switchAccount === 'function') {
+        const currentUuid = String(this.user?.uuid || '').replace(/-/g, '').toLowerCase();
+        const activeUuid = String(activeSavedAccount.uuid || '').replace(/-/g, '').toLowerCase();
+        const accountMatches = currentUuid && activeUuid
+          ? currentUuid === activeUuid
+          : String(this.user?.username || '').toLowerCase() === String(activeSavedAccount.username || '').toLowerCase();
+        if (!accountMatches) {
+          try {
+            const restored = await window.electronAPI.switchAccount(activeSavedAccount.id);
+            if (restored?.success && restored.user) {
+              this.user = setCurrentUser(restored.user);
+              this.accountsConfig = {
+                activeAccountId: restored.activeAccountId || activeSavedAccount.id,
+                accounts: restored.accounts || this.accountsConfig?.accounts || []
+              };
+            } else if (restored?.user) {
+              this.user = setCurrentUser(restored.user);
+              this.accountsConfig.activeAccountId = restored.activeAccountId || activeSavedAccount.id;
+              this.showNotification('Das aktive Konto wird mit den gespeicherten Zugangsdaten geöffnet.');
+            }
+          } catch (restoreError) {
+            console.warn('Could not restore the equipped account on startup:', restoreError);
+          }
+        }
+      }
       if (this.user) {
         this.updateLoadingPlayerName(this.user.username);
         this.showMainScreen();
-        this.updateLoadingState({ text: 'Minecraft skin...', progress: 60 });
-        await this.loadSkinConfig();
-        await this.loadAdminCapabilities();
-        try {
-          await this.loadGameData();
-        } catch (error) {
-          console.error('Background game data initialization failed:', error);
-          this.showNotification('Minecraft-Daten konnten nicht vollständig geladen werden: ' + error.message);
-        } finally {
-          if (!this.startupDataReady) {
-            this.startupDataReady = true;
-            this.startupFolderRefreshSuppressedUntil = Date.now() + 2500;
-          }
-        }
+        await this.loadStartupDataBeforeSplashCloses();
       } else {
         this.startupDataReady = true;
         this.updateLoadingState({
           text: 'Login.',
           progress: 92
         });
-        await this.loadAccounts({ render: false });
+        const savedAccount = this.getPreferredSavedAccount();
+        if (savedAccount?.id && typeof window.electronAPI?.switchAccount === 'function') {
+          try {
+            const restored = await window.electronAPI.switchAccount(savedAccount.id);
+            if (restored?.success && restored.user) {
+              this.user = setCurrentUser(restored.user);
+              this.accountsConfig = {
+                activeAccountId: restored.activeAccountId || savedAccount.id,
+                accounts: restored.accounts || this.accountsConfig?.accounts || []
+              };
+              this.updateLoadingPlayerName(this.user.username);
+              this.showMainScreen();
+              await this.loadStartupDataBeforeSplashCloses();
+              return;
+            }
+          } catch (restoreError) {
+            console.warn('Could not restore saved account on startup:', restoreError);
+          }
+        }
         this.showLoginScreen();
       }
     } catch (error) {
@@ -4253,32 +4041,30 @@ class MinecraftLauncher {
     }
   }
 
+  async loadStartupDataBeforeSplashCloses() {
+    this.notifyStartupReady().then(() => this.loadGameDataForCurrentPerformanceMode()).catch((error) => {
+      console.error('Background startup data load failed:', error);
+      this.startupDataReady = true;
+      this.refreshModsAfterFolderChange();
+      this.showNotification('Einige Launcher-Daten konnten nicht vollständig geladen werden.');
+    });
+  }
+
   async loadGameData() {
     this.startupDataReady = false;
-    this.startupFolderChangePending = false;
-    this.updateLoadingState({
-      text: 'Minecraft...',
-      progress: 68
-    });
-    const minecraftPathPromise = window.electronAPI.getMinecraftPath();
-    this.updateLoadingState({
-      text: 'Versionen...',
-      progress: 74
-    });
-    this.updateLoadingState({
-      text: 'Profile...',
-      progress: 82
-    });
-    await Promise.all([
-      minecraftPathPromise.then((minecraftPath) => { this.minecraftPath = minecraftPath; }),
-      this.refreshPackContext({ reloadSearch: false, reloadMods: false }),
-      this.loadServerFavorites()
+    this.startupDataWarmup = true;
+    const baseDataResults = await Promise.allSettled([
+      window.electronAPI.getMinecraftPath().then((minecraftPath) => { this.minecraftPath = minecraftPath; }),
+      this.ensureSectionDataLoaded('packs'),
+      this.ensureSectionDataLoaded('servers')
     ]);
-    this.updateLoadingState({ text: 'Mods, Ressourcenpakete und Shader...', progress: 86 });
-    await Promise.all([
-      this.loadMods({ skipManagedSync: true }),
-      this.loadDatapacks()
-    ]);
+    this.startupDataWarmup = false;
+    for (const result of baseDataResults) {
+      if (result.status === 'rejected') {
+        console.warn('Startup launcher data task failed:', result.reason);
+      }
+    }
+
     const minecraftPathEl = document.getElementById('minecraft-path');
     if (minecraftPathEl) {
       minecraftPathEl.textContent = this.minecraftPath || 'Nicht gefunden';
@@ -4291,25 +4077,36 @@ class MinecraftLauncher {
     if (changePathBtn) {
       changePathBtn.disabled = false;
     }
-    this.updateLoadingState({ text: 'Launcher-Daten...', progress: 90 });
-    this.updateModrinthTypeUI();
-    this.initializeRGBSliders();
-    this.loadedSections = new Set(['dashboard', 'packs', 'servers']);
-    this.startupFolderChangePending = false;
+    this.loadedSections.add('dashboard');
     this.startupDataReady = true;
-    this.startupFolderRefreshSuppressedUntil = Date.now() + 2500;
-    this.updateLoadingState({
-      text: 'Bereit.',
-      progress: 98
-    });
-
-    const scheduleUpdateCheck = typeof window.requestIdleCallback === 'function'
-      ? (callback) => window.requestIdleCallback(callback, { timeout: 3000 })
-      : (callback) => window.setTimeout(callback, 1500);
-    scheduleUpdateCheck(() => this.checkLauncherUpdates());
+    this.refreshModsAfterFolderChange();
 
     this.scheduleScrollFadeUpdate();
     this.scheduleReactBitsMotionUpdate();
+  }
+
+  async loadGameDataForCurrentPerformanceMode() {
+    if (this.gameDataLoadPromise) {
+      return this.gameDataLoadPromise;
+    }
+    if (this.lowPerformanceMode) {
+      this.prepareLowPerformanceStartup();
+    }
+    const loadPromise = this.loadGameData();
+    this.gameDataLoadPromise = loadPromise;
+    try {
+      await loadPromise;
+    } finally {
+      if (this.gameDataLoadPromise === loadPromise) {
+        this.gameDataLoadPromise = null;
+      }
+    }
+  }
+
+  prepareLowPerformanceStartup() {
+    // Preserve preloaded profiles, sections and pending requests in performance mode.
+    this.updateMinecraftStatus();
+    this.updateLaunchButtonAvailability();
   }
 
   async checkLauncherUpdates() {
@@ -4335,24 +4132,66 @@ class MinecraftLauncher {
   }
 
   setupEventListeners() {
+    this.setupBackgroundTaskSync();
+    const applyOperationProfiles = (profileIds) => {
+      if (!Array.isArray(profileIds)) return;
+      this.modOperationProfileIds = new Set(profileIds);
+      this.updateLaunchButtonAvailability();
+      this.updateAllModsButtonState();
+      void this.refreshProfileLaunchButtons();
+    };
+    let operationProfileRevision = 0;
+    window.electronAPI?.onModOperationProfiles?.(profileIds => {
+      operationProfileRevision += 1;
+      applyOperationProfiles(profileIds);
+    });
+    window.electronAPI?.getModOperationProfiles?.().then(profileIds => {
+      if (operationProfileRevision === 0) applyOperationProfiles(profileIds);
+    }).catch(error => console.warn('Could not read profile mod operations:', error));
+    const setMigrationLock = (locked) => {
+      this.backendProfileMigrationLocked = Boolean(locked);
+      this.profileVersionChangeActive = Boolean(locked || this.profileVersionChangeRequestPending);
+      this.updateAllModsButtonState();
+      const closeButton = document.getElementById('window-close-btn');
+      if (closeButton) closeButton.disabled = this.profileVersionChangeActive;
+    };
+    let migrationLockRevision = 0;
+    window.electronAPI?.onProfileMigrationLock?.(state => {
+      migrationLockRevision++;
+      setMigrationLock(state?.locked);
+    });
+    const initialLockRevision = migrationLockRevision;
+    window.electronAPI?.getProfileMigrationLock?.().then(locked => {
+      if (migrationLockRevision === initialLockRevision) setMigrationLock(locked);
+    }).catch(error => console.warn('Could not read migration lock:', error));
+    window.electronAPI?.onProfileVersionRestored?.(() => {
+      this.refreshPackContext({ localOnly: true, reloadSearch: false, reloadMods: false })
+        .then(() => this.loadMods({ skipManagedSync: true, force: true }))
+        .catch(error => console.warn('Recovered profile refresh failed:', error));
+    });
     this.setupButtonFeedback();
-    this.initializeAppearanceModeSetting();
+    this.initializeRGBSliders();
     this.initializeRgbModeSetting();
     this.initializeBackgroundAnimationSetting();
     this.initializeSkinColorSyncSetting();
     this.initializeAutomationSettings();
+    this.initializePerformanceModeSettings();
     this.initializeSettingToggleStateSync();
     this.setupHostingBetaGate();
-    this.setupAdminPanel();
+    this.setupCurseForgeBetaGate();
 
     document.getElementById('login-btn')?.addEventListener('click', (event) => {
       event.preventDefault();
       this.handleLogin();
     });
+    document.getElementById('login-add-account-btn')?.addEventListener('click', () => this.addMicrosoftAccount());
     document.getElementById('window-minimize-btn')?.addEventListener('click', () => this.minimizeWindow());
     document.getElementById('window-maximize-btn')?.addEventListener('click', () => this.toggleMaximizeWindow());
     document.getElementById('window-close-btn')?.addEventListener('click', () => this.closeWindow());
     document.getElementById('loading-dismiss-btn')?.addEventListener('click', () => {
+      if (this.modOperationActive || this.loadingProcessLock) {
+        return;
+      }
       this.hideLoading();
     });
     document.getElementById('confirm-cancel-btn')?.addEventListener('click', () => this.resolveConfirm(false));
@@ -4392,36 +4231,38 @@ class MinecraftLauncher {
     // listener uses capture and closes every floating action menu immediately.
     document.addEventListener('scroll', () => {
       this.closeInstalledModMenus();
-      document.querySelectorAll('details.pack-more-menu[open]').forEach((menu) => {
-        menu.removeAttribute('open');
-      });
     }, { passive: true, capture: true });
     if (typeof window.electronAPI?.onModFolderChanged === 'function') {
       window.electronAPI.onModFolderChanged(() => {
-        if (!this.startupDataReady) {
-          this.startupFolderChangePending = true;
-          return;
-        }
-        if (Date.now() < this.startupFolderRefreshSuppressedUntil) {
-          return;
-        }
-        if (this.pendingModrinthInstalls.size
-          || this.pendingModRemovals.size
-          || Date.now() < Number(this.suppressOwnModFolderRefreshUntil || 0)) {
-          return;
-        }
-        this.loadMods({
-          skipManagedSync: Date.now() < Number(this.suppressModSyncUntil || 0)
-        }).catch((error) => console.error('Background mod folder refresh failed:', error));
+        this.startupFolderChangePending = true;
+        this.modFolderRevision += 1;
+        this.loadingManager.invalidate('content:mods:');
+        this.refreshModsAfterFolderChange();
       });
     }
-    document.getElementById('modrinth-search-btn')?.addEventListener('click', () => this.submitModrinthSearch());
-    document.getElementById('modrinth-search-input')?.addEventListener('input', () => {
-      this.hideModrinthSuggestions();
-      this.scheduleModrinthInstantSearch();
+    if (typeof window.electronAPI?.onContentOperationStatus === 'function') {
+      window.electronAPI.onContentOperationStatus((status) => this.applyContentOperationStatus(status));
+    }
+    if (typeof window.electronAPI?.getContentOperationStatuses === 'function') {
+      window.electronAPI.getContentOperationStatuses()
+        .then((statuses) => (Array.isArray(statuses) ? statuses : []).forEach((status) => this.applyContentOperationStatus(status, false)))
+        .then(() => this.renderModrinthResults({ force: true }))
+        .catch((error) => console.error('Content status hydration failed:', error));
+    }
+    document.querySelectorAll('[data-download-provider]').forEach((button) => {
+      button.addEventListener('click', () => this.setDownloadProvider(button.getAttribute('data-download-provider')));
     });
-    document.getElementById('modrinth-search-input')?.addEventListener('keypress', (event) => {
-      if (event.key === 'Enter') {
+    let preferredDownloadProvider = 'modrinth';
+    try { preferredDownloadProvider = localStorage.getItem('xLauncherDownloadProvider') || 'modrinth'; } catch (_error) { /* Storage may be disabled. */ }
+    this.setDownloadProvider(this.curseForgeBetaEnabled ? preferredDownloadProvider : 'modrinth');
+    document.getElementById('curseforge-website-search-btn')?.addEventListener('click', () => this.searchCurseForgeWebsite());
+    document.getElementById('modrinth-search-input')?.addEventListener('input', (event) => {
+      this.hideModrinthSuggestions();
+      this.handleModrinthSearchInput({ composing: event.isComposing });
+    });
+    document.getElementById('modrinth-search-input')?.addEventListener('compositionend', () => this.handleModrinthSearchInput());
+    document.getElementById('modrinth-search-input')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
         this.submitModrinthSearch();
       }
@@ -4430,6 +4271,25 @@ class MinecraftLauncher {
     document.getElementById('modrinth-type-tabs')?.addEventListener('click', (event) => this.handleModrinthTypeChange(event));
     document.getElementById('modrinth-results')?.addEventListener('click', (event) => this.handleModrinthResultsClick(event));
     document.getElementById('modrinth-results')?.addEventListener('change', (event) => this.handleModrinthResultsChange(event));
+    document.getElementById('modrinth-results')?.addEventListener('error', async (event) => {
+      const image = event.target?.closest?.('img.mod-icon');
+      if (!image) return;
+      if (!image.dataset.iconRetried && typeof window.electronAPI?.getModrinthIcon === 'function') {
+        image.dataset.iconRetried = 'true';
+        try {
+          const dataUrl = await window.electronAPI.getModrinthIcon(image.currentSrc || image.src);
+          if (dataUrl) {
+            image.src = dataUrl;
+            return;
+          }
+        } catch (_error) { /* Show a placeholder if both transports fail. */ }
+      }
+      console.warn('Modrinth icon could not be loaded', { source: image.currentSrc || image.src || '' });
+      const fallback = document.createElement('div');
+      fallback.className = 'mod-icon mod-icon-placeholder';
+      fallback.textContent = image.alt?.trim()?.slice(0, 1)?.toUpperCase() || 'M';
+      image.replaceWith(fallback);
+    }, true);
     document.getElementById('modrinth')?.addEventListener('scroll', () => {
       const scrollHost = document.getElementById('modrinth');
       const now = performance.now();
@@ -4459,6 +4319,7 @@ class MinecraftLauncher {
       // Fallback for minimized/occluded Electron windows where rAF is throttled.
       this.modrinthVirtualScrollTimer = window.setTimeout(renderVirtualWindow, 50);
     }, { passive: true });
+    this.setupModrinthLayoutSync();
     document.getElementById('mods-view-tabs')?.addEventListener('click', (event) => this.handleModsViewChange(event));
     document.getElementById('mods-list')?.addEventListener('click', (event) => {
       if (this.modsViewType === 'datapack') this.handleDatapackClick(event);
@@ -4471,6 +4332,10 @@ class MinecraftLauncher {
       }
     });
     document.addEventListener('click', (event) => {
+      if (event.target.closest('.pack-action-menu.is-portal')) {
+        this.handlePacksListClick(event);
+        return;
+      }
       if (event.target.closest('.installed-mod-menu.is-portal')) {
         this.handleModsListClick(event);
         return;
@@ -4480,16 +4345,84 @@ class MinecraftLauncher {
       }
     });
     document.getElementById('packs-list')?.addEventListener('change', (event) => this.handlePacksListChange(event));
+    document.getElementById('toggle-profile-create-btn')?.addEventListener('click', (event) => {
+      const button = event.currentTarget;
+      const panel = document.getElementById('profile-create-panel');
+      if (!panel) return;
+      if (panel.open) {
+        panel.close();
+      } else {
+        panel.showModal();
+        button.setAttribute('aria-expanded', 'true');
+        window.setTimeout(() => document.getElementById('pack-name-input')?.focus(), 180);
+      }
+    });
+    document.getElementById('close-profile-create-btn')?.addEventListener('click', () => {
+      document.getElementById('profile-create-panel')?.close();
+    });
+    document.getElementById('profile-create-panel')?.addEventListener('close', () => {
+      document.getElementById('toggle-profile-create-btn')?.setAttribute('aria-expanded', 'false');
+    });
+    document.getElementById('profile-create-panel')?.addEventListener('click', (event) => {
+      if (event.target === event.currentTarget) event.currentTarget.close();
+    });
     document.getElementById('create-pack-btn')?.addEventListener('click', () => this.createPack());
+    document.getElementById('pack-version-select')?.addEventListener('change', () => {
+      this.updatePackModChoiceAvailability();
+      this.updateProfileCreationAvailability();
+    });
+    document.getElementById('pack-name-input')?.addEventListener('input', () => this.updateProfileCreationAvailability());
+    document.getElementById('pack-install-standard-mods')?.addEventListener('change', () => this.updateProfileCreationAvailability());
+    document.getElementById('pack-install-x-client')?.addEventListener('change', () => this.updateProfileCreationAvailability());
     document.getElementById('pack-name-input')?.addEventListener('keypress', (event) => {
       if (event.key === 'Enter') {
         this.createPack();
       }
     });
-    document.getElementById('packs-list')?.addEventListener('click', (event) => this.handlePacksListClick(event));
-    document.getElementById('start-pack-select')?.addEventListener('change', (event) => this.handleStartPackChange(event));
+    const packsList = document.getElementById('packs-list');
+    packsList?.addEventListener('pointerover', (event) => {
+      const button = event.target.closest('[data-pack-action="play"], [data-pack-action="play-standard"]');
+      if (!button || button.contains(event.relatedTarget) || button.dataset.preloadRequested === 'true') return;
+      button.dataset.preloadRequested = 'true';
+      void Promise.resolve(window.electronAPI?.preloadMinecraftLaunch?.(button.dataset.packId || '')).catch(() => {});
+    });
+    packsList?.addEventListener('focusin', (event) => {
+      const button = event.target.closest('[data-pack-action="play"], [data-pack-action="play-standard"]');
+      if (!button || button.dataset.preloadRequested === 'true') return;
+      button.dataset.preloadRequested = 'true';
+      void Promise.resolve(window.electronAPI?.preloadMinecraftLaunch?.(button.dataset.packId || '')).catch(() => {});
+    });
+    packsList?.addEventListener('click', (event) => this.handlePacksListClick(event));
+    packsList?.addEventListener('change', (event) => this.handlePacksListChange(event));
     document.getElementById('start-server-list')?.addEventListener('click', (event) => this.handleStartServerClick(event));
     document.getElementById('username-display')?.addEventListener('click', () => this.openAccountSwitcher());
+    document.getElementById('instances-menu-btn')?.addEventListener('click', () => this.toggleInstancesMenu());
+    this.moveHeaderPopoversToTopLayer();
+    window.addEventListener('resize', () => {
+      for (const popoverId of ['instances-popover', 'accounts-popover']) {
+        const popover = document.getElementById(popoverId);
+        if (!popover?.classList.contains('hidden')) {
+          this.positionHeaderPopover(popover, document.getElementById(popover.dataset.anchorId));
+        }
+      }
+    });
+    if (!this.headerPopoverOutsideClickAttached) {
+      this.headerPopoverOutsideClickAttached = true;
+      document.addEventListener('click', (event) => {
+        if (event.target?.closest?.('.header-menu-anchor, .header-popover')) return;
+        document.getElementById('accounts-popover')?.classList.add('hidden');
+        document.getElementById('instances-popover')?.classList.add('hidden');
+        document.getElementById('username-display')?.setAttribute('aria-expanded', 'false');
+        document.getElementById('instances-menu-btn')?.setAttribute('aria-expanded', 'false');
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        document.getElementById('accounts-popover')?.classList.add('hidden');
+        document.getElementById('instances-popover')?.classList.add('hidden');
+        document.getElementById('username-display')?.setAttribute('aria-expanded', 'false');
+        document.getElementById('instances-menu-btn')?.setAttribute('aria-expanded', 'false');
+      });
+    }
     document.getElementById('add-server-btn')?.addEventListener('click', () => this.addServerFavorite());
     document.getElementById('server-host-input')?.addEventListener('keypress', (event) => {
       if (event.key === 'Enter') {
@@ -4526,7 +4459,7 @@ class MinecraftLauncher {
         const activeServer = this.hostedServerStatus?.activeServer || {};
         const result = await window.electronAPI.configureSwisscomPortForwarding({
           password,
-          localIp: this.hostedServerStatus?.upnp?.localIp || '192.168.0.12',
+          localIp: this.hostedServerStatus?.upnp?.localIp,
           internalPort: activeServer.port || 25565
         });
         if (!result?.success) {

@@ -1,4 +1,4 @@
-# X Client - Setup
+# X Launcher - Setup
 
 ## Schnellstart
 
@@ -18,8 +18,8 @@ npm --version
 ### 2. Abhängigkeiten installieren
 
 ```bash
-cd %USERPROFILE%\Desktop\GameLauncher
-npm install
+npm ci
+npm run build:native
 ```
 
 ### 3. Launcher starten
@@ -31,7 +31,7 @@ npm start
 ## Projektstruktur
 
 ```text
-GameLauncher/
+X-Launcher/
 ├── src/
 │   ├── main.js
 │   └── preload.js
@@ -57,7 +57,7 @@ Portable Version erstellen:
 npm run build:portable
 ```
 
-Alles erstellen:
+Standard-Installer erstellen:
 
 ```bash
 npm run build
@@ -69,35 +69,19 @@ npm run build
 - Der Windows-Installer wird in `dist` erstellt.
 - Wenn Windows noch ein altes Icon zeigt, lösche alte Verknüpfungen oder starte den Explorer neu.
 
-## Windows-Signatur und SmartScreen
+## Windows-Installer und SmartScreen
 
-Der Eintrag `author` in `package.json` macht Windows nicht zu einem verifizierten Herausgeber. Dafür muss die erzeugte `.exe` mit einem echten Authenticode-Zertifikat signiert werden. Die GitHub-Action bricht Releases ohne gültige Signatur absichtlich ab.
+`npm run build:installer` erzeugt einen unsignierten Windows-Installer ohne Zertifikat. Er installiert für den aktuellen Benutzer in `%LOCALAPPDATA%` und fordert keine Administratorrechte an. `npm run build:portable` erzeugt zusätzlich eine portable EXE, die ohne Installation gestartet werden kann.
 
-### Variante A: vorhandenes `.pfx` lokal verwenden
+Windows kann bei heruntergeladenen, unsignierten EXE-Dateien eine SmartScreen-Warnung oder eine organisationsweite Ausführungsrichtlinie anzeigen. Der Build schaltet diese Schutzfunktionen nicht ab. Ein lokaler erfolgreicher Test garantiert daher nicht, dass jede Windows-Installation einen später heruntergeladenen Build freigibt. Bei einer Blockierung den angezeigten Richtlinien- oder Defender-Eintrag prüfen; keine Sicherheitsfunktion deaktivieren und keine Richtlinie umgehen.
 
-1. Besorge ein für Windows-Code-Signing ausgestelltes Zertifikat von einer anerkannten Zertifizierungsstelle. Ein selbst signiertes Zertifikat entfernt die SmartScreen-Warnung bei anderen PCs nicht.
-2. Lege die `.pfx`-Datei außerhalb des Repositorys ab.
-3. Öffne PowerShell im Projektordner und setze die Variablen nur für dieses Terminal:
+Prüfe die lokale Build-Datei und ihren SHA-256 bei Bedarf mit:
 
 ```powershell
-$env:CSC_LINK = 'C:\Pfad\zu\deinem\zertifikat.pfx'
-$env:CSC_KEY_PASSWORD = 'DEIN_PFX_PASSWORT'
-npm run build:installer
+$version = (Get-Content -Raw .\package.json | ConvertFrom-Json).version
+$installer = ".\dist\X-$version.exe"
+Get-AuthenticodeSignature $installer | Format-List Status,SignerCertificate
+Get-FileHash $installer -Algorithm SHA256
 ```
 
-Das Passwort nicht in `package.json`, eine `.bat`-Datei oder Git eintragen. Die erzeugte Datei lässt sich mit folgendem Befehl prüfen:
-
-```powershell
-Get-AuthenticodeSignature .\dist\X-Client-*-x64.exe | Format-List Status,SignerCertificate
-```
-
-### Variante B: GitHub Actions für Releases
-
-Für automatische Releases müssen im GitHub-Repository unter **Settings > Secrets and variables > Actions** diese beiden Repository-Secrets angelegt werden:
-
-- `WINDOWS_CSC_LINK`: Inhalt der `.pfx`-Datei als Base64-Text oder eine geschützte URL zur Datei
-- `WINDOWS_CSC_KEY_PASSWORD`: Passwort des privaten Schlüssels
-
-Die Werte werden von der bestehenden Workflow-Datei nur beim Build verwendet und nicht in den Release-Dateien veröffentlicht. Die `.pfx`-Datei selbst niemals committen oder öffentlich hochladen.
-
-Ein Zertifikat kann SmartScreen trotzdem anfangs anzeigen, bis Microsoft genügend Reputation für das Zertifikat und die Datei gesammelt hat. Eine sofortige Garantie ohne Warnbildschirm gibt es bei frei verteilten `.exe`-Dateien nicht. Für maximale Vertrauenswürdigkeit ist eine MSIX-Verteilung über den Microsoft Store der alternative Weg.
+`NotSigned` ist bei diesem Build erwartungsgemäß und erfordert weder ein Zertifikat noch einen kostenpflichtigen Signierdienst.

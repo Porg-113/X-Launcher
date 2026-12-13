@@ -613,7 +613,7 @@ for slug in mods:
 PY
 cat > /etc/systemd/system/x-minecraft-${server.id}.service <<EOF
 [Unit]
-Description=X Client Minecraft ${server.displayName}
+Description=X Launcher Minecraft ${server.displayName}
 After=network-online.target
 Wants=network-online.target
 

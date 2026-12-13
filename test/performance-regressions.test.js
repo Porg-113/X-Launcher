@@ -26,10 +26,43 @@ test('bundled X Client version matches the version deployed by the launcher', ()
   assert.equal(launcherVersion, builderVersion);
 });
 
-test('startup keeps secondary sections lazy', () => {
-  assert.match(rendererSource, /this\.loadedSections = new Set\(\['dashboard', 'packs', 'servers'\]\)/);
+test('renderer fragments load asynchronously and in parallel', () => {
+  const loader = fs.readFileSync(path.join(projectRoot, 'app.js'), 'utf8');
+  assert.match(loader, /request\.open\('GET', new URL\(name, baseUrl\)\.href, true\)/);
+  assert.match(loader, /Promise\.all\(parts\.map\(loadPart\)\)/);
+  assert.doesNotMatch(loader, /request\.open\([^;]+,\s*false\)/);
+});
+
+test('skin rendering dependency is loaded only when a skin preview is needed', () => {
+  const indexHtml = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
+  assert.doesNotMatch(indexHtml, /skinview3d\.bundle\.js/);
+  assert.match(rendererSource, /async loadSkinview3d\(\)[\s\S]*?script\.async = true;[\s\S]*?document\.head\.appendChild\(script\)/);
+  assert.match(rendererSource, /const skinview = await this\.loadSkinview3d\(\)/);
+});
+
+test('startup loads dashboard data and defers other sections', () => {
+  const sectionLoader = rendererSource.slice(
+    rendererSource.indexOf('async ensureSectionDataLoaded(sectionId)'),
+    rendererSource.indexOf('handleNavClick(event)')
+  );
+  for (const section of ['mods', 'modrinth', 'packs', 'servers', 'hosting', 'skins', 'accounts', 'settings']) {
+    assert.match(sectionLoader, new RegExp(`case '${section}':`));
+  }
+  const startupLoader = rendererSource.slice(
+    rendererSource.indexOf('async loadGameData()'),
+    rendererSource.indexOf('async loadGameDataForCurrentPerformanceMode()')
+  );
+  assert.match(startupLoader, /ensureSectionDataLoaded\('mods'\)/);
+  assert.match(startupLoader, /ensureSectionDataLoaded\('modrinth'\)/);
+  assert.match(startupLoader, /ensureSectionDataLoaded\('packs'\)/);
+  assert.match(rendererSource, /if \(this\.gameDataLoadPromise\) \{\s*return this\.gameDataLoadPromise;/);
+  assert.match(rendererSource, /if \(this\.hostingCapabilitiesLoadPromise\) \{\s*return this\.hostingCapabilitiesLoadPromise;/);
+  const splashLoader = rendererSource.slice(
+    rendererSource.indexOf('async loadStartupDataBeforeSplashCloses()'),
+    rendererSource.indexOf('async loadGameData()')
+  );
+  assert.doesNotMatch(splashLoader, /Promise\.race|setTimeout/);
   assert.match(rendererSource, /ensureSectionDataLoaded\(sectionId\)/);
-  assert.doesNotMatch(rendererSource, /await this\.preloadStartupContentIcons\(\)/);
 });
 
 test('Xray render path avoids per-frame world lookups and temporary boxes', () => {
